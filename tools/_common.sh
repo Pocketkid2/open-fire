@@ -11,8 +11,12 @@ if [ -z "$GODOT" ]; then
 	echo "or point the GODOT variable at the executable: GODOT=/path/to/godot $0" >&2
 	exit 1
 fi
-if [ ! -f .godot/global_script_class_cache.cfg ]; then
-	echo "First run: importing the project..."
+# Import on the first run, and again when scripts are newer than the last
+# import (after a git pull, for example).
+CACHE=.godot/global_script_class_cache.cfg
+if [ ! -f "$CACHE" ] || [ -n "$(find . -path ./.godot -prune -o -name '*.gd' -newer "$CACHE" -print 2>/dev/null | head -n 1)" ]; then
+	echo "Importing the project..."
 	"$GODOT" --headless --path . --import >/dev/null 2>&1
+	[ -f "$CACHE" ] && touch "$CACHE"
 fi
 export GODOT

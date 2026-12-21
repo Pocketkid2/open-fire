@@ -12,10 +12,121 @@ five weapons, bots. Everything on screen is a placeholder built from boxes and
 everything you hear is synthesized, on purpose: the first milestone is the
 feel of movement and the netcode, not art.
 
+## Install
+
+You need two things on every platform: **Git** (with Git LFS) to get the
+project, and **Godot 4.8 or newer** (the standard build, not the .NET one) to
+run it. There is nothing to compile. The same Godot program runs the game and
+the dedicated server.
+
+After installing, open a new terminal and check that both of these print a
+version, and that Godot's is 4.8 or higher:
+
+```sh
+git --version
+godot --version
+```
+
+### macOS
+
+With [Homebrew](https://brew.sh):
+
+```sh
+brew install git git-lfs
+brew install --cask godot
+```
+
+### Windows
+
+**The easy way** is the installer script. It finds or asks for Godot, offers
+to install Git and Godot with winget if they are missing, downloads the game,
+and puts an **Open Fire** icon on the desktop. Open PowerShell and run:
+
+```powershell
+iwr https://raw.githubusercontent.com/Pocketkid2/open-fire/main/tools/windows/install.ps1 -UseBasicParsing -OutFile "$env:TEMP\openfire-install.ps1"
+powershell -ExecutionPolicy Bypass -File "$env:TEMP\openfire-install.ps1"
+```
+
+If you have already cloned the project, double-click
+`tools\windows\install.bat` instead.
+
+Every time you double-click the desktop icon it fetches the latest version
+from the repository and then starts the game. The installer asks how the game
+should start, and for each setting you can give a fixed answer or choose
+"ask me every time", in which case the icon asks before starting:
+
+| Setting | Choices |
+| --- | --- |
+| What the icon does | A match against bots, join a server, main menu, or ask |
+| Players in a bot match | 1 to 32, or ask |
+| Bot skill | 0 (easy) to 1 (hard), or ask |
+| Server address | `host` or `host:port`, or ask |
+| Player name | A name, the one saved in the game, or ask |
+| Window | Windowed, fullscreen, or ask |
+| Extra game options | Anything from the option tables below, e.g. `--net-lag=40` |
+
+Run the installer again to change the answers. They are kept in
+`%LOCALAPPDATA%\OpenFire\launcher.json`. To remove everything, delete the
+desktop icon and the `%LOCALAPPDATA%\OpenFire` folder.
+
+**By hand**, with winget (built into Windows 10 and 11):
+
+```
+winget install --id Git.Git -e
+winget install --id GodotEngine.GodotEngine -e
+```
+
+Git for Windows includes Git LFS. Close and reopen the terminal afterwards so
+the `git` and `godot` commands are found. If `godot` is still not recognised
+(on some systems winget cannot create that short name), use the installer
+script above, which looks in winget's folder itself, or the full path to the
+Godot `.exe`.
+
+If you use [Scoop](https://scoop.sh) instead:
+`scoop install git`, `scoop bucket add extras`, `scoop install godot`.
+
+### Linux
+
+Install Git and the download tools from your distribution:
+
+```sh
+sudo apt install git git-lfs curl unzip        # Debian, Ubuntu, Mint
+sudo dnf install git git-lfs curl unzip        # Fedora
+sudo pacman -S git git-lfs curl unzip          # Arch
+```
+
+Then take Godot from the official release, because distribution and Flatpak
+packages are often a version behind:
+
+```sh
+curl -LO https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip
+unzip Godot_v4.8-stable_linux.x86_64.zip
+mkdir -p ~/.local/bin
+mv Godot_v4.8-stable_linux.x86_64 ~/.local/bin/godot
+```
+
+On a 64-bit ARM machine use `linux.arm64` in place of `linux.x86_64` in all
+three lines. If `godot --version` is not found afterwards, `~/.local/bin` is
+not on your `PATH`: log out and back in, or add
+`export PATH="$HOME/.local/bin:$PATH"` to your shell profile.
+
+A server with no desktop needs nothing more than this. To play, the machine
+needs working graphics drivers with OpenGL 3.3 or newer.
+
+### Get the project
+
+```sh
+git lfs install
+git clone https://github.com/Pocketkid2/open-fire.git
+cd open-fire
+```
+
+If Godot is installed somewhere that is not on your `PATH`, the scripts below
+accept its location: `GODOT=/path/to/godot tools/play.sh`.
+
 ## Play
 
-You need [Godot 4.8](https://godotengine.org/download) or newer. On macOS:
-`brew install --cask godot`.
+On macOS and Linux:
 
 ```sh
 tools/play.sh                         # straight into a match against bots
@@ -23,15 +134,21 @@ tools/play.sh --bots=16 --skill=0.8   # bigger match, harder bots (0 easy .. 1 h
 tools/play.sh --menu                  # main menu
 ```
 
+On Windows, use the desktop icon from the installer, or run Godot directly
+from the project folder. Game options go after a bare `--`:
+
+```
+godot --path . --import
+godot --path . -- --quickplay
+godot --path . -- --quickplay --bots=16 --skill=0.8
+godot --path .
+```
+
+The first line is needed once after cloning, and again after pulling changes
+that add scripts. The last line opens the main menu.
+
 Quick play starts a private server in the background, fills it with bots and
 joins it. That server shuts itself down when you leave.
-
-On Windows, or without the scripts:
-
-```sh
-godot --path . --import               # once, after cloning
-godot --path . -- --quickplay         # options go after the bare "--"
-```
 
 ### Controls
 
@@ -59,8 +176,18 @@ tools/server.sh --port=27565 --bots=12 --skill=0.6 --max-players=16
 tools/server.sh --map=crossdock --score-limit=75 --round-time=900
 ```
 
+On Windows the same server is:
+
+```
+godot_console --headless --path . -- --server --stats --bots=10
+```
+
+(`godot_console` is the winget name for the build that prints to the terminal.
+With Scoop, plain `godot` already does.)
+
 Players join from the main menu with your address (`host` or `host:port`), or
-with `tools/play.sh --connect=host:port`. Open or forward the UDP port.
+with `tools/play.sh --connect=host:port` (Windows:
+`godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -103,7 +230,7 @@ server/    game server, match rules, bots
 client/    prediction, interpolation, input, view, effects, audio, interface
 content/   weapons and maps
 tests/     headless tests
-tools/     run and test scripts
+tools/     run and test scripts; tools/windows/ has the Windows installer and launcher
 docs/      how the netcode works
 ```
 
