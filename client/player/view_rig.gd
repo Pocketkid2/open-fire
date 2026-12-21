@@ -16,6 +16,8 @@ var _land := Spring.new(4.5, 0.65)
 var _death_look := Vector3.ZERO
 var _death_t := 0.0
 var _death_from := Transform3D.IDENTITY
+var _watching := false
+var _watch_pos := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -43,9 +45,35 @@ func on_death(look_at_pos: Vector3) -> void:
 	_death_look = look_at_pos
 	_death_t = 0.0
 	_death_from = camera.global_transform
+	_watching = false
+
+
+## Until the respawn, fly over to whoever eliminated the player and follow
+## them from behind the shoulder, the way a spectator would see them.
+func _watch(killer: ClientPlayer, delta: float) -> void:
+	var facing := Basis(Vector3.UP, killer.yaw)
+	var focus := killer.pos + Vector3(0.0, Hitbox.chest_y(killer.crouch_t) + 0.25, 0.0)
+	var want := focus + facing * Vector3(0.75, 0.65, 3.3)
+	# Stay on the killer's side of any wall.
+	var hit := client.probe.ray(focus, want)
+	if not hit.is_empty():
+		want = focus.lerp(hit.position, 0.88)
+	if not _watching:
+		_watching = true
+		_watch_pos = want
+	_watch_pos = _watch_pos.lerp(want, minf(delta * 7.0, 1.0))
+
+	var t := smoothstep(0.25, 1.05, _death_t)
+	camera.global_position = _death_from.origin.lerp(_watch_pos, t)
+	var aim := (focus - camera.global_position)
+	if aim.length_squared() > 0.01:
+		var look := Basis.looking_at(aim.normalized(), Vector3.UP)
+		camera.global_transform.basis = _death_from.basis.orthonormalized().slerp(look, t).orthonormalized()
+	camera.fov = lerpf(camera.fov, Settings.fov, minf(delta * 6.0, 1.0))
 
 
 func on_spawn() -> void:
+	_watching = false
 	_land.reset()
 	_roll = 0.0
 	viewmodel.reset_motion()
@@ -58,9 +86,13 @@ func update(delta: float, frac: float) -> void:
 	_land.step(delta)
 
 	if not st.alive:
-		# Death camera: drift up and back, and turn to face whoever did it.
 		_death_t += delta
 		viewmodel.visible = false
+		var killer: ClientPlayer = client.players.get(client.killer_pid)
+		if killer != null and killer.has_data:
+			_watch(killer, delta)
+			return
+		# Nobody to show: drift up and back, facing where it came from.
 		var t := clampf(_death_t / 1.2, 0.0, 1.0)
 		t = 1.0 - (1.0 - t) * (1.0 - t)
 		var away := (_death_from.origin - _death_look)
@@ -85,7 +117,8 @@ func update(delta: float, frac: float) -> void:
 
 	var basis_y := Basis(Vector3.UP, yaw)
 	var local_vel := Vector3(st.vel.dot(basis_y.x), st.vel.y, st.vel.dot(basis_y.z))
-	var want_roll := -local_vel.x * 0.0035 + (deg_to_rad(3.5) if st.sliding else 0.0)
+	# The view stays level when strafing; only a slide tips it.
+	var want_roll := deg_to_rad(3.5) if st.sliding else 0.0
 	_roll = lerpf(_roll, want_roll, minf(delta * 8.0, 1.0))
 
 	camera.global_position = eye

@@ -24,6 +24,11 @@ var _score_a: Label
 var _score_b: Label
 var _timer: Label
 var _feed: VBoxContainer
+var _killer_panel: PanelContainer
+var _killer_name: Label
+var _killer_info: Label
+var _killer_health: Label
+var _killer_bar: ProgressBar
 var _banner: Label
 var _sub_banner: Label
 var _net: Label
@@ -189,6 +194,45 @@ func _build_banners() -> void:
 	_sub_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_sub_banner)
 
+	# Shown while watching whoever eliminated you: who, with what, and how
+	# much health they have left. Sits low so it stays clear of the figure.
+	_killer_panel = PanelContainer.new()
+	_killer_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_killer_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_killer_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_killer_panel.position.y = -36
+	_killer_panel.add_theme_stylebox_override("panel", UiKit.box(UiKit.PANEL, 6, 14))
+	_killer_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_killer_panel.visible = false
+	_root.add_child(_killer_panel)
+	var info := VBoxContainer.new()
+	info.add_theme_constant_override("separation", 4)
+	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_killer_panel.add_child(info)
+	_killer_name = UiKit.label("", 22)
+	_killer_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	info.add_child(_killer_name)
+	_killer_info = UiKit.label("", 16, UiKit.MUTED)
+	_killer_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	info.add_child(_killer_info)
+	var health_row := HBoxContainer.new()
+	health_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	health_row.add_theme_constant_override("separation", 10)
+	health_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(health_row)
+	_killer_bar = ProgressBar.new()
+	_killer_bar.custom_minimum_size = Vector2(240, 10)
+	_killer_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_killer_bar.max_value = 100.0
+	_killer_bar.show_percentage = false
+	_killer_bar.add_theme_stylebox_override("background", UiKit.box(Color(1, 1, 1, 0.12), 3, 0))
+	_killer_bar.add_theme_stylebox_override("fill", UiKit.box(UiKit.TEXT, 3, 0))
+	_killer_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	health_row.add_child(_killer_bar)
+	_killer_health = UiKit.label("", 18)
+	_killer_health.custom_minimum_size = Vector2(70, 0)
+	health_row.add_child(_killer_health)
+
 
 func _build_board() -> void:
 	_board = PanelContainer.new()
@@ -284,6 +328,21 @@ func damage_from(world_pos: Vector3, amount: int) -> void:
 	_overlay.flash = minf(_overlay.flash + amount / 60.0, 0.6)
 
 
+## Who eliminated the local player, with what, and their health right now.
+func _show_killer(dead: bool) -> void:
+	var killer: ClientPlayer = client.players.get(client.killer_pid) if dead else null
+	_killer_panel.visible = killer != null
+	if killer == null:
+		return
+	_killer_name.text = killer.label()
+	_killer_name.add_theme_color_override("font_color", NetConfig.TEAM_COLORS[killer.team].lightened(0.3))
+	_killer_info.text = WeaponDB.get_def(client.killed_with).display_name + (" · headshot" if client.killed_headshot else "")
+	var health := killer.health if killer.alive else 0
+	_killer_bar.value = health
+	_killer_health.text = "%d HP" % health if health > 0 else "down"
+	_killer_health.add_theme_color_override("font_color", UiKit.DANGER if health <= 35 else UiKit.TEXT)
+
+
 func feed(killer: ClientPlayer, victim: ClientPlayer, weapon_id: int, headshot: bool) -> void:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_END
@@ -295,14 +354,14 @@ func feed(killer: ClientPlayer, victim: ClientPlayer, weapon_id: int, headshot: 
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_END
 	if killer != null:
-		row.add_child(UiKit.label(killer.name, 15, NetConfig.TEAM_COLORS[killer.team].lightened(0.25)))
+		row.add_child(UiKit.label(killer.label(), 15, NetConfig.TEAM_COLORS[killer.team].lightened(0.25)))
 		var how := WeaponDB.get_def(weapon_id).display_name
 		if headshot:
 			how += " · headshot"
 		row.add_child(UiKit.label(how, 13, UiKit.MUTED))
 	else:
 		row.add_child(UiKit.label("fell", 13, UiKit.MUTED))
-	row.add_child(UiKit.label(victim.name, 15, NetConfig.TEAM_COLORS[victim.team].lightened(0.25)))
+	row.add_child(UiKit.label(victim.label(), 15, NetConfig.TEAM_COLORS[victim.team].lightened(0.25)))
 	panel.add_child(row)
 	panel.set_meta("born", _clock)
 	_feed.add_child(panel)
@@ -363,6 +422,7 @@ func update(delta: float) -> void:
 		_banner.text = "Eliminated by %s" % client.killed_by if client.killed_by != "" else "Eliminated"
 		_sub_banner.text = "Respawning in %d" % ceili(wait) if wait > 0.0 else "Respawning"
 		_banner_until = _clock + 0.1
+	_show_killer(not st.alive and client.phase != Protocol.PHASE_INTERMISSION)
 	if _clock > _banner_until:
 		_banner.text = ""
 		_sub_banner.text = ""
@@ -407,8 +467,8 @@ func _fill_board() -> void:
 		for p in list:
 			var mine := p.pid == client.my_pid
 			var color := UiKit.ACCENT if mine else UiKit.TEXT
-			var name_label := UiKit.label(p.name, 16, color)
-			name_label.custom_minimum_size = Vector2(170, 0)
+			var name_label := UiKit.label(p.label(), 16, color)
+			name_label.custom_minimum_size = Vector2(210, 0)
 			grid.add_child(name_label)
 			grid.add_child(UiKit.label(str(p.kills), 16, color))
 			grid.add_child(UiKit.label(str(p.deaths), 16, color))

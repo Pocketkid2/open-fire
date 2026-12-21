@@ -12,6 +12,9 @@ extends Resource
 @export var rpm := 600.0
 @export var pellets := 1
 @export var mag_size := 30
+## Keeps a round in the chamber as well as the magazine. Swapping magazines
+## with that round still in place leaves the gun holding mag_size + 1.
+@export var chambered := true
 @export var reserve := 120
 @export var reload_time := 2.2
 @export var equip_time := 0.45

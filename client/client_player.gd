@@ -17,6 +17,12 @@ var deaths := 0
 var ping := 0
 var model: CharacterModel
 
+
+## The name as shown on screen. Bots are marked so nobody mistakes one for a
+## person. Use this everywhere a player's name is displayed.
+func label() -> String:
+	return "[BOT] " + name if is_bot else name
+
 # Snapshot buffer, oldest first.
 var _tick := PackedInt32Array()
 var _pos := PackedVector3Array()

@@ -87,9 +87,9 @@ func _build() -> void:
 	_streams["kill"] = _blip([1180.0, 1570.0, 2360.0], 0.075, 0.2)
 	_streams["dry"] = _click(0.02, 2600.0, 0.5)
 	_streams["equip"] = _clicks([0.0, 0.07], [1500.0, 2300.0], 0.16)
-	_streams["mag_out"] = _clicks([0.0, 0.05], [1300.0, 900.0], 0.16)
-	_streams["mag_in"] = _clicks([0.0, 0.035, 0.07], [700.0, 1900.0, 2600.0], 0.17)
-	_streams["bolt"] = _clicks([0.0, 0.085], [2300.0, 1700.0], 0.2)
+	_streams["mag_out"] = _clacks([0.0, 0.06], [1300.0, 900.0], [0.5, 0.9], 0.24)
+	_streams["mag_in"] = _clacks([0.0, 0.04, 0.085], [700.0, 1900.0, 2600.0], [1.0, 0.5, 0.3], 0.26)
+	_streams["bolt"] = _clacks([0.0, 0.1], [2300.0, 1700.0], [0.4, 1.0], 0.3)
 	_streams["ui"] = _blip([900.0], 0.04, 0.15)
 	_streams["round"] = _blip([660.0, 880.0, 1320.0], 0.16, 0.08)
 
@@ -154,7 +154,34 @@ func _click(seconds: float, freq: float, noise: float) -> AudioStreamWAV:
 	return _clicks([0.0], [freq], seconds, noise)
 
 
-## One or more short metallic ticks: reload and equip sounds.
+## Reload sounds: knocks of metal on metal. Each is a sharp tick, a ringing
+## body and a low thump (`weights` sets how heavy), driven hard enough to
+## carry over gunfire and footsteps.
+func _clacks(times: Array, freqs: Array, weights: Array, seconds: float) -> AudioStreamWAV:
+	var n := int(seconds * RATE)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for c in times.size():
+		var start := int(float(times[c]) * RATE)
+		var f: float = freqs[c]
+		var weight: float = weights[c]
+		var lp := 0.0
+		var phase := 0.0
+		for j in mini(int(0.12 * RATE), n - start):
+			var t := float(j) / RATE
+			var white := _rng.randf() * 2.0 - 1.0
+			lp += (white - lp) * 0.3
+			var tick := white * exp(-t * 300.0) * 0.8
+			var ring := (sin(TAU * f * t) * 0.5 + sin(TAU * f * 2.71 * t) * 0.28 + sin(TAU * f * 0.53 * t) * 0.4) * exp(-t * 70.0)
+			phase += TAU * (140.0 + 160.0 * exp(-t * 45.0)) / RATE
+			var thump := sin(phase) * exp(-t * 38.0) * weight
+			out[start + j] += tick + ring + thump + lp * exp(-t * 90.0) * 1.2
+	for i in n:
+		out[i] = tanh(out[i] * 1.5) * 0.9
+	return _wav(out)
+
+
+## One or more short metallic ticks: equip and dry-fire sounds.
 func _clicks(times: Array, freqs: Array, seconds: float, noise := 0.6) -> AudioStreamWAV:
 	var n := int(seconds * RATE)
 	var out := PackedFloat32Array()

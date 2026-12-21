@@ -8,9 +8,9 @@ Open Fire is an original game: its maps, weapons, characters, sounds and
 interface are its own. See `CREDITS.md`.
 
 Status: **0.1, first playable.** One game mode (team deathmatch), two maps,
-five weapons, bots. Everything on screen is a placeholder built from boxes and
-everything you hear is synthesized, on purpose: the first milestone is the
-feel of movement and the netcode, not art.
+five weapons, bots. Everything on screen is a placeholder built in code from
+simple shapes and everything you hear is synthesized, on purpose: the first
+milestone is the feel of movement and the netcode, not art.
 
 ## Install
 
@@ -159,7 +159,7 @@ joins it. That server shuts itself down when you leave.
 | Crouch | C or Ctrl. Crouch while sprinting to slide |
 | Jump | Space. Hold it against a ledge to climb up |
 | Fire / aim | Left / right mouse |
-| Reload | R |
+| Reload | R. With a round still in the chamber, a reload leaves you one over the magazine size |
 | Primary / sidearm | 1 / 2 |
 | Scoreboard | Tab |
 | Network stats | F3 |

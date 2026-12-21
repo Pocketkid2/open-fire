@@ -57,6 +57,11 @@ var phase := Protocol.PHASE_PLAYING
 var scores: Array[int] = [0, 0]
 var time_left := 0
 var killed_by := ""
+## Who eliminated the local player and how, for the view of them that plays
+## until the respawn. killer_pid is -1 when there is nobody to show.
+var killer_pid := -1
+var killed_with := 0
+var killed_headshot := false
 var respawn_at := 0.0
 
 # --- prediction
@@ -341,10 +346,11 @@ func _reconcile() -> void:
 func _on_spawned() -> void:
 	input.face(state.yaw, 0.0)
 	killed_by = ""
+	killer_pid = -1
 	_step_acc = 0.0
 	if view:
 		view.on_spawn()
-		view.viewmodel.set_team(my_team)
+		view.viewmodel.set_look(my_pid)
 	if hud:
 		hud.mark_loadout(state.wpn_a)
 	sfx.play("equip", -6.0)
@@ -401,10 +407,11 @@ func _after_tick(cmd: InputCmd) -> void:
 		var p := 1.0 - st.reload_left / def.reload_time
 		var p0 := 1.0 - prev.reload_left / def.reload_time if prev.reload_left > 0.0 else 0.0
 		if p0 < 0.16 and p >= 0.16:
-			sfx.play("mag_out", -7.0)
+			sfx.play("mag_out", -8.0)
 		if p0 < 0.66 and p >= 0.66:
-			sfx.play("mag_in", -6.0)
-		if p0 < 0.86 and p >= 0.86:
+			sfx.play("mag_in", -7.0)
+		# Only a reload from empty has a round to chamber.
+		if p0 < 0.86 and p >= 0.86 and WeaponSim.reload_chambers(st):
 			sfx.play("bolt", -6.0)
 
 	if st.on_floor and not st.sliding:
@@ -514,7 +521,7 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 		view = ViewRig.new()
 		view.client = self
 		add_child(view)
-		view.viewmodel.set_team(my_team)
+		view.viewmodel.set_look(my_pid)
 		hud = Hud.new()
 		hud.client = self
 		add_child(hud)
@@ -598,7 +605,7 @@ func _make_model(p: ClientPlayer) -> void:
 		p.model = null
 	if p.pid == my_pid or map == null or not MapBase.is_visual():
 		return
-	p.model = CharacterModel.new(p.team)
+	p.model = CharacterModel.new(p.team, p.pid)
 	p.model.visible = false
 	add_child(p.model)
 
@@ -607,7 +614,7 @@ func _refresh_tag(p: ClientPlayer) -> void:
 	if p.model == null and p.pid != my_pid and map != null:
 		_make_model(p)
 	if p.model:
-		p.model.set_tag(p.name, p.team == my_team)
+		p.model.set_tag(p.label(), p.team == my_team)
 
 
 func _remove_player(pid: int) -> void:
@@ -719,7 +726,10 @@ func _on_death(r: StreamPeerBuffer) -> void:
 	if killer_id == my_pid and victim_id != my_pid:
 		stat_kills += 1
 	if victim_id == my_pid:
-		killed_by = killer.name if killer else ""
+		killed_by = killer.label() if killer else ""
+		killer_pid = killer_id if killer != null and killer_id != my_pid else -1
+		killed_with = weapon
+		killed_headshot = headshot
 		if view:
 			var look := state.pos + Vector3(0.0, 0.0, -1.0)
 			if killer_id == my_pid:

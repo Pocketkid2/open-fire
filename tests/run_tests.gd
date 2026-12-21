@@ -122,6 +122,55 @@ func _test_hitboxes() -> void:
 	check(t < 0.0, "segment that stops short misses")
 	t = Hitbox.test(feet, 0.0, feet + Vector3(0, 10, 0), feet + Vector3(0, -1, 0))
 	check(t >= 0.0 and Hitbox.hit_zone == Hitbox.ZONE_HEAD, "shot from straight above hits the head")
+	# The head is the head from every side and all the way down to the chin.
+	for h in [1.47, 1.55, 1.7, 1.8]:
+		for ang in 8:
+			var from := feet + Vector3(cos(ang * TAU / 8.0), 0.0, sin(ang * TAU / 8.0)) * 20.0 + Vector3(0.0, h, 0.0)
+			t = Hitbox.test(feet, 0.0, from, feet + Vector3(0.0, h, 0.0))
+			if t < 0.0 or Hitbox.hit_zone != Hitbox.ZONE_HEAD:
+				check(false, "head hit at height %.2f from direction %d" % [h, ang])
+	check(true, "the whole head counts as the head from every side")
+	t = Hitbox.test(feet, 0.0, feet + Vector3(20, 1.4, 0), feet + Vector3(-20, 1.4, 0))
+	check(t > 19.0 and Hitbox.hit_zone == Hitbox.ZONE_TORSO, "shot just under the chin is a torso hit")
+	t = Hitbox.test(feet, 0.0, feet + Vector3(20, 1.45, 0.27), feet + Vector3(-20, 1.45, 0.27))
+	check(t < 0.0, "shot over the shoulder misses")
+	t = Hitbox.test(feet, 1.0, feet + Vector3(20, 0.95, 0), feet + Vector3(-20, 0.95, 0))
+	check(t > 19.0 and Hitbox.hit_zone == Hitbox.ZONE_HEAD, "crouched head is hit at its own height")
+	t = Hitbox.test(feet, 1.0, feet + Vector3(20, 0.6, 0), feet + Vector3(-20, 0.6, 0))
+	check(t > 19.0 and Hitbox.hit_zone == Hitbox.ZONE_TORSO, "crouched torso is hit below the head")
+	# A steep shot down through the chest and out is not a headshot.
+	t = Hitbox.test(feet, 0.0, feet + Vector3(0.2, 1.3, -3.0), feet + Vector3(0.2, 1.1, 3.0))
+	check(t >= 0.0 and Hitbox.hit_zone == Hitbox.ZONE_TORSO, "chest shot stays a torso hit")
+
+
+## A fresh spawn can top up straight away; a reload from empty chambers a
+## round out of the new magazine, and a second reload replaces that round.
+func _test_chamber(def: WeaponDef) -> void:
+	var st := make_state(Vector3(-46, 0, 0))
+	run(st, 40)
+	var shots: Array = []
+	check(st.ammo() == def.mag_size, "spawns with a full magazine (%d)" % st.ammo())
+	PlayerSim.step(st, make_cmd(st, 0, 0, InputCmd.RELOAD), _probe, DT, 0, shots)
+	check(st.reload_left > 0.0 and not WeaponSim.reload_chambers(st), "can reload without having fired, with no round to chamber")
+	run(st, int(def.reload_time * 60.0) + 2)
+	check(st.ammo() == def.mag_size + 1 and st.reserve() == def.reserve - 1, "topping up costs one round from the reserve")
+	# Run dry: the automatic reload has to chamber a round.
+	st.set_ammo(1)
+	run(st, 3, 0, 0, InputCmd.FIRE, shots)
+	run(st, 20)
+	check(st.ammo() == 0 and WeaponSim.reload_chambers(st), "a reload from empty chambers a round")
+	run(st, int(def.reload_time * 60.0) + 2)
+	check(st.ammo() == def.mag_size, "a reload from empty ends at the magazine size (%d)" % st.ammo())
+	PlayerSim.step(st, make_cmd(st, 0, 0, InputCmd.RELOAD), _probe, DT, 0, shots)
+	check(st.reload_left > 0.0, "can reload again straight after")
+	run(st, int(def.reload_time * 60.0) + 2)
+	check(st.ammo() == def.mag_size + 1, "the second reload gets the extra round (%d)" % st.ammo())
+	# With one round left in reserve, a top-up takes just that round.
+	st.set_ammo(def.mag_size - 5)
+	st.set_reserve(1)
+	PlayerSim.step(st, make_cmd(st, 0, 0, InputCmd.RELOAD), _probe, DT, 0, shots)
+	run(st, int(def.reload_time * 60.0) + 2)
+	check(st.ammo() == def.mag_size - 4 and st.reserve() == 0, "a reload never takes more than the reserve holds")
 
 
 func _test_weapons() -> void:
@@ -143,7 +192,12 @@ func _test_weapons() -> void:
 	run(st, 30, 0, 0, InputCmd.FIRE, shots)
 	check(shots.size() == before, "cannot fire while reloading")
 	run(st, int(carbine.reload_time * 60.0) + 2)
-	check(st.ammo() == carbine.mag_size, "reload refills the magazine")
+	check(st.ammo() == carbine.mag_size + 1, "reload with a round chambered gives a full magazine plus one (%d)" % st.ammo())
+	var reserve_before := st.reserve()
+	c = make_cmd(st, 0, 0, InputCmd.RELOAD)
+	PlayerSim.step(st, c, _probe, DT, 0, shots)
+	check(st.reload_left == 0.0 and st.reserve() == reserve_before, "cannot reload a gun that is already full plus one")
+	_test_chamber(carbine)
 	# Switch to the sidearm: semi-auto fires once per press.
 	c = make_cmd(st, 0, 0, InputCmd.SLOT_B)
 	PlayerSim.step(st, c, _probe, DT, 0, shots)

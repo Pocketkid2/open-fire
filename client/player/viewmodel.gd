@@ -28,6 +28,7 @@ var _sight_height := 0.1
 var _ads_pos := Vector3.ZERO
 var _left_arm: Node3D
 var _left_rest := Vector3.ZERO
+var _handle := Vector3.ZERO # where the support hand works the action
 
 var _sway := Spring.new(5.5, 0.72)
 var _drift := Spring.new(5.0, 0.85)
@@ -41,11 +42,12 @@ var _slide := 0.0
 var _flash_t := 0.0
 var _last_reload_p := 0.0
 var _rng := RandomNumberGenerator.new()
-var _team := 0
+var _look := 0
 
 
-func set_team(team: int) -> void:
-	_team = team
+## `look` is the player's id, which picks the same skin tone as their figure.
+func set_look(look: int) -> void:
+	_look = look
 
 
 func set_weapon(id: int) -> void:
@@ -72,17 +74,12 @@ func set_weapon(id: int) -> void:
 
 
 func _build_arms() -> void:
-	var sleeve := StandardMaterial3D.new()
-	sleeve.albedo_color = NetConfig.TEAM_COLORS[_team].darkened(0.5).lerp(Color(0.26, 0.26, 0.28), 0.5)
-	sleeve.roughness = 0.85
-	var glove := StandardMaterial3D.new()
-	glove.albedo_color = Color(0.13, 0.13, 0.15)
-	glove.roughness = 0.8
+	var skin := CharacterModel.skin_material(_look)
 	# Right arm: from the grip back towards the shoulder.
 	var right := Node3D.new()
 	right.position = Vector3(0.0, -0.055, 0.035)
 	right.rotation = Vector3(deg_to_rad(34.0), deg_to_rad(22.0), 0.0)
-	_arm_meshes(right, sleeve, glove, 0.75)
+	_arm_meshes(right, skin, 0.75)
 	gun.add_child(right)
 	# Left arm: under the handguard, or cupping the grip on a pistol.
 	_left_arm = Node3D.new()
@@ -94,24 +91,25 @@ func _build_arms() -> void:
 		_left_rest = Vector3(-0.03, -0.07, 0.03)
 		_left_arm.rotation = Vector3(deg_to_rad(30.0), deg_to_rad(-30.0), 0.0)
 	_left_arm.position = _left_rest
-	_arm_meshes(_left_arm, sleeve, glove, 1.0)
+	if def.stock_length > 0.0:
+		_handle = Vector3(-0.045, def.body_size.y * 0.7, front * 0.35)
+	else:
+		_handle = Vector3(-0.035, def.body_size.y * 0.85, 0.02)
+	_arm_meshes(_left_arm, skin, 1.0)
 	gun.add_child(_left_arm)
 
 
-## A hand and a forearm long enough to run off the bottom of the screen.
-func _arm_meshes(arm: Node3D, sleeve: Material, glove: Material, length: float) -> void:
+## A bare rounded forearm, like the figure's, with a slightly fuller hand,
+## long enough to run off the bottom of the screen.
+func _arm_meshes(arm: Node3D, skin: Material, length: float) -> void:
 	var hand := MeshInstance3D.new()
-	var hm := BoxMesh.new()
-	hm.size = Vector3(0.062, 0.07, 0.09)
-	hand.mesh = hm
-	hand.material_override = glove
+	hand.mesh = RoundMesh.box(Vector3(0.074, 0.078, 0.1), 0.028, 2)
+	hand.material_override = skin
 	arm.add_child(hand)
 	var fore := MeshInstance3D.new()
-	var fm := BoxMesh.new()
-	fm.size = Vector3(0.068, 0.068, length)
-	fore.mesh = fm
-	fore.material_override = sleeve
-	fore.position = Vector3(0.0, -0.004, 0.04 + length * 0.5)
+	fore.mesh = RoundMesh.box(Vector3(0.07, 0.07, length), 0.028, 2)
+	fore.material_override = skin
+	fore.position = Vector3(0.0, -0.004, 0.035 + length * 0.5)
 	arm.add_child(fore)
 
 
@@ -302,11 +300,19 @@ func _pose_reload(st: PlayerState, pos: Vector3, rot: Vector3) -> void:
 		# The support hand goes with the magazine.
 		var reach := smoothstep(0.08, 0.2, p) * (1.0 - smoothstep(0.7, 0.82, p))
 		_left_arm.position = _left_rest.lerp(_mag.position + Vector3(-0.02, -0.06, 0.02), reach)
+	# A reload from empty ends with the support hand coming back to pull the
+	# action and chamber the first round. With a round still in the chamber
+	# there is nothing to do, so that reload just settles.
+	var chambering := WeaponSim.reload_chambers(st)
+	if chambering and _left_arm:
+		var to_handle := smoothstep(0.74, 0.84, p) * (1.0 - smoothstep(0.92, 0.99, p))
+		var pull := smoothstep(0.84, 0.88, p) * (1.0 - smoothstep(0.88, 0.93, p))
+		_left_arm.position = _left_arm.position.lerp(_handle + Vector3(0.0, 0.0, 0.07 * pull), to_handle)
 	# Seating the magazine and working the action each give the gun a knock.
 	if _last_reload_p < 0.68 and p >= 0.68:
 		_kick_pos.impulse(Vector3(0.0, 0.9, 0.0))
 		_kick_rot.impulse(Vector3(1.2, 0.0, 0.8))
-	if _last_reload_p < 0.86 and p >= 0.86:
+	if _last_reload_p < 0.86 and p >= 0.86 and chambering:
 		_kick_pos.impulse(Vector3(0.0, 0.0, 1.4))
 		_kick_rot.impulse(Vector3(-1.5, 0.0, -1.0))
 	_last_reload_p = p

@@ -77,9 +77,13 @@ keeps about a second of positions for every player. As your bullet flies, the
 server tests each segment of its path against where other players *were* at
 the time you saw them, capped at 500 ms (`GameServer`, `ServerPlayer.history_at`).
 
-Hit shapes are maths, not physics objects: a sphere for the head, a capsule
-for the torso and one for the legs (`Hitbox`). Rewinding is a lookup, not a
-physics rollback.
+Hit shapes are maths, not physics objects: three upright capsules, for the
+head, the torso and the legs (`Hitbox`). Rewinding is a lookup, not a physics
+rollback. The player figure is posed to fit them: whatever the lean, crouch
+or slide, its head is drawn exactly where the head capsule is. A bullet that
+passes through the head counts as a head hit unless it entered the torso
+below the neck first. The shapes do not turn with the body, so they are a
+loose fit around the arms and around the chest seen from the side.
 
 Measured with `tools/test_netcode.sh` (a client that tracks strafing targets
 perfectly and fires; every shot should land):
@@ -90,7 +94,7 @@ perfectly and fires; every shot should land):
 | 30 ms / 0 / 0 | 90 ms | 57 | 57 |
 | 75 ms / 10 ms / 2% | 182 ms | 58 | 58 |
 | 150 ms / 20 ms / 5% | 354 ms | 60 | 60 |
-| 75 ms / 10 ms / 2%, lag compensation off | 184 ms | 58 | 7 |
+| 75 ms / 10 ms / 2%, lag compensation off | 184 ms | 58 | 20 |
 
 (`tools/test.sh` on an Apple M4, 15 seconds per row. Ping here includes the
 simulated lag both ways plus tick and snapshot timing.)

@@ -1,17 +1,22 @@
 class_name Hitbox
 extends RefCounted
-## Analytic player hitboxes: a head sphere, a torso capsule and a legs capsule,
-## all relative to the feet position. Testing a bullet segment against them is
-## plain math, so the server can test against any past position for free
-## instead of rewinding physics bodies.
+## Analytic player hitboxes: three upright capsules for the head, the torso
+## and the legs, all relative to the feet position. Testing a bullet segment
+## against them is plain math, so the server can test against any past
+## position for free instead of rewinding physics bodies. The player figure
+## is posed to fit these shapes (see CharacterModel).
 
 const ZONE_HEAD := 0
 const ZONE_TORSO := 1
 const ZONE_LEGS := 2
 
-const HEAD_R := 0.18
-const TORSO_R := 0.28
+const HEAD_R := 0.175
+const TORSO_R := 0.3
 const LEGS_R := 0.23
+## The head capsule's ends, and the bottom of the head, relative to head_y().
+const HEAD_LO := -0.03
+const HEAD_HI := 0.05
+const NECK := -0.15
 
 ## Zone of the last successful test().
 static var hit_zone := ZONE_TORSO
@@ -23,6 +28,19 @@ static func head_y(crouch_t: float) -> float:
 
 static func chest_y(crouch_t: float) -> float:
 	return lerpf(1.2, 0.7, crouch_t)
+
+
+## Heights of the two ends of the torso and legs capsules.
+static func torso_lo_y(crouch_t: float) -> float:
+	return lerpf(1.0, 0.56, crouch_t)
+
+
+static func torso_hi_y(crouch_t: float) -> float:
+	return lerpf(1.28, 0.68, crouch_t)
+
+
+static func legs_hi_y(crouch_t: float) -> float:
+	return lerpf(0.82, 0.4, crouch_t)
 
 
 ## Test segment a→b against a player standing at `feet`. Returns the distance
@@ -42,20 +60,24 @@ static func test(feet: Vector3, crouch_t: float, a: Vector3, b: Vector3) -> floa
 		return -1.0
 
 	var best := -1.0
-	var t := _ray_sphere(a, dir, feet + Vector3(0.0, head_y(crouch_t), 0.0), HEAD_R)
+	var head := head_y(crouch_t)
+	var t := _ray_capsule(a, dir, feet + Vector3(0.0, head + HEAD_LO, 0.0), feet + Vector3(0.0, head + HEAD_HI, 0.0), HEAD_R)
 	if t >= 0.0 and t <= seg_len:
 		best = t
 		hit_zone = ZONE_HEAD
 
-	var torso_lo := feet + Vector3(0.0, lerpf(1.0, 0.56, crouch_t), 0.0)
-	var torso_hi := feet + Vector3(0.0, lerpf(1.36, 0.8, crouch_t), 0.0)
+	var torso_lo := feet + Vector3(0.0, torso_lo_y(crouch_t), 0.0)
+	var torso_hi := feet + Vector3(0.0, torso_hi_y(crouch_t), 0.0)
 	t = _ray_capsule(a, dir, torso_lo, torso_hi, TORSO_R)
-	if t >= 0.0 and t <= seg_len and (best < 0.0 or t < best):
+	# The torso capsule's rounded top reaches up in front of the face. A
+	# bullet that goes through the head is a head hit unless it entered the
+	# torso below the neck first.
+	if t >= 0.0 and t <= seg_len and (best < 0.0 or (t < best and a.y + dir.y * t < feet.y + head + NECK)):
 		best = t
 		hit_zone = ZONE_TORSO
 
 	var legs_lo := feet + Vector3(0.0, LEGS_R, 0.0)
-	var legs_hi := feet + Vector3(0.0, lerpf(0.82, 0.4, crouch_t), 0.0)
+	var legs_hi := feet + Vector3(0.0, legs_hi_y(crouch_t), 0.0)
 	t = _ray_capsule(a, dir, legs_lo, legs_hi, LEGS_R)
 	if t >= 0.0 and t <= seg_len and (best < 0.0 or t < best):
 		best = t

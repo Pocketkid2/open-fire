@@ -2,6 +2,8 @@ extends SceneTree
 ## Renders a contact sheet of character poses and first-person weapon poses so
 ## visuals can be checked without playing. Needs a window (not --headless):
 ##   godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=/tmp/gallery.png
+## Add --characters for a sheet of the player figure alone, from all sides and
+## in every pose, and --hitboxes to draw the server's hitboxes over each figure.
 
 const CELL := Vector2i(640, 360)
 
@@ -9,12 +11,15 @@ var _map: MapBase
 var _cam: Camera3D
 var _sheet: Image
 var _cell := 0
+var _cells_dir := ""
 
 
 func _initialize() -> void:
 	WeaponDB.load_all()
 	Settings.load_settings()
-	root.size = CELL
+	# With --cells=<folder> every view is also saved on its own at full size.
+	_cells_dir = CmdArgs.get_string("cells", "")
+	root.size = Vector2i(1280, 720) if _cells_dir != "" else CELL
 	_map = MapDB.instantiate(MapDB.DEFAULT)
 	root.add_child(_map)
 	_cam = Camera3D.new()
@@ -29,6 +34,10 @@ func _initialize() -> void:
 func _run() -> void:
 	for i in 4:
 		await process_frame
+	if CmdArgs.has("characters"):
+		await _character_sheet()
+		_finish()
+		return
 	await _characters()
 	await _weapon_pose("hip", 0, {})
 	await _weapon_pose("aim", 0, {"aim": 1.0})
@@ -36,6 +45,10 @@ func _run() -> void:
 	await _weapon_pose("reload", 0, {"reload": 0.3})
 	for id in [1, 2, 3, 4]:
 		await _weapon_pose(WeaponDB.get_def(id).display_name, id, {})
+	_finish()
+
+
+func _finish() -> void:
 	var out := CmdArgs.get_string("out", "user://gallery.png")
 	_sheet.save_png(out)
 	print("GALLERY ", out)
@@ -48,6 +61,8 @@ func _grab() -> void:
 	await RenderingServer.frame_post_draw
 	var img := root.get_texture().get_image()
 	img.convert(Image.FORMAT_RGB8)
+	if _cells_dir != "":
+		img.save_png("%s/cell_%d.png" % [_cells_dir, _cell])
 	if img.get_size() != CELL:
 		img.resize(CELL.x, CELL.y, Image.INTERPOLATE_LANCZOS)
 	_sheet.blit_rect(img, Rect2i(Vector2i.ZERO, CELL), Vector2i((_cell % 3) * CELL.x, (_cell / 3) * CELL.y))
@@ -61,7 +76,7 @@ func _characters() -> void:
 	var poses := [
 		[0, 0, A, 0.0, 0.0, 0.0, false],
 		[1, 1, A, 0.0, 0.0, 5.0, false],
-		[0, 2, A | PlayerState.F_SPRINTING, 0.0, 0.0, 7.4, false],
+		[0, 2, A | PlayerState.F_SPRINTING, 0.0, 0.0, PlayerMotor.SPRINT_SPEED, false],
 		[1, 3, A | PlayerState.F_CROUCHED, 1.0, 0.0, 0.0, false],
 		[0, 0, A | PlayerState.F_SLIDING | PlayerState.F_CROUCHED, 1.0, 0.0, 9.0, false],
 		[1, 4, A, 0.0, 0.6, 0.0, false],
@@ -99,6 +114,83 @@ func _characters() -> void:
 	_cam.fov = 80.0
 
 
+const ALIVE := PlayerState.F_ALIVE | PlayerState.F_ON_FLOOR
+
+## One figure standing at `pos`, walked into its pose.
+func _figure(team: int, look: int, weapon: int, pos: Vector3, yaw: float, flags: int, crouch: float, pitch: float, speed: float) -> CharacterModel:
+	var m := CharacterModel.new(team, look)
+	root.add_child(m)
+	m.set_weapon(weapon)
+	var dir := Basis(Vector3.UP, yaw) * Vector3.FORWARD
+	for step in 40:
+		var q := pos - dir * speed * (39 - step) / 60.0
+		m.apply(1.0 / 60.0, q, dir * speed, yaw, pitch, flags, crouch, true)
+	if CmdArgs.has("hitboxes"):
+		_hitboxes(m, crouch)
+	return m
+
+
+## See-through copies of the shapes the server tests bullets against.
+func _hitboxes(m: CharacterModel, crouch: float) -> void:
+	var holder := Node3D.new()
+	holder.top_level = true
+	m.add_child(holder)
+	holder.global_position = m.global_position
+	var parts := [
+		[Hitbox.head_y(crouch) + Hitbox.HEAD_LO, Hitbox.head_y(crouch) + Hitbox.HEAD_HI, Hitbox.HEAD_R, Color(1.0, 0.2, 0.2, 0.4)],
+		[Hitbox.torso_lo_y(crouch), Hitbox.torso_hi_y(crouch), Hitbox.TORSO_R, Color(1.0, 0.9, 0.2, 0.35)],
+		[Hitbox.LEGS_R, Hitbox.legs_hi_y(crouch), Hitbox.LEGS_R, Color(0.3, 1.0, 0.4, 0.35)],
+	]
+	for part in parts:
+		var mesh := CapsuleMesh.new()
+		mesh.radius = part[2]
+		mesh.height = part[1] - part[0] + 2.0 * part[2]
+		mesh.radial_segments = 24
+		mesh.rings = 8
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = part[3]
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position.y = (part[0] + part[1]) * 0.5
+		holder.add_child(mi)
+
+
+## Nine views of the figure on its own: all sides, every pose, every weapon.
+func _character_sheet() -> void:
+	var at := Vector3(-30.0, 0.0, 0.0)
+	var slide := ALIVE | PlayerState.F_SLIDING | PlayerState.F_CROUCHED
+	var crouched := ALIVE | PlayerState.F_CROUCHED
+	# Each view: figures as [team, look, weapon, x offset, yaw degrees, flags,
+	# crouch, pitch, speed], then camera distance, height and target height.
+	var views := [
+		[[[0, 0, 0, -0.75, 270, ALIVE, 0.0, 0.0, 0.0], [1, 3, 0, 0.75, 225, ALIVE, 0.0, 0.0, 0.0]], 3.4, 1.2, 0.95],
+		[[[0, 1, 0, -1.1, 0, ALIVE, 0.0, 0.0, 0.0], [1, 4, 0, 0.0, 90, ALIVE, 0.0, 0.0, 0.0], [0, 2, 0, 1.1, 180, ALIVE, 0.0, 0.0, 0.0]], 3.6, 1.2, 0.95],
+		[[[1, 2, 0, -0.42, 250, ALIVE, 0.0, 0.0, 0.0], [0, 4, 4, 0.42, 300, ALIVE, 0.0, 0.0, 0.0]], 1.5, 1.6, 1.42],
+		[[[0, 0, 1, -1.0, 270, crouched, 1.0, 0.0, 0.0], [1, 1, 2, 0.0, 0, crouched, 1.0, 0.0, 0.0], [0, 2, 0, 1.0, 230, crouched, 1.0, 0.0, 2.5]], 3.0, 0.8, 0.55],
+		[[[0, 3, 0, -1.0, 0, slide, 1.0, 0.0, 9.0], [1, 0, 0, 0.8, 235, slide, 1.0, 0.0, 9.0]], 3.0, 0.8, 0.5],
+		[[[0, 1, 0, -1.2, 0, ALIVE, 0.0, 0.0, 5.0], [1, 2, 0, 0.0, 0, ALIVE | PlayerState.F_SPRINTING, 0.0, 0.0, PlayerMotor.SPRINT_SPEED], [0, 4, 3, 1.2, 240, ALIVE, 0.0, 0.0, 5.0]], 3.8, 1.2, 0.95],
+		[[[1, 0, 0, -1.1, 0, ALIVE, 0.0, 0.7, 0.0], [0, 3, 0, 0.0, 0, ALIVE, 0.0, -0.7, 0.0], [1, 1, 0, 1.1, 0, PlayerState.F_ALIVE, 0.0, 0.0, 3.0]], 3.8, 1.2, 0.95],
+		[[[0, 2, 1, -1.5, 235, ALIVE, 0.0, 0.0, 0.0], [1, 3, 2, -0.5, 235, ALIVE, 0.0, 0.0, 0.0], [0, 0, 3, 0.5, 235, ALIVE, 0.0, 0.0, 0.0], [1, 4, 4, 1.5, 235, ALIVE, 0.0, 0.0, 0.0]], 4.2, 1.3, 0.95],
+		[[[0, 1, 0, -1.0, 270, ALIVE, 0.0, 0.0, 0.0], [1, 2, 0, 0.0, 0, ALIVE | PlayerState.F_RELOADING, 0.0, 0.0, 0.0], [0, 3, 4, 1.0, 180, ALIVE, 0.0, 0.0, 0.0]], 18.0, 2.2, 0.95],
+	]
+	_cam.fov = 40.0
+	for view in views:
+		var models: Array[CharacterModel] = []
+		for f in view[0]:
+			models.append(_figure(f[0], f[1], f[2], at + Vector3(0.0, 0.0, f[3]), deg_to_rad(float(f[4])), f[5], f[6], f[7], f[8]))
+		# The camera looks along -X: yaw 270 faces it, 0 shows the right side.
+		_cam.global_position = at + Vector3(view[1], view[2], 0.0)
+		_cam.look_at(at + Vector3(0.0, view[3], 0.0), Vector3.UP)
+		await _grab()
+		for m in models:
+			m.free()
+	_cam.fov = 80.0
+
+
 func _weapon_pose(_label: String, weapon: int, opts: Dictionary) -> void:
 	_cam.global_position = Vector3(-30.0, 1.62, -4.0)
 	_cam.rotation = Vector3(0.0, deg_to_rad(-90.0), 0.0)
@@ -116,7 +208,7 @@ func _weapon_pose(_label: String, weapon: int, opts: Dictionary) -> void:
 		st.reload_left = def.reload_time * (1.0 - float(opts["reload"]))
 	var base := Settings.fov
 	_cam.fov = lerpf(base, def.ads_fov * base / 80.0, st.aim_t)
-	var vel := Vector3(0.0, 0.0, -7.4) if st.sprint_t > 0.0 else Vector3.ZERO
+	var vel := Vector3(0.0, 0.0, -PlayerMotor.SPRINT_SPEED) if st.sprint_t > 0.0 else Vector3.ZERO
 	for i in 30:
 		vm.update(1.0 / 60.0, st, Vector2.ZERO, vel)
 	await _grab()

@@ -29,14 +29,15 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 	var ready := st.equip_left <= 0.0 and not mantling
 
 	# --- reload
+	var room := capacity(st, def)
 	if st.reload_left > 0.0:
 		st.reload_left -= dt
 		if st.reload_left <= 0.0:
 			st.reload_left = 0.0
-			var n := mini(def.mag_size - st.ammo(), st.reserve())
+			var n := mini(room - st.ammo(), st.reserve())
 			st.set_ammo(st.ammo() + n)
 			st.set_reserve(st.reserve() - n)
-	elif ready and st.reserve() > 0 and st.ammo() < def.mag_size:
+	elif ready and st.reserve() > 0 and st.ammo() < room:
 		if (pressed & InputCmd.RELOAD) != 0 or (st.ammo() == 0 and st.cooldown <= 0.0):
 			st.reload_left = def.reload_time
 
@@ -66,6 +67,20 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 		st.shots = (st.shots + 1) & 0xFFFF
 	if st.cooldown < 0.0:
 		st.cooldown = 0.0
+
+
+## How many rounds a reload started now would leave in the gun. A fresh
+## magazine goes in under the round that is still in the chamber, so that
+## reload ends one over the magazine size. From empty there is no such round:
+## the reload ends by chambering the first one out of the new magazine, and a
+## second reload straight after tops the magazine back up.
+static func capacity(st: PlayerState, def: WeaponDef) -> int:
+	return def.mag_size + (1 if def.chambered and st.ammo() > 0 else 0)
+
+
+## True while the reload in progress will end by chambering a round.
+static func reload_chambers(st: PlayerState) -> bool:
+	return st.reload_left > 0.0 and st.ammo() == 0
 
 
 ## Current cone half-angle in degrees. The HUD crosshair draws this same number.
