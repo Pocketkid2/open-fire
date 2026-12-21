@@ -1,0 +1,166 @@
+class_name NetTransport
+extends Node
+## Thin wrapper over ENet: raw byte packets, reliable or unreliable, plus a
+## built-in bad-network simulator for testing.
+##
+## Nothing here is polled automatically. The owner calls poll() when it wants
+## incoming packets and flush() when it wants queued ones on the wire, which
+## keeps network timing tied to the simulation tick.
+
+signal peer_connected(peer: int)
+signal peer_disconnected(peer: int)
+signal connected
+signal connection_failed
+signal disconnected
+signal packet(peer: int, data: PackedByteArray)
+
+const SERVER_PEER := 1
+
+## Simulated one-way conditions applied to everything this side sends.
+var sim_lag_ms := 0.0
+var sim_jitter_ms := 0.0
+var sim_loss := 0.0
+
+var bytes_out := 0
+var bytes_in := 0
+var packets_out := 0
+var packets_in := 0
+
+var _peer: ENetMultiplayerPeer
+var _peers := {} # server only: peers currently connected
+var _is_server := false
+var _was_connected := false
+var _delayed: Array = [] # [deliver_usec, peer, data, reliable]
+var _last_reliable_usec := 0
+var _rng := RandomNumberGenerator.new()
+
+
+func host(port: int, max_clients: int) -> Error:
+	_peer = ENetMultiplayerPeer.new()
+	var err := _peer.create_server(port, max_clients)
+	if err != OK:
+		_peer = null
+		return err
+	_is_server = true
+	_peer.peer_connected.connect(func(id: int) -> void:
+		_peers[id] = true
+		peer_connected.emit(id))
+	_peer.peer_disconnected.connect(func(id: int) -> void:
+		_peers.erase(id)
+		peer_disconnected.emit(id))
+	return OK
+
+
+func join(address: String, port: int) -> Error:
+	_peer = ENetMultiplayerPeer.new()
+	var err := _peer.create_client(address, port)
+	if err != OK:
+		_peer = null
+		return err
+	_is_server = false
+	_was_connected = false
+	return OK
+
+
+func is_active() -> bool:
+	return _peer != null
+
+
+func is_server() -> bool:
+	return _is_server
+
+
+func close() -> void:
+	if _peer:
+		_peer.close()
+		_peer = null
+	_delayed.clear()
+	_was_connected = false
+
+
+func kick(peer: int) -> void:
+	if _peer and _is_server:
+		_peer.disconnect_peer(peer)
+
+
+## Receive everything that has arrived and deliver any delayed sends that are due.
+func poll() -> void:
+	if _peer == null:
+		return
+	_peer.poll()
+
+	if not _is_server:
+		var status := _peer.get_connection_status()
+		if status == MultiplayerPeer.CONNECTION_CONNECTED and not _was_connected:
+			_was_connected = true
+			connected.emit()
+		elif status == MultiplayerPeer.CONNECTION_DISCONNECTED:
+			var had := _was_connected
+			close()
+			if had:
+				disconnected.emit()
+			else:
+				connection_failed.emit()
+			return
+
+	while _peer and _peer.get_available_packet_count() > 0:
+		var from := _peer.get_packet_peer()
+		var data := _peer.get_packet()
+		bytes_in += data.size()
+		packets_in += 1
+		packet.emit(from, data)
+
+	if not _delayed.is_empty():
+		var now := Time.get_ticks_usec()
+		var i := 0
+		while i < _delayed.size():
+			var d: Array = _delayed[i]
+			if d[0] <= now:
+				_put(d[1], d[2], d[3])
+				_delayed.remove_at(i)
+			else:
+				i += 1
+
+
+func send(peer: int, data: PackedByteArray, reliable: bool) -> void:
+	if _peer == null:
+		return
+	if sim_lag_ms <= 0.0 and sim_jitter_ms <= 0.0 and sim_loss <= 0.0:
+		_put(peer, data, reliable)
+		return
+	if not reliable and _rng.randf() < sim_loss:
+		return
+	var delay := sim_lag_ms + _rng.randf() * sim_jitter_ms
+	var due := Time.get_ticks_usec() + int(delay * 1000.0)
+	if reliable:
+		# Reliable packets are ordered; jitter must never reorder them.
+		due = maxi(due, _last_reliable_usec + 1)
+		_last_reliable_usec = due
+	_delayed.append([due, peer, data, reliable])
+
+
+## Push queued packets onto the wire now instead of at the next poll.
+func flush() -> void:
+	if _peer and _peer.host:
+		_peer.host.flush()
+
+
+func _put(peer: int, data: PackedByteArray, reliable: bool) -> void:
+	if _peer == null:
+		return
+	if not _is_server and _peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+		return
+	if _is_server:
+		if not _peers.has(peer):
+			return # left while this packet was waiting in the lag simulator
+		var link := _peer.get_peer(peer)
+		if link == null or link.get_state() != ENetPacketPeer.STATE_CONNECTED:
+			return # on its way out
+	_peer.set_target_peer(peer)
+	# Channel 0 lets ENet pick its built-in reliable or unreliable channel, so a
+	# stalled reliable packet never holds up snapshots or inputs.
+	_peer.transfer_channel = 0
+	_peer.transfer_mode = MultiplayerPeer.TRANSFER_MODE_RELIABLE if reliable else MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
+	if _peer.put_packet(data) == OK:
+		bytes_out += data.size()
+		packets_out += 1

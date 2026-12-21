@@ -1,0 +1,31 @@
+class_name NetConfig
+extends RefCounted
+## Constants shared by client and server. Changing any of these changes the wire
+## protocol or the simulation, so bump PROTOCOL_VERSION when you do.
+
+const PROTOCOL_VERSION := 1
+
+## Simulation rate. The engine's physics tick is forced to this at startup.
+const TICK_RATE := 60
+const TICK_DT := 1.0 / TICK_RATE
+
+## Server sends one world snapshot every this many ticks (2 = 30 Hz).
+const SNAPSHOT_INTERVAL := 2
+
+const DEFAULT_PORT := 27565
+const MAX_PLAYERS := 32
+
+## Each input packet repeats this many recent commands so a lost packet costs nothing.
+const INPUT_REDUNDANCY := 3
+
+## How far behind the newest snapshot remote players are drawn, in ticks.
+const INTERP_TICKS := 5.0
+
+## Upper bound on lag compensation, in ticks (30 = 500 ms).
+const MAX_REWIND_TICKS := 30.0
+
+## Ticks of position history the server keeps per player for lag compensation.
+const HISTORY_SIZE := 64
+
+const TEAM_NAMES: Array[String] = ["Ember", "Tide"]
+const TEAM_COLORS: Array[Color] = [Color(0.96, 0.47, 0.16), Color(0.12, 0.72, 0.74)]

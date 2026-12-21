@@ -1,0 +1,269 @@
+class_name PlayerState
+extends RefCounted
+## Everything the simulation needs to advance one player by one tick.
+## The server owns the truth; the owning client predicts a copy of it.
+
+const F_ON_FLOOR := 1
+const F_CROUCHED := 2
+const F_SLIDING := 4
+const F_SPRINTING := 8
+const F_ALIVE := 16
+const F_RELOADING := 32
+const F_MANTLING := 64
+
+const MAX_HEALTH := 100
+
+static var _f32 := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+
+# --- movement
+var pos := Vector3.ZERO ## feet position
+var vel := Vector3.ZERO
+var yaw := 0.0
+var pitch := 0.0
+var on_floor := false
+var crouched := false
+var sliding := false
+var sprinting := false
+var crouch_t := 0.0 ## 0 standing .. 1 fully crouched, smoothed
+var slide_time := 0.0
+var sprint_t := 0.0 ## 0 weapon ready .. 1 full sprint pose
+var mantle_left := 0.0
+var mantle_from := Vector3.ZERO
+var mantle_to := Vector3.ZERO
+var prev_buttons := 0
+
+# --- weapons
+var wpn_a := 0
+var wpn_b := 0
+var slot := 0
+var ammo_a := 0
+var ammo_b := 0
+var reserve_a := 0
+var reserve_b := 0
+var cooldown := 0.0
+var reload_left := 0.0
+var equip_left := 0.0
+var aim_t := 0.0
+var shots := 0 ## wrapping counter that seeds deterministic spread
+
+# --- server-authoritative, never predicted
+var health := MAX_HEALTH
+var alive := false
+var spawn_count := 0
+
+
+func weapon_id() -> int:
+	return wpn_a if slot == 0 else wpn_b
+
+
+func ammo() -> int:
+	return ammo_a if slot == 0 else ammo_b
+
+
+func reserve() -> int:
+	return reserve_a if slot == 0 else reserve_b
+
+
+func set_ammo(v: int) -> void:
+	if slot == 0:
+		ammo_a = v
+	else:
+		ammo_b = v
+
+
+func set_reserve(v: int) -> void:
+	if slot == 0:
+		reserve_a = v
+	else:
+		reserve_b = v
+
+
+func eye_height() -> float:
+	return lerpf(PlayerMotor.EYE_STAND, PlayerMotor.EYE_CROUCH, crouch_t)
+
+
+func eye_pos() -> Vector3:
+	return pos + Vector3(0.0, eye_height(), 0.0)
+
+
+func flags() -> int:
+	var f := 0
+	if on_floor:
+		f |= F_ON_FLOOR
+	if crouched:
+		f |= F_CROUCHED
+	if sliding:
+		f |= F_SLIDING
+	if sprinting:
+		f |= F_SPRINTING
+	if alive:
+		f |= F_ALIVE
+	if reload_left > 0.0:
+		f |= F_RELOADING
+	if mantle_left > 0.0:
+		f |= F_MANTLING
+	return f
+
+
+func copy_from(o: PlayerState) -> void:
+	pos = o.pos
+	vel = o.vel
+	yaw = o.yaw
+	pitch = o.pitch
+	on_floor = o.on_floor
+	crouched = o.crouched
+	sliding = o.sliding
+	sprinting = o.sprinting
+	crouch_t = o.crouch_t
+	slide_time = o.slide_time
+	sprint_t = o.sprint_t
+	mantle_left = o.mantle_left
+	mantle_from = o.mantle_from
+	mantle_to = o.mantle_to
+	prev_buttons = o.prev_buttons
+	wpn_a = o.wpn_a
+	wpn_b = o.wpn_b
+	slot = o.slot
+	ammo_a = o.ammo_a
+	ammo_b = o.ammo_b
+	reserve_a = o.reserve_a
+	reserve_b = o.reserve_b
+	cooldown = o.cooldown
+	reload_left = o.reload_left
+	equip_left = o.equip_left
+	aim_t = o.aim_t
+	shots = o.shots
+	health = o.health
+	alive = o.alive
+	spawn_count = o.spawn_count
+
+
+## Round every scalar to 32-bit precision, which is what travels on the wire.
+## Called after each simulation step on both client and server, so a state the
+## client received and one the server kept are bit-identical and a timer can
+## never cross a threshold one tick apart on the two machines.
+func snap_floats() -> void:
+	_f32[0] = yaw
+	_f32[1] = pitch
+	_f32[2] = crouch_t
+	_f32[3] = slide_time
+	_f32[4] = sprint_t
+	_f32[5] = mantle_left
+	_f32[6] = cooldown
+	_f32[7] = reload_left
+	_f32[8] = equip_left
+	_f32[9] = aim_t
+	yaw = _f32[0]
+	pitch = _f32[1]
+	crouch_t = _f32[2]
+	slide_time = _f32[3]
+	sprint_t = _f32[4]
+	mantle_left = _f32[5]
+	cooldown = _f32[6]
+	reload_left = _f32[7]
+	equip_left = _f32[8]
+	aim_t = _f32[9]
+
+
+func clone() -> PlayerState:
+	var s := PlayerState.new()
+	s.copy_from(self)
+	return s
+
+
+## Full state, sent only to the player who owns it.
+func write(w: StreamPeerBuffer) -> void:
+	_put_v3(w, pos)
+	_put_v3(w, vel)
+	w.put_float(yaw)
+	w.put_float(pitch)
+	w.put_u8(flags())
+	w.put_float(crouch_t)
+	w.put_float(slide_time)
+	w.put_float(sprint_t)
+	w.put_float(mantle_left)
+	_put_v3(w, mantle_from)
+	_put_v3(w, mantle_to)
+	w.put_u8(prev_buttons)
+	w.put_u8(wpn_a)
+	w.put_u8(wpn_b)
+	w.put_u8(slot)
+	w.put_u8(ammo_a)
+	w.put_u8(ammo_b)
+	w.put_u16(reserve_a)
+	w.put_u16(reserve_b)
+	w.put_float(cooldown)
+	w.put_float(reload_left)
+	w.put_float(equip_left)
+	w.put_float(aim_t)
+	w.put_u16(shots)
+	w.put_u8(clampi(health, 0, 255))
+	w.put_u8(spawn_count)
+
+
+func read(r: StreamPeerBuffer) -> void:
+	pos = _get_v3(r)
+	vel = _get_v3(r)
+	yaw = r.get_float()
+	pitch = r.get_float()
+	var f := r.get_u8()
+	on_floor = f & F_ON_FLOOR != 0
+	crouched = f & F_CROUCHED != 0
+	sliding = f & F_SLIDING != 0
+	sprinting = f & F_SPRINTING != 0
+	alive = f & F_ALIVE != 0
+	crouch_t = r.get_float()
+	slide_time = r.get_float()
+	sprint_t = r.get_float()
+	mantle_left = r.get_float()
+	mantle_from = _get_v3(r)
+	mantle_to = _get_v3(r)
+	prev_buttons = r.get_u8()
+	wpn_a = r.get_u8()
+	wpn_b = r.get_u8()
+	slot = r.get_u8()
+	ammo_a = r.get_u8()
+	ammo_b = r.get_u8()
+	reserve_a = r.get_u16()
+	reserve_b = r.get_u16()
+	cooldown = r.get_float()
+	reload_left = r.get_float()
+	equip_left = r.get_float()
+	aim_t = r.get_float()
+	shots = r.get_u16()
+	health = r.get_u8()
+	spawn_count = r.get_u8()
+
+
+## True when a predicted state has drifted far enough from the server's to need a rewind.
+func mispredicted(server: PlayerState) -> bool:
+	if pos.distance_squared_to(server.pos) > 0.0004: # 2 cm
+		return true
+	if vel.distance_squared_to(server.vel) > 0.01:
+		return true
+	if crouched != server.crouched or sliding != server.sliding or on_floor != server.on_floor:
+		return true
+	if slot != server.slot or ammo_a != server.ammo_a or ammo_b != server.ammo_b:
+		return true
+	if reserve_a != server.reserve_a or reserve_b != server.reserve_b or shots != server.shots:
+		return true
+	if absf(cooldown - server.cooldown) > 0.004 or absf(reload_left - server.reload_left) > 0.004:
+		return true
+	if absf(equip_left - server.equip_left) > 0.004 or absf(mantle_left - server.mantle_left) > 0.004:
+		return true
+	if wpn_a != server.wpn_a or wpn_b != server.wpn_b:
+		return true
+	return false
+
+
+static func _put_v3(w: StreamPeerBuffer, v: Vector3) -> void:
+	w.put_float(v.x)
+	w.put_float(v.y)
+	w.put_float(v.z)
+
+
+static func _get_v3(r: StreamPeerBuffer) -> Vector3:
+	var x := r.get_float()
+	var y := r.get_float()
+	var z := r.get_float()
+	return Vector3(x, y, z)

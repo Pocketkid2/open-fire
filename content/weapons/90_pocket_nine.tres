@@ -1,0 +1,43 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Pocket Nine"
+slot_type = 1
+automatic = false
+rpm = 420.0
+mag_size = 14
+reserve = 56
+reload_time = 1.5
+equip_time = 0.28
+damage_near = 30.0
+damage_far = 17.0
+range_near = 12.0
+range_far = 45.0
+head_mult = 1.5
+muzzle_velocity = 380.0
+spread_hip = 1.2
+spread_ads = 0.2
+spread_move = 0.6
+spread_air = 2.0
+ads_time = 0.12
+ads_fov = 62.0
+ads_move_mult = 0.9
+move_mult = 1.08
+recoil_pitch = 1.1
+recoil_yaw = 0.35
+recoil_recover = 10.0
+kick_back = 0.05
+kick_up = 5.0
+body_size = Vector3(0.032, 0.05, 0.19)
+barrel_length = 0.02
+barrel_radius = 0.01
+stock_length = 0.0
+mag_dims = Vector3(0.028, 0.12, 0.045)
+color_body = Color(0.22, 0.23, 0.25, 1)
+color_accent = Color(0.8, 0.8, 0.82, 1)
+sound_pitch = 1.45
+sound_body = 0.3
+sound_tail = 0.14

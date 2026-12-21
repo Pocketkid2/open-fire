@@ -1,0 +1,138 @@
+class_name ClientPlayer
+extends RefCounted
+## Another player as this client knows them: roster details plus a short buffer
+## of server snapshots. Remote players are drawn slightly in the past, blended
+## between two real snapshots, so their motion is smooth however unevenly
+## packets arrive.
+
+const MAX_SNAPS := 40
+const MAX_EXTRAPOLATE_TICKS := 6.0
+
+var pid := 0
+var name := "?"
+var team := 0
+var is_bot := false
+var kills := 0
+var deaths := 0
+var ping := 0
+var model: CharacterModel
+
+# Snapshot buffer, oldest first.
+var _tick := PackedInt32Array()
+var _pos := PackedVector3Array()
+var _vel := PackedVector3Array()
+var _yaw := PackedFloat32Array()
+var _pitch := PackedFloat32Array()
+var _crouch := PackedFloat32Array()
+var _aim := PackedFloat32Array()
+var _flags := PackedByteArray()
+var _spawn := PackedByteArray()
+
+# Latest values, not interpolated.
+var health := 0
+var weapon := 0
+var has_data := false
+
+# Sampled for the current frame.
+var pos := Vector3.ZERO
+var vel := Vector3.ZERO
+var yaw := 0.0
+var pitch := 0.0
+var crouch_t := 0.0
+var aim_t := 0.0
+var flags := 0
+var alive := false
+var spawn_count := -1
+var step_distance := 0.0
+## Set when the server announces this player's death. Death notices are
+## reliable and arrive ahead of the interpolated snapshots, so this lets the
+## body drop the moment the kill is confirmed instead of 100 ms later.
+var death_mark := -1
+
+
+func push(tick: int, p: Vector3, v: Vector3, p_yaw: float, p_pitch: float, p_flags: int, p_crouch: float, p_aim: float, p_spawn: int) -> void:
+	if not _tick.is_empty() and tick <= _tick[_tick.size() - 1]:
+		return
+	if _tick.size() >= MAX_SNAPS:
+		_tick.remove_at(0)
+		_pos.remove_at(0)
+		_vel.remove_at(0)
+		_yaw.remove_at(0)
+		_pitch.remove_at(0)
+		_crouch.remove_at(0)
+		_aim.remove_at(0)
+		_flags.remove_at(0)
+		_spawn.remove_at(0)
+	_tick.append(tick)
+	_pos.append(p)
+	_vel.append(v)
+	_yaw.append(p_yaw)
+	_pitch.append(p_pitch)
+	_crouch.append(p_crouch)
+	_aim.append(p_aim)
+	_flags.append(p_flags)
+	_spawn.append(p_spawn)
+	has_data = true
+
+
+## Work out where this player is at `render_tick` and fill the sampled fields.
+func sample(render_tick: float) -> void:
+	var n := _tick.size()
+	if n == 0:
+		return
+	var prev_pos := pos
+	var was_alive := alive
+	var prev_spawn := spawn_count
+	# Find the newest snapshot at or before render_tick.
+	var i := n - 1
+	while i > 0 and _tick[i] > render_tick:
+		i -= 1
+	if i == n - 1 or _tick[i] > render_tick:
+		_take(i)
+		if i == n - 1 and alive:
+			# Ran out of snapshots: coast on the last known velocity for a moment.
+			var ahead := clampf(render_tick - _tick[i], 0.0, MAX_EXTRAPOLATE_TICKS)
+			pos += vel * ahead * NetConfig.TICK_DT
+	else:
+		var j := i + 1
+		if _spawn[i] != _spawn[j] or (_flags[i] & PlayerState.F_ALIVE) != (_flags[j] & PlayerState.F_ALIVE):
+			# Never glide between a death spot and a spawn point.
+			_take(i)
+		else:
+			var f := clampf((render_tick - _tick[i]) / float(_tick[j] - _tick[i]), 0.0, 1.0)
+			pos = _pos[i].lerp(_pos[j], f)
+			vel = _vel[i].lerp(_vel[j], f)
+			yaw = lerp_angle(_yaw[i], _yaw[j], f)
+			pitch = lerpf(_pitch[i], _pitch[j], f)
+			crouch_t = lerpf(_crouch[i], _crouch[j], f)
+			aim_t = lerpf(_aim[i], _aim[j], f)
+			flags = _flags[i]
+			alive = flags & PlayerState.F_ALIVE != 0
+			spawn_count = _spawn[i]
+	if alive and spawn_count == death_mark:
+		alive = false
+	if alive and was_alive and prev_spawn == spawn_count and flags & PlayerState.F_ON_FLOOR != 0:
+		step_distance += Vector2(pos.x - prev_pos.x, pos.z - prev_pos.z).length()
+	else:
+		step_distance = 0.0 if not alive else step_distance
+
+
+func _take(i: int) -> void:
+	pos = _pos[i]
+	vel = _vel[i]
+	yaw = _yaw[i]
+	pitch = _pitch[i]
+	crouch_t = _crouch[i]
+	aim_t = _aim[i]
+	flags = _flags[i]
+	alive = flags & PlayerState.F_ALIVE != 0
+	spawn_count = _spawn[i]
+
+
+func mark_dead() -> void:
+	if not _spawn.is_empty():
+		death_mark = _spawn[_spawn.size() - 1]
+
+
+func chest() -> Vector3:
+	return pos + Vector3(0.0, Hitbox.chest_y(crouch_t), 0.0)

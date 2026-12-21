@@ -1,0 +1,44 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Longreach DMR"
+slot_type = 0
+automatic = false
+rpm = 290.0
+mag_size = 12
+reserve = 60
+reload_time = 2.7
+equip_time = 0.6
+damage_near = 58.0
+damage_far = 44.0
+range_near = 45.0
+range_far = 130.0
+head_mult = 1.9
+muzzle_velocity = 840.0
+spread_hip = 3.4
+spread_ads = 0.02
+spread_move = 2.2
+spread_air = 5.0
+ads_time = 0.3
+ads_fov = 30.0
+ads_move_mult = 0.55
+move_mult = 0.95
+recoil_pitch = 2.1
+recoil_yaw = 0.5
+recoil_recover = 6.5
+kick_back = 0.09
+kick_up = 4.0
+body_size = Vector3(0.058, 0.1, 0.5)
+barrel_length = 0.46
+barrel_radius = 0.016
+stock_length = 0.3
+mag_dims = Vector3(0.034, 0.12, 0.08)
+has_optic = true
+color_body = Color(0.2, 0.19, 0.17, 1)
+color_accent = Color(0.3, 0.7, 0.72, 1)
+sound_pitch = 0.78
+sound_body = 0.8
+sound_tail = 0.42

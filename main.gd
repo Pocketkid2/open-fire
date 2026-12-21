@@ -1,0 +1,378 @@
+extends Node
+## Entry point. Decides from the command line whether this process is a
+## dedicated server, a client joining a server, or the main menu.
+##
+## Options go after a bare "--":
+##   godot --path . -- --quickplay
+##
+##   --server                 run a dedicated server (use with --headless)
+##     --port=27565           UDP port
+##     --bots=10              bots top the match up to this many players
+##     --skill=0.5            bot difficulty, 0 easy .. 1 hard
+##     --map=crossdock
+##     --score-limit=50  --round-time=600
+##     --stats                print a status line every 5 seconds
+##     --quit-when-empty      shut down after the last human leaves
+##   --connect=host[:port]    join a server straight away
+##   --quickplay              start a private server with bots and join it
+##     --name=Player
+##   --net-lag=40 --net-jitter=10 --net-loss=0.02
+##                            simulate a bad connection on everything this side sends
+##
+## For automated tests:
+##   --selftest-input         feed synthetic key and mouse events through the real
+##                            input path and report what the game did with them
+##   --autopilot              the client plays itself (--autopilot=range stands and shoots)
+##   --bot-mode=strafe        server: bots become target dummies ("still" or "strafe")
+##   --bot-team=1             server: all bots on one team, humans on the other
+##   --no-lagcomp             server: turn lag compensation off, to measure its effect
+##   --duration=30            quit after this many seconds
+##   --screenshot=out.png --screenshot-at=5
+##   --menu-shot=out.png      screenshot the main menu and quit
+##   --hitch-log              print every frame that takes longer than 30 ms
+
+const QUICKPLAY_PORT_BASE := 27600
+
+var _client: GameClient
+var _menu: MainMenu
+var _backdrop: Node3D
+var _backdrop_cam: Camera3D
+var _backdrop_t := 0.0
+var _server_pid := -1
+var _pending_message := ""
+
+
+func _ready() -> void:
+	Engine.physics_ticks_per_second = NetConfig.TICK_RATE
+	Engine.max_physics_steps_per_frame = 8
+	if CmdArgs.has("server"):
+		_start_server()
+		return
+
+	Settings.load_settings()
+	Settings.apply_volume()
+	ClientInput.setup_actions()
+	WeaponDB.load_all()
+	get_tree().set_auto_accept_quit(false)
+
+	var duration := CmdArgs.get_float("duration")
+	if duration > 0.0:
+		get_tree().create_timer(duration).timeout.connect(_finish_test)
+		# Stop a self-playing client shooting a little early, so every shot it
+		# counted has been answered by the server when the totals are printed.
+		get_tree().create_timer(maxf(duration - 1.5, 0.0)).timeout.connect(func() -> void:
+			if _client and _client.input and _client.input.autopilot:
+				_client.input.autopilot.cease_fire = true)
+	# --screenshot-at takes one time or several: 5 or 5,9,13 (files get _1, _2 ...).
+	var shot := CmdArgs.get_string("screenshot")
+	if shot != "":
+		var times := CmdArgs.get_string("screenshot-at", "4").split(",", false)
+		for i in times.size():
+			var path := shot if times.size() == 1 else "%s_%d.%s" % [shot.get_basename(), i + 1, shot.get_extension()]
+			get_tree().create_timer(float(times[i])).timeout.connect(func() -> void: _screenshot(path))
+
+	if CmdArgs.has("connect"):
+		_join(CmdArgs.get_string("connect", "127.0.0.1"))
+	elif CmdArgs.has("quickplay"):
+		_quick_play(CmdArgs.get_int("bots", Settings.bots), CmdArgs.get_float("skill", Settings.bot_skill))
+	else:
+		_show_menu()
+		var menu_shot := CmdArgs.get_string("menu-shot")
+		if menu_shot != "":
+			get_tree().create_timer(1.5).timeout.connect(func() -> void:
+				await _screenshot(menu_shot)
+				_quit())
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_quit()
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key and key.pressed and not key.echo and key.keycode == KEY_F11 and not CmdArgs.has("server"):
+		var win := get_window()
+		win.mode = Window.MODE_WINDOWED if win.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
+		get_viewport().set_input_as_handled()
+
+
+func _process(delta: float) -> void:
+	if _backdrop_cam:
+		# Slow orbit around the map behind the menu.
+		_backdrop_t += delta * 0.045
+		var r := 46.0
+		_backdrop_cam.position = Vector3(cos(_backdrop_t) * r, 17.0 + sin(_backdrop_t * 0.7) * 3.0, sin(_backdrop_t) * r * 0.75)
+		_backdrop_cam.look_at(Vector3(0.0, 2.0, 0.0), Vector3.UP)
+
+
+# ------------------------------------------------------------------ server
+
+func _start_server() -> void:
+	# A dedicated server has nothing to draw, so cap the idle loop. 240 Hz keeps
+	# tick timing within about 4 ms while leaving the CPU almost idle.
+	Engine.max_fps = 240
+	var server := GameServer.new()
+	server.name = "Server"
+	server.port = CmdArgs.get_int("port", NetConfig.DEFAULT_PORT)
+	server.fill = clampi(CmdArgs.get_int("bots", 0), 0, NetConfig.MAX_PLAYERS)
+	server.max_players = clampi(CmdArgs.get_int("max-players", 16), 1, NetConfig.MAX_PLAYERS)
+	server.bot_skill = clampf(CmdArgs.get_float("skill", 0.5), 0.0, 1.0)
+	server.map_name = CmdArgs.get_string("map", MapDB.DEFAULT)
+	server.score_limit = maxi(CmdArgs.get_int("score-limit", 50), 1)
+	server.round_seconds = maxi(CmdArgs.get_int("round-time", 600), 10)
+	server.print_stats = CmdArgs.has("stats")
+	server.quit_when_empty = CmdArgs.has("quit-when-empty")
+	server.net_lag_ms = CmdArgs.get_float("net-lag")
+	server.net_jitter_ms = CmdArgs.get_float("net-jitter")
+	server.net_loss = CmdArgs.get_float("net-loss")
+	server.bot_mode = CmdArgs.get_string("bot-mode")
+	server.bot_team = CmdArgs.get_int("bot-team", -1)
+	server.lag_compensation = not CmdArgs.has("no-lagcomp")
+	add_child(server)
+	var duration := CmdArgs.get_float("duration")
+	if duration > 0.0:
+		get_tree().create_timer(duration).timeout.connect(func() -> void: get_tree().quit())
+
+
+# ------------------------------------------------------------------ menu
+
+func _show_menu(message := "") -> void:
+	_drop_client()
+	_stop_local_server()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if _backdrop == null:
+		_backdrop = Node3D.new()
+		add_child(_backdrop)
+		_backdrop.add_child(MapDB.instantiate(MapDB.DEFAULT))
+		_backdrop_cam = Camera3D.new()
+		_backdrop_cam.fov = 55.0
+		_backdrop.add_child(_backdrop_cam)
+		_backdrop_cam.make_current()
+	if _menu == null:
+		var layer := CanvasLayer.new()
+		layer.name = "MenuLayer"
+		add_child(layer)
+		_menu = MainMenu.new()
+		layer.add_child(_menu)
+		_menu.quick_play.connect(_quick_play)
+		_menu.join_server.connect(_join)
+		_menu.quit_game.connect(_quit)
+	_menu.set_status(message)
+
+
+func _hide_menu() -> void:
+	if _menu:
+		_menu.get_parent().queue_free()
+		_menu = null
+	if _backdrop:
+		_backdrop.queue_free()
+		_backdrop = null
+		_backdrop_cam = null
+
+
+func _quick_play(players: int, skill: float) -> void:
+	_stop_local_server()
+	var port := QUICKPLAY_PORT_BASE + randi() % 300
+	var args := PackedStringArray(["--headless"])
+	if not OS.has_feature("template"):
+		# Running from the project folder rather than an exported build.
+		args.append_array(["--path", ProjectSettings.globalize_path("res://")])
+	args.append_array(["--", "--server", "--port=%d" % port, "--bots=%d" % clampi(players, 1, NetConfig.MAX_PLAYERS),
+			"--skill=%.2f" % skill, "--quit-when-empty"])
+	_server_pid = OS.create_instance(args)
+	if _server_pid <= 0:
+		_server_pid = -1
+		if _menu:
+			_menu.set_status("Could not start a local server.")
+		return
+	_connect_to("127.0.0.1", port, "Starting a match…")
+
+
+func _join(address: String) -> void:
+	var host := address
+	var port := NetConfig.DEFAULT_PORT
+	var colon := address.rfind(":")
+	if colon > 0 and address.substr(colon + 1).is_valid_int():
+		host = address.substr(0, colon)
+		port = int(address.substr(colon + 1))
+	_connect_to(host, port, "Connecting to %s…" % address)
+
+
+func _connect_to(host: String, port: int, message: String) -> void:
+	_drop_client()
+	if _menu:
+		_menu.set_status(message, true)
+	_client = GameClient.new()
+	_client.name = "Client"
+	_client.address = host
+	_client.port = port
+	_client.player_name = CmdArgs.get_string("name", Settings.player_name)
+	_client.use_autopilot = CmdArgs.has("autopilot")
+	_client.autopilot_mode = CmdArgs.get_string("autopilot")
+	_client.net_lag_ms = CmdArgs.get_float("net-lag")
+	_client.net_jitter_ms = CmdArgs.get_float("net-jitter")
+	_client.net_loss = CmdArgs.get_float("net-loss")
+	var primary := WeaponDB.find(CmdArgs.get_string("primary", Settings.primary))
+	_client.want_primary = primary if primary >= 0 else 255
+	_client.joined.connect(_on_joined)
+	_client.failed.connect(_on_client_gone)
+	_client.closed.connect(_on_client_gone)
+	add_child(_client)
+
+
+func _on_joined() -> void:
+	_hide_menu()
+	if CmdArgs.has("selftest-input"):
+		_selftest_input.call_deferred()
+	if _client.hud:
+		_client.hud.leave_requested.connect(func() -> void: _show_menu.call_deferred())
+		_client.hud.quit_requested.connect(_quit)
+		_client.hud.loadout_chosen.connect(_client.choose_primary)
+
+
+func _on_client_gone(reason: String) -> void:
+	if CmdArgs.has("connect") or CmdArgs.has("quickplay"):
+		if CmdArgs.get_float("duration") > 0.0:
+			print("CLIENT_ERROR ", reason)
+			_quit(1)
+			return
+	_show_menu.call_deferred(reason)
+
+
+func _drop_client() -> void:
+	if _client:
+		_client.leave()
+		_client.queue_free()
+		_client = null
+
+
+func _stop_local_server() -> void:
+	if _server_pid > 0:
+		OS.kill(_server_pid)
+		_server_pid = -1
+
+
+# ------------------------------------------------------------------ exit and tests
+
+func _quit(code := 0) -> void:
+	Settings.save_settings()
+	_drop_client()
+	_stop_local_server()
+	get_tree().quit(code)
+
+
+func _finish_test() -> void:
+	if _client and _client.in_game:
+		print(_client.stats_line())
+	else:
+		print("CLIENT_ERROR never joined")
+	_quit()
+
+
+## Checks the path a human uses: actions from the input map, relative mouse
+## motion, firing, and the pause menu taking and returning control.
+func _selftest_input() -> void:
+	var c := _client
+	var ok := true
+	# Wait to be alive and settled.
+	for i in 600:
+		await get_tree().physics_frame
+		if c.state.alive and c.state.equip_left <= 0.0:
+			break
+	var start_pos := c.state.pos
+	var start_yaw := c.input.yaw
+	print("SELFTEST mouse_captured=", Input.mouse_mode == Input.MOUSE_MODE_CAPTURED)
+	ok = ok and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+
+	Input.action_press("move_forward")
+	for i in 90:
+		await get_tree().physics_frame
+	Input.action_release("move_forward")
+	var moved := c.state.pos.distance_to(start_pos)
+	print("SELFTEST walked=%.2f m" % moved)
+	ok = ok and moved > 4.0
+
+	for i in 20:
+		var motion := InputEventMouseMotion.new()
+		motion.relative = Vector2(25, -6)
+		motion.screen_relative = Vector2(25, -6)
+		Input.parse_input_event(motion)
+		await get_tree().process_frame
+	var turned := rad_to_deg(absf(angle_difference(start_yaw, c.input.yaw)))
+	print("SELFTEST turned=%.1f deg pitch=%.1f deg" % [turned, rad_to_deg(c.input.pitch)])
+	ok = ok and turned > 5.0 and c.input.pitch > 0.0
+
+	var shots_before := c.stat_shots
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	Input.parse_input_event(click)
+	for i in 40:
+		await get_tree().physics_frame
+	click = InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = false
+	Input.parse_input_event(click)
+	print("SELFTEST fired=%d ammo=%d" % [c.stat_shots - shots_before, c.state.ammo()])
+	ok = ok and c.stat_shots > shots_before
+
+	var esc := InputEventAction.new()
+	esc.action = "ui_cancel"
+	esc.pressed = true
+	Input.parse_input_event(esc)
+	for i in 5:
+		await get_tree().process_frame
+	var paused: bool = c.hud.paused and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not c.input.enabled
+	print("SELFTEST pause_opens=", paused)
+	ok = ok and paused
+	var shots_dir := CmdArgs.get_string("shots-dir")
+	if shots_dir != "":
+		await _screenshot(shots_dir.path_join("pause.png"))
+	# While paused, keys must do nothing.
+	var held_pos := c.state.pos
+	Input.action_press("move_forward")
+	for i in 40:
+		await get_tree().physics_frame
+	Input.action_release("move_forward")
+	var drift := c.state.pos.distance_to(held_pos)
+	print("SELFTEST moved_while_paused=%.2f m" % drift)
+	ok = ok and drift < 0.6
+	esc = InputEventAction.new()
+	esc.action = "ui_cancel"
+	esc.pressed = true
+	Input.parse_input_event(esc)
+	for i in 5:
+		await get_tree().process_frame
+	var resumed: bool = not c.hud.paused and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and c.input.enabled
+	print("SELFTEST pause_closes=", resumed)
+	ok = ok and resumed
+
+	if shots_dir != "":
+		Input.action_press("scoreboard")
+		for i in 40:
+			await get_tree().process_frame
+		await _screenshot(shots_dir.path_join("scoreboard.png"))
+		Input.action_release("scoreboard")
+
+	# Switch weapon and reload.
+	Input.action_press("slot_b")
+	for i in 4:
+		await get_tree().physics_frame
+	Input.action_release("slot_b")
+	for i in 30:
+		await get_tree().physics_frame
+	print("SELFTEST slot=", c.state.slot)
+	ok = ok and c.state.slot == 1
+	print("SELFTEST_RESULT ", "PASS" if ok else "FAIL")
+	_finish_test()
+
+
+func _screenshot(path: String) -> void:
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	if img == null or img.is_empty():
+		print("SCREENSHOT_FAILED ", path)
+		return
+	var err := img.save_png(path)
+	print("SCREENSHOT %s %dx%d %s" % [path, img.get_width(), img.get_height(), error_string(err)])

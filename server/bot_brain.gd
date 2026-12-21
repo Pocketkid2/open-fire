@@ -1,0 +1,344 @@
+class_name BotBrain
+extends RefCounted
+## Server-side bot. A bot produces the same InputCmd a human client would and
+## goes through exactly the same simulation, so bots exercise the real game
+## rules and cannot do anything a player could not.
+##
+## Behaviour: walk the navmesh between points of interest, notice enemies in
+## view after a reaction delay, then strafe and shoot with imperfect, smoothed aim.
+
+const DT := NetConfig.TICK_DT
+const NAMES: Array[String] = [
+	"Alder", "Birch", "Cedar", "Dune", "Fennel", "Gale", "Heron", "Iris",
+	"Juniper", "Kite", "Lark", "Moss", "Nettle", "Onyx", "Pike", "Quill",
+	"Rowan", "Sorrel", "Thistle", "Umber", "Vale", "Wren", "Yarrow", "Zinc",
+]
+const VIEW_RANGE := 110.0
+const FOV_DOT := 0.2 # about 78 degrees either side
+const PERCEIVE_EVERY := 4
+const FORGET_TICKS := 45
+
+## 0 = easy, 1 = hard.
+var skill := 0.5
+## "" plays normally. "still" and "strafe" are target dummies for tests.
+var mode := ""
+var me: ServerPlayer
+var server: GameServer
+var rng := RandomNumberGenerator.new()
+
+var _seq := 0
+var _yaw := 0.0
+var _pitch := 0.0
+
+var _target: ServerPlayer
+var _lost_ticks := 0
+var _react_tick := 0
+var _last_seen := Vector3.ZERO
+var _has_last_seen := false
+var _alert_pos := Vector3.ZERO
+var _alert_until := 0
+
+var _path := PackedVector3Array()
+var _path_i := 0
+var _has_goal := false
+var _repath_tick := 0
+
+var _strafe := 1.0
+var _strafe_until := 0
+var _crouch_until := 0
+var _slide_until := 0
+var _stuck_ref := Vector3.ZERO
+var _stuck_check_tick := 0
+var _stuck_count := 0
+var _unstick_until := 0
+var _unstick_dir := 1.0
+
+var _aim_err := Vector2.ZERO
+var _aim_err_goal := Vector2.ZERO
+var _aim_err_until := 0
+var _burst_until := 0
+var _pause_until := 0
+var _semi_next := 0
+
+
+func on_spawn() -> void:
+	_yaw = me.state.yaw
+	_pitch = 0.0
+	_target = null
+	_lost_ticks = 0
+	_has_goal = false
+	_path = PackedVector3Array()
+	_stuck_ref = me.state.pos
+	_stuck_count = 0
+	_unstick_until = 0
+	_alert_until = 0
+
+
+func on_hurt(from: Vector3, tick: int) -> void:
+	_alert_pos = from
+	_alert_until = tick + 120
+
+
+func on_heard(from: Vector3, tick: int) -> void:
+	if _target == null and tick > _alert_until:
+		_alert_pos = from
+		_alert_until = tick + 90
+
+
+func think(tick: int) -> InputCmd:
+	var cmd := InputCmd.new()
+	_seq += 1
+	cmd.seq = _seq
+	cmd.render_tick = tick
+	var st := me.state
+	if not st.alive:
+		cmd.yaw = _yaw
+		cmd.pitch = _pitch
+		return cmd
+
+	if mode != "":
+		# Target dummy: face where it spawned, optionally pace side to side.
+		cmd.yaw = _yaw
+		if mode == "strafe":
+			cmd.move_x = 127 if ((tick + me.pid * 37) / 100) % 2 == 0 else -127
+		cmd.quantize()
+		return cmd
+
+	var eye := st.eye_pos()
+	var def := WeaponDB.get_def(st.weapon_id())
+	if _target != null and not _target.state.alive:
+		_target = null
+		_lost_ticks = 0
+	if (tick + me.pid) % PERCEIVE_EVERY == 0:
+		_perceive(tick, eye)
+
+	var buttons := 0
+	var move := Vector2.ZERO # x = strafe, y = forward
+	var want_yaw := _yaw
+	var want_pitch := 0.0
+	var turn_scale := 1.0
+
+	if _target != null:
+		# ---------------------------------------------------------- combat
+		var ts := _target.state
+		var visible := _lost_ticks == 0
+		var aim_at := ts.pos + Vector3(0.0, Hitbox.chest_y(ts.crouch_t), 0.0) if visible else _last_seen + Vector3(0.0, 1.2, 0.0)
+		var dist := eye.distance_to(aim_at)
+		if visible:
+			# Lead a moving target and hold over for bullet drop.
+			var tof := dist / def.muzzle_velocity
+			aim_at += ts.vel * tof * lerpf(0.5, 1.0, skill)
+			aim_at.y += 0.5 * def.bullet_gravity * tof * tof
+		var to := aim_at - eye
+		want_yaw = atan2(-to.x, -to.z)
+		want_pitch = atan2(to.y, Vector2(to.x, to.z).length())
+
+		# Wandering aim error: bigger when easy, when the target moves, and when we move.
+		if tick >= _aim_err_until:
+			var base := lerpf(3.2, 0.7, skill)
+			var moving := 1.0 + Vector2(ts.vel.x, ts.vel.z).length() * 0.12 + Vector2(st.vel.x, st.vel.z).length() * 0.08
+			var mag := deg_to_rad(base * moving)
+			_aim_err_goal = Vector2(rng.randfn(0.0, mag), rng.randfn(0.0, mag * 0.6))
+			_aim_err_until = tick + rng.randi_range(14, 34)
+		_aim_err = _aim_err.lerp(_aim_err_goal, 0.12)
+		want_yaw += _aim_err.x
+		want_pitch += _aim_err.y
+
+		# Keep a range that suits the weapon, and strafe.
+		var prefer := clampf(def.range_near * 0.8, 5.0, 32.0)
+		if dist > prefer * 1.5:
+			move.y = 1.0
+		elif dist < prefer * 0.5:
+			move.y = -1.0
+		if tick >= _strafe_until:
+			_strafe = -_strafe if rng.randf() < 0.75 else _strafe
+			_strafe_until = tick + rng.randi_range(22, 70)
+			if rng.randf() < 0.15 * skill and dist > 12.0:
+				_crouch_until = tick + rng.randi_range(40, 90)
+		move.x = _strafe
+		if tick < _crouch_until:
+			buttons |= InputCmd.CROUCH
+			move.x *= 0.3
+
+		if visible:
+			if dist > 11.0:
+				buttons |= InputCmd.AIM
+			# Shoot when the crosshair is actually close to the target.
+			var view_dir := Basis.from_euler(Vector3(_pitch, _yaw, 0.0)) * Vector3.FORWARD
+			var off := view_dir.angle_to(to.normalized())
+			var tolerance := atan(0.45 / maxf(dist, 1.0)) + deg_to_rad(1.2)
+			if tick >= _react_tick and off < tolerance and st.reload_left <= 0.0:
+				if def.automatic:
+					if tick >= _pause_until:
+						if tick >= _burst_until:
+							# Longer bursts up close, short ones at range.
+							var burst := int(remap(clampf(dist, 5.0, 60.0), 5.0, 60.0, 50.0, 14.0))
+							_burst_until = tick + burst
+							_pause_until = _burst_until + (0 if dist < 9.0 else rng.randi_range(8, 20))
+						buttons |= InputCmd.FIRE
+					if tick >= _burst_until and tick >= _pause_until:
+						_burst_until = 0
+				elif tick >= _semi_next:
+					buttons |= InputCmd.FIRE
+					_semi_next = tick + maxi(2, int(def.shot_interval() / DT) + rng.randi_range(1, int(lerpf(14.0, 4.0, skill))))
+	else:
+		# ---------------------------------------------------------- roam
+		if not _has_goal or tick >= _repath_tick:
+			_pick_goal(tick)
+		var wp := _next_waypoint(st.pos)
+		if _has_goal:
+			var to_wp := wp - st.pos
+			to_wp.y = 0.0
+			var d := to_wp.length()
+			if d > 0.05:
+				want_yaw = atan2(-to_wp.x, -to_wp.z)
+			var facing := absf(angle_difference(_yaw, want_yaw))
+			move.y = 1.0 if facing < 1.2 else 0.25
+			var remaining := _path_remaining(st.pos)
+			if facing < 0.4 and remaining > 9.0:
+				buttons |= InputCmd.SPRINT
+				if tick >= _slide_until + 240 and st.sprint_t > 0.95 and rng.randf() < 0.004:
+					_slide_until = tick + 40
+			if tick < _slide_until:
+				buttons |= InputCmd.SPRINT | InputCmd.CROUCH
+		if tick < _alert_until:
+			# Something shot at us or made noise: turn to look, keep moving.
+			var to_alert := _alert_pos - eye
+			want_yaw = atan2(-to_alert.x, -to_alert.z)
+			want_pitch = atan2(to_alert.y, Vector2(to_alert.x, to_alert.z).length())
+			move = Vector2(0.0, 0.0)
+			turn_scale = 1.4
+		# Top up between fights.
+		if st.reload_left <= 0.0 and st.reserve() > 0 and st.ammo() < def.mag_size * 0.45 and (tick + me.pid) % 30 == 0:
+			buttons |= InputCmd.RELOAD
+		# Out of everything for this gun: swap to the other one.
+		if st.ammo() == 0 and st.reserve() == 0 and (tick + me.pid) % 30 == 0:
+			buttons |= InputCmd.SLOT_B if st.slot == 0 else InputCmd.SLOT_A
+		_check_stuck(tick, st, move)
+
+	if tick < _unstick_until:
+		move = Vector2(_unstick_dir, 1.0)
+		if (tick & 15) == 0:
+			buttons |= InputCmd.JUMP
+
+	# Turn like a hand on a mouse: fast when far off, easing in, with a speed cap.
+	var max_step := deg_to_rad(lerpf(220.0, 520.0, skill)) * DT * turn_scale
+	var k := lerpf(0.13, 0.32, skill)
+	_yaw = wrapf(_yaw + clampf(angle_difference(_yaw, want_yaw) * k, -max_step, max_step), -PI, PI)
+	_pitch = clampf(_pitch + clampf((want_pitch - _pitch) * k, -max_step, max_step), -1.4, 1.4)
+
+	if move.length_squared() > 1.0:
+		move = move.normalized()
+	cmd.move_x = roundi(move.x * 127.0)
+	cmd.move_y = roundi(move.y * 127.0)
+	cmd.buttons = buttons
+	cmd.yaw = _yaw
+	cmd.pitch = _pitch
+	cmd.quantize()
+	return cmd
+
+
+func _perceive(tick: int, eye: Vector3) -> void:
+	var best: ServerPlayer = null
+	var best_score := INF
+	var fwd := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
+	for q: ServerPlayer in server.players.values():
+		if q.team == me.team or not q.state.alive:
+			continue
+		var chest := q.state.pos + Vector3(0.0, Hitbox.chest_y(q.state.crouch_t), 0.0)
+		var to := chest - eye
+		var d := to.length()
+		if d > VIEW_RANGE or d < 0.01:
+			continue
+		if q != _target and d > 5.0 and fwd.dot(to / d) < FOV_DOT:
+			continue
+		var head := q.state.pos + Vector3(0.0, Hitbox.head_y(q.state.crouch_t), 0.0)
+		if not server.probe.line_clear(eye, chest) and not server.probe.line_clear(eye, head):
+			continue
+		var score := d * (0.6 if q == _target else 1.0)
+		if score < best_score:
+			best = q
+			best_score = score
+	if best != null:
+		if best != _target:
+			_target = best
+			var delay := lerpf(0.55, 0.2, skill) + rng.randf() * 0.2
+			_react_tick = tick + int(delay / DT)
+			_burst_until = 0
+			_pause_until = 0
+		_lost_ticks = 0
+		_last_seen = best.state.pos
+		_has_last_seen = true
+	elif _target != null:
+		_lost_ticks += PERCEIVE_EVERY
+		if _lost_ticks > FORGET_TICKS:
+			_target = null
+			_lost_ticks = 0
+			_has_goal = false # go and look where we last saw them
+
+
+func _pick_goal(tick: int) -> void:
+	var map := server.map
+	var goal := me.state.pos
+	var r := rng.randf()
+	if _has_last_seen and r < 0.45:
+		goal = _last_seen
+		_has_last_seen = false
+	elif r < 0.85 and not map.hotspots.is_empty():
+		goal = map.hotspots[rng.randi() % map.hotspots.size()]
+		goal += Vector3(rng.randf_range(-2.0, 2.0), 0.0, rng.randf_range(-2.0, 2.0))
+	else:
+		# Hunt: head for wherever an enemy is right now.
+		var enemies: Array[ServerPlayer] = []
+		for q: ServerPlayer in server.players.values():
+			if q.team != me.team and q.state.alive:
+				enemies.append(q)
+		if enemies.is_empty():
+			if not map.hotspots.is_empty():
+				goal = map.hotspots[rng.randi() % map.hotspots.size()]
+		else:
+			goal = enemies[rng.randi() % enemies.size()].state.pos
+	_path = map.find_path(me.state.pos, map.closest_nav_point(goal))
+	_path_i = 1
+	_has_goal = _path.size() >= 2
+	_repath_tick = tick + (rng.randi_range(240, 420) if _has_goal else 30)
+
+
+func _next_waypoint(pos: Vector3) -> Vector3:
+	while _has_goal:
+		if _path_i >= _path.size():
+			_has_goal = false
+			break
+		var wp := _path[_path_i]
+		var flat := Vector2(wp.x - pos.x, wp.z - pos.z).length()
+		if flat < 0.75 and absf(wp.y - pos.y) < 1.6:
+			_path_i += 1
+			continue
+		return wp
+	return pos
+
+
+func _path_remaining(pos: Vector3) -> float:
+	if not _has_goal or _path_i >= _path.size():
+		return 0.0
+	var total := pos.distance_to(_path[_path_i])
+	for i in range(_path_i, _path.size() - 1):
+		total += _path[i].distance_to(_path[i + 1])
+	return total
+
+
+func _check_stuck(tick: int, st: PlayerState, move: Vector2) -> void:
+	if tick < _stuck_check_tick:
+		return
+	_stuck_check_tick = tick + 40
+	var moved := st.pos.distance_to(_stuck_ref)
+	_stuck_ref = st.pos
+	if move.length_squared() < 0.01 or moved > 0.5:
+		_stuck_count = 0
+		return
+	_stuck_count += 1
+	_unstick_until = tick + 28
+	_unstick_dir = 1.0 if rng.randf() < 0.5 else -1.0
+	if _stuck_count >= 3:
+		_stuck_count = 0
+		_has_goal = false

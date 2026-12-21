@@ -1,0 +1,8 @@
+# Godot's import cache; rebuilt with: godot --headless --path . --import
+.godot/
+*.translation
+export_presets.cfg
+/build/
+/export/
+.DS_Store
+*.tmp
