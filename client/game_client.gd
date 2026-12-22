@@ -1163,7 +1163,7 @@ func shatter(index: int, at: Vector3, along: Vector3) -> void:
 		return
 	stat_panes += 1
 	fx.shatter(pane, at, along)
-	sfx.play_at("glass", at, 0.0, randf_range(0.92, 1.08))
+	sfx.play_long_at("glass", at, 0.0, randf_range(0.92, 1.08))
 
 
 # ------------------------------------------------------------------ grenades
@@ -1214,7 +1214,7 @@ func _on_explode(r: StreamPeerBuffer) -> void:
 	_blast_usec = Time.get_ticks_usec()
 	stat_blasts += 1
 	fx.explosion(pos)
-	sfx.play_at("explosion", pos, 9.0, randf_range(0.94, 1.06))
+	sfx.play_blast(pos, 8.0, randf_range(0.94, 1.06))
 	if view and state.alive:
 		var d := state.eye_pos().distance_to(pos)
 		if d < 16.0:

@@ -8,13 +8,13 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries. See
 `CREDITS.md`.
 
-Status: **0.13, first playable.** One game mode (team deathmatch), five maps,
+Status: **0.14, first playable.** One game mode (team deathmatch), five maps,
 nineteen guns with sights, barrels, grips and shells to fit, a knife, grenades, bots,
 ledges and windows to vault, and glass that breaks.
 Everything on screen is a placeholder built in code from simple shapes, on
 purpose: the first milestone is the feel of movement and the netcode, not art.
-Gunshots, weapon handling and footsteps are recordings; the rest of the sound
-is synthesized.
+Gunshots, blasts, breaking glass, weapon handling and footsteps are recordings;
+the rest of the sound is synthesized.
 
 | Map | `--map` | What it is | Size |
 | --- | --- | --- | --- |
@@ -404,7 +404,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.13.0-5b0216de`: the version, then a fingerprint of
+build id when it starts (`0.14.0-5b0216de`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then
@@ -457,7 +457,8 @@ core per tick on different days (the budget at 60 ticks per second is 16.7 ms).
   recorded gunshot the game plays a short synthesized low thump (the
   recordings have little below 90 Hz); `PUNCH_DB_LIGHT` and `PUNCH_DB_HEAVY`
   in `sfx.gd` set how loud it is, and a weapon's `sound_body` picks between
-  them.
+  them. A grenade far off plays `explosion_far` in place of `explosion`, fading
+  from one to the other between `BLAST_NEAR` and `BLAST_FAR` metres.
 - **Maps** are scripts in `content/maps/` that place boxes, ramps, spawns,
   windows and hotspots (see `range.gd` for a short one). Ledges need no
   marking: the game feels for them with the player's own outline, so anything
@@ -524,7 +525,7 @@ godot --headless --path . --script tests/sound_dump.gd -- --sound-dump=/tmp/soun
 godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=/tmp/gallery.png   # also --guns, --held, --reloads, --characters, --glass, --ragdoll
 ```
 
-## Known limits in 0.13
+## Known limits in 0.14
 
 - Snapshots are sent whole, not as deltas: about 28 bytes per player, 30 times
   a second (roughly 29 KB/s per client in a 32-player match).

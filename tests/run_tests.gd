@@ -30,6 +30,7 @@ func _run() -> void:
 	_test_weapons()
 	_test_attachments()
 	_test_sights()
+	_test_long_sounds()
 	_test_shotguns()
 	_test_ballistics()
 	_test_locust()
@@ -2323,6 +2324,26 @@ func _test_bot_trigger() -> void:
 	check(BotBrain.fire_style(WeaponDB.get_def(WeaponDB.find("Badger LMG"))) == BotBrain.FIRE_RANGE_BURSTS and BotBrain.fire_style(WeaponDB.get_def(WeaponDB.find("Bramble Shotgun"))) == BotBrain.FIRE_SINGLE, "other automatics burst by range; other single-shot guns fire singly")
 	var lmg: Array = pattern.call("Badger LMG")
 	check(lmg[0] > 20 and lmg[1] >= 8, "a machine gun at 20 m fires long bursts with pauses (longest burst %d ticks)" % lmg[0])
+
+
+## Blasts and windows are recordings of a few seconds, and near and far blasts
+## hand over smoothly.
+func _test_long_sounds() -> void:
+	for want: Array in [["explosion", 4, 2.5], ["explosion_far", 3, 3.0], ["glass", 5, 1.5], ["bounce", 4, 0.2]]:
+		var good := 0
+		for i in int(want[1]):
+			var stream := load("%s/%s_%d.wav" % [Sfx.AUDIO_DIR, want[0], i + 1]) as AudioStreamWAV
+			if stream != null and stream.get_length() >= float(want[2]) and not stream.stereo:
+				good += 1
+		check(good == want[1], "%s has %d recorded takes of %.1f s or more (%d)" % [want[0], want[1], want[2], good])
+	check(Sfx.far_share(5.0) == 0.0 and Sfx.far_share(120.0) == 1.0, "a blast beside you is all near recording, one across the map all far")
+	var last := 0.0
+	var smooth := true
+	for d in range(0, 121):
+		var share := Sfx.far_share(d)
+		smooth = smooth and share >= last and share - last < 0.06
+		last = share
+	check(smooth, "and in between one gives way to the other without a step")
 
 
 ## Which gun takes which sight, and that each can be looked through.

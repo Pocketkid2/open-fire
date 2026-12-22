@@ -11,7 +11,8 @@ extends Node
 ## for it. Whatever has no file is synthesized at startup from noise and
 ## decaying tones, so the game is never silent and needs no assets to run.
 ## The gunshots and most of the weapon handling are recordings of real
-## firearms (CREDITS.md says whose; tools/make_sfx.py is how they were cut).
+## firearms, and blasts and breaking windows are made from recordings of those
+## (CREDITS.md says whose; tools/make_sfx.py is how they were cut).
 ##
 ## Gunshots: a weapon names a sound_set ("carbine", "pistol"). If recordings
 ## exist for "shot_<set>" they are used; otherwise the shot is synthesized
@@ -21,6 +22,10 @@ extends Node
 const RATE := 32000
 const VOICES_2D := 18
 const VOICES_3D := 28
+## Blasts and breaking windows go on for seconds. The voices above are handed
+## out in turn, and a few rifles go round all of them in half a second, which
+## would cut a blast off just after the bang. Long sounds have their own.
+const VOICES_LONG := 10
 const AUDIO_DIR := "res://assets/audio/sfx"
 const AUDIO_TYPES: Array[String] = ["ogg", "wav", "mp3"]
 ## A recorded gunshot is a spike a few milliseconds long and not much else, so
@@ -33,13 +38,21 @@ const RECORDED_SHOT_DB := 5.0
 ## is against the shot, for the lightest gun and for the heaviest.
 const PUNCH_DB_LIGHT := -8.0
 const PUNCH_DB_HEAVY := -3.0
+## A grenade up close is all crack and falling stones; from across the map only
+## the boom arrives. Between these two distances one gives way to the other.
+const BLAST_NEAR := 25.0
+const BLAST_FAR := 65.0
+## Breaking glass and blasts carry further than anything else.
+const LONG_MAX_DISTANCE := 260.0
 
 var _streams := {} # name -> Array of AudioStream
 var _recorded := {} # names that came from files
 var _pool2d: Array[AudioStreamPlayer] = []
 var _pool3d: Array[AudioStreamPlayer3D] = []
+var _pool_long: Array[AudioStreamPlayer3D] = []
 var _i2 := 0
 var _i3 := 0
+var _i_long := 0
 var _enabled := true
 var _rng := RandomNumberGenerator.new()
 
@@ -60,23 +73,32 @@ func _ready() -> void:
 		add_child(p)
 		_pool2d.append(p)
 	for i in VOICES_3D:
-		var p := AudioStreamPlayer3D.new()
-		p.unit_size = 9.0
-		p.max_distance = 140.0
-		p.max_db = 6.0
-		p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
-		p.attenuation_filter_cutoff_hz = 9000.0
-		add_child(p)
-		_pool3d.append(p)
+		_pool3d.append(_voice3d(140.0))
+	for i in VOICES_LONG:
+		var p := _voice3d(LONG_MAX_DISTANCE)
+		# Louder than this and the limiter flattens the bang into the roll.
+		p.max_db = 4.0
+		_pool_long.append(p)
 	_load_files()
 	_build()
+
+
+func _voice3d(reach: float) -> AudioStreamPlayer3D:
+	var p := AudioStreamPlayer3D.new()
+	p.unit_size = 9.0
+	p.max_distance = reach
+	p.max_db = 6.0
+	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	p.attenuation_filter_cutoff_hz = 9000.0
+	add_child(p)
+	return p
 
 
 ## Quitting with sounds still ringing leaves their streams held at exit.
 func _exit_tree() -> void:
 	for p in _pool2d:
 		p.stop()
-	for p in _pool3d:
+	for p in _pool3d + _pool_long:
 		p.stop()
 
 
@@ -96,11 +118,41 @@ func play_at(sound: String, pos: Vector3, volume_db := 0.0, pitch := 1.0) -> voi
 		return
 	var p := _pool3d[_i3]
 	_i3 = (_i3 + 1) % VOICES_3D
+	_start_at(p, sound, pos, volume_db, pitch)
+
+
+## The same for a sound that lasts seconds, which gunfire must not cut short.
+func play_long_at(sound: String, pos: Vector3, volume_db := 0.0, pitch := 1.0) -> void:
+	if not _enabled or not _streams.has(sound):
+		return
+	var p := _pool_long[_i_long]
+	_i_long = (_i_long + 1) % VOICES_LONG
+	_start_at(p, sound, pos, volume_db, pitch)
+
+
+func _start_at(p: AudioStreamPlayer3D, sound: String, pos: Vector3, volume_db: float, pitch: float) -> void:
 	p.stream = _take(sound)
 	p.volume_db = volume_db
 	p.pitch_scale = pitch
 	p.global_position = pos
 	p.play()
+
+
+## A grenade going off at `pos`, heard from wherever the camera is.
+func play_blast(pos: Vector3, volume_db: float, pitch: float) -> void:
+	if not _enabled:
+		return
+	var cam := get_viewport().get_camera_3d()
+	var far := far_share(cam.global_position.distance_to(pos)) if cam != null and _streams.has("explosion_far") else 0.0
+	if far < 1.0:
+		play_long_at("explosion", pos, volume_db + linear_to_db(sqrt(1.0 - far)), pitch)
+	if far > 0.0:
+		play_long_at("explosion_far", pos, volume_db + linear_to_db(sqrt(far)), pitch)
+
+
+## How much of a blast `distance` metres off is the far-away recording, 0 to 1.
+static func far_share(distance: float) -> float:
+	return smoothstep(BLAST_NEAR, BLAST_FAR, distance)
 
 
 ## `def` firing, heard by the one holding it.
