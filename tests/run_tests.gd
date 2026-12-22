@@ -43,6 +43,8 @@ func _run() -> void:
 	_test_server_rules()
 	_test_teams()
 	_test_name_tags()
+	_test_stats_bar()
+	_test_health_bar()
 	_test_build_id()
 	_test_server_help()
 	_test_standing()
@@ -1277,6 +1279,84 @@ func _test_penetration() -> void:
 	srv.projectiles.clear()
 	srv.queue_free()
 	await process_frame # gone before the next test builds a map in its place
+
+
+## The strip of numbers along the top: the sums behind it, and that it fits.
+func _test_stats_bar() -> void:
+	print("stats bar")
+	var smooth := PackedFloat32Array()
+	smooth.resize(500)
+	smooth.fill(10.0)
+	check(near(StatsBar.one_percent_low(smooth), 100.0, 0.01), "steady 10 ms frames: the 1%% low is the frame rate (%.1f)" % StatsBar.one_percent_low(smooth))
+	for i in 5:
+		smooth[i * 90] = 50.0
+	check(near(StatsBar.one_percent_low(smooth), 20.0, 0.01), "five 50 ms hitches in five hundred frames: a 1%% low of %.1f" % StatsBar.one_percent_low(smooth))
+	check(StatsBar.one_percent_low(PackedFloat32Array()) == 0.0 and near(StatsBar.one_percent_low(PackedFloat32Array([20.0])), 50.0, 0.01), "nothing and a single frame are no trouble")
+	check(StatsBar._last_seconds(smooth, 1.0).size() == 100 and StatsBar._last_seconds(smooth, 60.0).size() == 500, "it looks back over seconds, not a number of frames")
+
+	var ticks := PackedInt32Array()
+	for i in 100:
+		ticks.append(1000 + i * NetConfig.SNAPSHOT_INTERVAL)
+	check(GameClient.missing_share(ticks) == 0.0 and GameClient.missing_share(PackedInt32Array()) == 0.0, "every snapshot heard is no loss")
+	for i in [80, 41, 40, 7, 3]:
+		ticks.remove_at(i)
+	check(near(GameClient.missing_share(ticks), 0.05, 0.0001), "five missing of a hundred is %.1f%%" % (GameClient.missing_share(ticks) * 100.0))
+
+	var bar := StatsBar.new()
+	root.add_child(bar)
+	var was := Settings.stats_bar
+	Settings.stats_bar = false
+	bar._process(0.1)
+	check(not bar._panel.visible and not process_frame.is_connected(bar._script_begins), "off, it shows and measures nothing")
+	Settings.stats_bar = true
+	bar._process(0.1)
+	check(bar._panel.visible and process_frame.is_connected(bar._script_begins), "on, it does")
+	# The widest it can sensibly get.
+	var most := {}
+	for item: Array in StatsBar.ITEMS:
+		most[item[0]] = 888.0
+	most["frame"] = 88.8
+	most["cpu"] = 88.8
+	most["physics"] = 88.8
+	most["gpu"] = 88.8
+	most["jitter"] = 88.0
+	most["loss"] = 88.8
+	most["up"] = 88.0
+	most["updates"] = 88.0
+	most["draws"] = 8888.0
+	most["triangles"] = 888000.0
+	bar.show_numbers(most)
+	var wide := bar._panel.get_combined_minimum_size()
+	check(wide.x <= 1280.0 and wide.y <= StatsBar.HEIGHT, "full of big numbers it fits the smallest window (%d x %d)" % [wide.x, wide.y])
+	most.erase("gpu")
+	for key: String in StatsBar.NETWORK:
+		most.erase(key)
+	bar.show_numbers(most)
+	check(bar._values["gpu"].text == StatsBar.NOT_KNOWN and bar._groups["gpu"].visible and not bar._groups["ping"].visible, "a time the driver will not tell is n/a, and without a match there is no network part")
+	check(StatsBar.color_for("fps", 144.0) == UiKit.TEXT and StatsBar.color_for("fps", 45.0) == UiKit.ACCENT and StatsBar.color_for("fps", 25.0) == UiKit.DANGER, "a frame rate is coloured when it is low")
+	check(StatsBar.color_for("ping", 30.0) == UiKit.TEXT and StatsBar.color_for("ping", 120.0) == UiKit.ACCENT and StatsBar.color_for("ping", 250.0) == UiKit.DANGER, "and a ping when it is high")
+	Settings.stats_bar = false
+	bar._process(0.1)
+	check(not process_frame.is_connected(bar._script_begins), "and off again it lets go")
+	Settings.stats_bar = was
+	bar.free()
+
+
+func _test_health_bar() -> void:
+	print("health bar")
+	var bar := Hud.HealthBar.new()
+	bar.show_health(1.0, UiKit.TEXT, DT)
+	check(bar.share == 1.0 and bar.trail == 1.0, "full is full")
+	bar.show_health(0.4, UiKit.TEXT, DT)
+	check(bar.share == 0.4 and bar.trail == 1.0, "a hit shows at once, and so does what it took")
+	var frames := 0
+	while bar.trail > bar.share and frames < 600:
+		bar.show_health(0.4, UiKit.TEXT, DT)
+		frames += 1
+	check(frames > 20 and frames < 120, "which is gone %.1f s later" % (frames * DT))
+	bar.show_health(0.7, UiKit.TEXT, DT)
+	check(bar.share == 0.7 and bar.trail == 0.7, "health that comes back fills it again")
+	bar.free()
 
 
 ## The server's own rulings, on a real GameServer driven by hand: knife hits,

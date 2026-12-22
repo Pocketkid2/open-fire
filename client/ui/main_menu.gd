@@ -105,7 +105,12 @@ func _ready() -> void:
 	col.add_child(row)
 	col.add_child(_gap(6))
 
-	col.add_child(UiKit.label("Settings", 14, UiKit.MUTED))
+	var settings := HBoxContainer.new()
+	var settings_label := UiKit.label("Settings", 14, UiKit.MUTED)
+	settings_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	settings.add_child(settings_label)
+	settings.add_child(StatsBar.Toggle.new())
+	col.add_child(settings)
 	col.add_child(UiKit.slider("Sensitivity", 0.1, 5.0, 0.05, Settings.sensitivity,
 			func(v: float) -> void: Settings.sensitivity = v))
 	col.add_child(UiKit.slider("Field of view", 60.0, 110.0, 1.0, Settings.fov,
@@ -125,7 +130,7 @@ func _ready() -> void:
 	_buttons.append(UiKit.button("Quit", func() -> void: quit_game.emit(), 380.0))
 	col.add_child(_buttons[2])
 
-	var hint := UiKit.label("WASD move · Shift sprint · C crouch, or slide from a sprint · Space jump, or vault and climb at a ledge · Left mouse fire · Right mouse aim · R reload · E swap for a gun on the ground · 1 / 2 switch gun · 3 knife · G grenade · Tab scores · Esc menu", 13, UiKit.MUTED)
+	var hint := UiKit.label("WASD move · Shift sprint · C crouch, or slide from a sprint · Space jump, or vault and climb at a ledge · Left mouse fire · Right mouse aim · R reload · E swap for a gun on the ground · 1 / 2 switch gun · 3 knife · G grenade · Tab scores · F3 stats · Esc menu", 13, UiKit.MUTED)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.custom_minimum_size = Vector2(380, 0)
 	col.add_child(hint)

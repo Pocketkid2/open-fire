@@ -33,6 +33,8 @@ const FOOTFALL := 1.9
 const MAX_CORPSES := 8
 ## Hit sounds played for shots that land together.
 const HIT_SOUNDS := 5
+## Loss is measured over this many snapshots, about five seconds of them.
+const LOSS_SNAPSHOTS := 150
 
 # --- configuration, set before the node enters the tree
 var address := "127.0.0.1"
@@ -110,8 +112,9 @@ var smooth_offset := Vector3.ZERO
 var server_tick := 0.0 ## estimate of the newest tick we have heard about
 var render_tick := 0.0 ## the tick remote players are drawn at
 var ping_ms := 0.0
+var jitter_ms := 0.0 ## how far a round trip is from that, on average
 
-# --- stats, for the F3 overlay and automated tests
+# --- stats, for the stats bar and automated tests
 var stat_ticks := 0
 var stat_snapshots := 0
 var stat_corrections := 0
@@ -156,7 +159,10 @@ var _snap_rate := 0.0
 var _snap_count := 0
 var _rate_timer := 0.0
 var _bytes_in_last := 0
+var _bytes_out_last := 0
 var _kbps_in := 0.0
+var _kbps_out := 0.0
+var _snaps_heard := PackedInt32Array() # ticks of the snapshots of the last few seconds
 var _corpses: Array[Ragdoll] = []
 var _loot_timer := 0.0
 var _blast_pos := Vector3.INF
@@ -305,6 +311,8 @@ func _process(delta: float) -> void:
 		_snap_rate = _snap_count / _rate_timer
 		_kbps_in = (transport.bytes_in - _bytes_in_last) / _rate_timer / 1024.0
 		_bytes_in_last = transport.bytes_in
+		_kbps_out = (transport.bytes_out - _bytes_out_last) / _rate_timer / 1024.0
+		_bytes_out_last = transport.bytes_out
 		_snap_count = 0
 		_rate_timer = 0.0
 
@@ -573,6 +581,8 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 			var sent := r.get_u32()
 			var rtt := float((Time.get_ticks_msec() & 0xFFFFFFFF) - sent)
 			if rtt >= 0.0 and rtt < 5000.0:
+				if ping_ms > 0.0:
+					jitter_ms = lerpf(jitter_ms, absf(rtt - ping_ms), 0.2)
 				ping_ms = rtt if ping_ms <= 0.0 else lerpf(ping_ms, rtt, 0.2)
 		Protocol.S_SCORES:
 			var n := r.get_u8()
@@ -910,6 +920,9 @@ func _on_snapshot(r: StreamPeerBuffer) -> void:
 		server_tick = tick
 	stat_snapshots += 1
 	_snap_count += 1
+	_snaps_heard.append(tick)
+	if _snaps_heard.size() > LOSS_SNAPSHOTS:
+		_snaps_heard.remove_at(0)
 	phase = new_phase
 	scores[0] = s0
 	scores[1] = s1
@@ -1326,13 +1339,26 @@ func _look_for_ledge() -> void:
 	ledge_ahead = PlayerMotor.find_ledge(state.pos, ahead, probe, reach) != PlayerMotor.LEDGE_NONE
 
 
-func debug_text() -> String:
-	var avg := stat_correction_sum / maxi(stat_corrections, 1)
-	return "ping %d ms   fps %d\nsnapshots %.0f/s   in %.1f KB/s\npending inputs %d   interp %.0f ms\ncorrections %d (avg %.3f m, max %.3f m)\nspeed %.1f m/s   %s\nphysics %.2f ms   ragdoll pieces moving %d" % [
-		roundi(ping_ms), Engine.get_frames_per_second(), _snap_rate, _kbps_in, _pending.size(),
-		NetConfig.INTERP_TICKS * DT * 1000.0, stat_corrections, avg, stat_correction_max,
-		Vector2(state.vel.x, state.vel.z).length(), map.display_name if map else "",
-		Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Ragdoll.awake_bodies]
+## The connection as numbers, for the stats bar.
+func connection_stats() -> Dictionary:
+	return {
+		"ping": ping_ms,
+		"jitter": jitter_ms,
+		"loss": missing_share(_snaps_heard) * 100.0,
+		"down": _kbps_in,
+		"up": _kbps_out,
+		"updates": _snap_rate,
+		"fixes": float(stat_corrections),
+	}
+
+
+## How many of the server's snapshots never came, or came too late to use, out
+## of those there must have been between the first and the last of `ticks`.
+static func missing_share(ticks: PackedInt32Array) -> float:
+	if ticks.size() < 2:
+		return 0.0
+	var sent := (ticks[ticks.size() - 1] - ticks[0]) / NetConfig.SNAPSHOT_INTERVAL + 1
+	return clampf(1.0 - ticks.size() / float(sent), 0.0, 1.0)
 
 
 ## One line of numbers for automated tests to parse.

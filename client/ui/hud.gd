@@ -31,7 +31,10 @@ var paused := false
 
 var _root: Control
 var _overlay: Overlay
+var _vitals: Control
 var _health: Label
+var _health_bar: HealthBar
+var _scores: Control
 var _ammo: Label
 var _reserve: Label
 var _weapon: Label
@@ -48,7 +51,6 @@ var _killer_health: Label
 var _killer_bar: ProgressBar
 var _banner: Label
 var _sub_banner: Label
-var _net: Label
 var _board: PanelContainer
 var _board_title: Label
 var _board_sub: Label
@@ -69,7 +71,7 @@ var _note_until := 0.0
 var _banner_until := 0.0
 var _clock := 0.0
 var _board_refresh := 0.0
-var _show_net := false
+var _room := -1.0 ## kept free along the top for the stats bar
 var _cover: ColorRect
 var _curtain: ColorRect
 
@@ -101,11 +103,6 @@ func _ready() -> void:
 	_build_banners()
 	_build_board()
 	_build_pause()
-
-	_net = UiKit.label("", 14, UiKit.MUTED)
-	_net.position = Vector2(14, 12)
-	_net.visible = false
-	_root.add_child(_net)
 
 	_cover = ColorRect.new()
 	_cover.color = Color(0.04, 0.05, 0.07)
@@ -151,6 +148,7 @@ func _build_scores() -> void:
 	bar.add_theme_constant_override("separation", 6)
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(bar)
+	_scores = bar
 	_score_a = _score_chip(bar, 0)
 	var mid := PanelContainer.new()
 	mid.add_theme_stylebox_override("panel", UiKit.box(UiKit.PANEL, 5, 8))
@@ -189,9 +187,16 @@ func _build_vitals() -> void:
 	left.position = Vector2(28, -26)
 	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(left)
+	_vitals = left
 	left.add_child(UiKit.label("HEALTH", 13, UiKit.MUTED))
+	var life := HBoxContainer.new()
+	life.add_theme_constant_override("separation", 12)
+	left.add_child(life)
 	_health = UiKit.label("100", 44)
-	left.add_child(_health)
+	_health.custom_minimum_size.x = 78 # three digits, so the bar stays put
+	life.add_child(_health)
+	_health_bar = HealthBar.new()
+	life.add_child(_health_bar)
 
 	var right := VBoxContainer.new()
 	right.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -357,7 +362,14 @@ func _build_pause() -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 10)
 	halves.add_child(col)
-	col.add_child(UiKit.label("PAUSED", 26))
+	var heading := HBoxContainer.new()
+	col.add_child(heading)
+	var title := UiKit.label("PAUSED", 26)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.add_child(title)
+	var stats := StatsBar.Toggle.new()
+	stats.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	heading.add_child(stats)
 	# The game has to take the mouse and the keys back, not just hide this.
 	resume_button = UiKit.button("Resume", func() -> void: resume_requested.emit(), 360.0)
 	col.add_child(resume_button)
@@ -406,7 +418,7 @@ func _build_pause() -> void:
 	ways_out.add_child(UiKit.button("Quit to desktop", func() -> void: quit_requested.emit(), 0.0))
 	for b: Button in ways_out.get_children():
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.add_child(UiKit.label("WASD move · Shift sprint · C crouch / slide\nSpace jump / vault / climb · LMB fire · RMB aim\nR reload · E swap gun · 1 / 2 guns · 3 knife\nG grenade · Tab scores · F3 net", 13, UiKit.MUTED))
+	col.add_child(UiKit.label("WASD move · Shift sprint · C crouch / slide\nSpace jump / vault / climb · LMB fire · RMB aim\nR reload · E swap gun · 1 / 2 guns · 3 knife\nG grenade · Tab scores · F3 stats", 13, UiKit.MUTED))
 
 
 ## A button for every map that can be next, with its votes.
@@ -632,7 +644,9 @@ func update(delta: float) -> void:
 	var def := st.def()
 
 	_health.text = str(maxi(st.health, 0))
-	_health.add_theme_color_override("font_color", UiKit.DANGER if st.health <= 35 else UiKit.TEXT)
+	var health_color := UiKit.DANGER if st.health <= 35 else UiKit.TEXT
+	_health.add_theme_color_override("font_color", health_color)
+	_health_bar.show_health(clampf(float(st.health) / PlayerState.MAX_HEALTH, 0.0, 1.0), health_color, delta)
 	var melee := def.is_melee()
 	_ammo.text = "—" if melee else str(st.ammo())
 	_ammo.add_theme_color_override("font_color", UiKit.DANGER if st.ammo() <= def.mag_size / 4 and not melee else UiKit.TEXT)
@@ -651,7 +665,7 @@ func update(delta: float) -> void:
 	else:
 		_status.text = ""
 	var vitals_visible := st.alive
-	_health.get_parent().visible = vitals_visible
+	_vitals.visible = vitals_visible
 	_ammo.get_parent().get_parent().visible = vitals_visible
 
 	_score_a.text = str(client.scores[0])
@@ -717,14 +731,21 @@ func update(delta: float) -> void:
 			refresh_team()
 			refresh_votes()
 
-	if Input.is_action_just_pressed("net_stats"):
-		_show_net = not _show_net
-		_net.visible = _show_net
-	if _show_net:
-		_net.text = client.debug_text()
+	var room := StatsBar.HEIGHT if Settings.stats_bar else 0.0
+	if room != _room:
+		_make_room(room)
 
 	_overlay.tick(delta)
 	_overlay.queue_redraw()
+
+
+## Move what is at the top of the screen down for the stats bar, or back up.
+func _make_room(room: float) -> void:
+	_room = room
+	for entry: Array in [[_scores, 14.0 + room * 0.6], [_feed, 16.0 + room * 0.6], [_board, room * 0.4]]:
+		var c: Control = entry[0]
+		c.offset_top = entry[1]
+		c.offset_bottom = entry[1]
 
 
 func _clock_now() -> float:
@@ -930,3 +951,43 @@ class Overlay:
 			draw_line(c + dir * gap, c + dir * r * 0.32, line, 1.5)
 			draw_line(c + dir * r * 0.32, c + dir * r, line, 4.0)
 		draw_circle(c, 1.5, Color(0.9, 0.15, 0.1, strength))
+
+
+## Health as a bar, in the colour of the number beside it. What a hit took
+## stays behind for a moment, so it can be seen how much it was.
+class HealthBar extends Control:
+	const LINGER := 0.35 ## seconds before what was lost starts to go
+	const DRAIN := 0.9 ## of the whole bar, a second
+
+	var share := 1.0
+	var trail := 1.0
+	var _color := UiKit.TEXT
+	var _hold := 0.0
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(190, 12)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func show_health(to: float, color: Color, delta: float) -> void:
+		var before := [share, trail, _color]
+		if to < share:
+			_hold = LINGER
+		share = to
+		_color = color
+		_hold -= delta
+		if _hold <= 0.0:
+			trail -= DRAIN * delta
+		trail = maxf(trail, share)
+		if before != [share, trail, _color]:
+			queue_redraw()
+
+	func _draw() -> void:
+		_strip(1.0, UiKit.PANEL)
+		if trail > share:
+			_strip(trail, Color(UiKit.ACCENT, 0.75))
+		_strip(share, _color)
+
+	func _strip(part: float, color: Color) -> void:
+		if part > 0.0:
+			draw_style_box(UiKit.box(color, 3, 0), Rect2(0.0, 0.0, maxf(size.x * part, 4.0), size.y))

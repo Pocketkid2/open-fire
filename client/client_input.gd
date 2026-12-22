@@ -42,7 +42,7 @@ static func setup_actions() -> void:
 		"grenade": [KEY_G],
 		"use": [KEY_E],
 		"scoreboard": [KEY_TAB],
-		"net_stats": [KEY_F3],
+		"stats_bar": [KEY_F3],
 	}
 	for action: String in keys:
 		if InputMap.has_action(action):

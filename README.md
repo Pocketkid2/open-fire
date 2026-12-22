@@ -8,7 +8,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries. See
 `CREDITS.md`.
 
-Status: **0.10, first playable.** One game mode (team deathmatch), five maps,
+Status: **0.11, first playable.** One game mode (team deathmatch), five maps,
 nineteen guns with sights, barrels, grips and shells to fit, a knife, grenades, bots,
 ledges and windows to vault, glass that breaks and walls that bullets go through.
 Everything on screen is a placeholder built in code from simple shapes, on
@@ -298,9 +298,9 @@ Shells picked up from other shotguns become the kind you carry.
 | Ammo | Walk over a fallen player or their gun. You get the rounds that fit the guns you carry, no key needed |
 | Swap gun | E, standing by a gun on the ground: it trades places with the one in your hands, each with its own rounds. The gun lies there for 30 seconds |
 | Scoreboard | Tab |
-| Network stats | F3 |
+| Stats bar | F3 |
 | Fullscreen | F11 |
-| Menu (team, map vote, loadout, sensitivity, FOV, view bob, volume) | Esc |
+| Menu (team, map vote, loadout, sensitivity, FOV, view bob, volume, stats bar) | Esc |
 
 Pick your primary, your sidearm and what is fitted to each (sight, barrel,
 grip) in the Esc menu. It applies from your next spawn. The knife is faster
@@ -348,6 +348,22 @@ or somebody going through one breaks it. Glass stops nothing: bullets go
 through it at full strength, and bots see through it. Broken windows are put
 back when the next round starts.
 
+**The stats bar** (F3, or the button in either menu; it stays the way you left
+it) runs along the top of the window. Values turn orange, then red, when they
+are likely to be felt.
+
+| | |
+| --- | --- |
+| FPS, 1% low | Frames a second, and the same over the slowest hundredth of the last five seconds |
+| Frame, Worst | Time from one frame to the next, and the longest in the last five seconds |
+| CPU, Physics | Work the main thread does for one frame, without waiting for the screen; the part of that spent on simulation ticks |
+| GPU | Work the graphics card does for one frame. Not every driver can say: on a Mac it is always `n/a` |
+| Ping, Jitter | Round trip to the server, and how far it is from that on average |
+| Loss | Share of the server's updates in the last five seconds that never came or came too late |
+| In, Out, Updates | Traffic, and updates from the server a second (30 is right) |
+| Corrections | Times the server put you somewhere other than where your game had you |
+| Draws, Triangles, RAM, VRAM | What is drawn in a frame, and the memory the engine itself has in use |
+
 **Names.** Teammates have their name over their head, through walls as well.
 Beyond about 25 m, where it would be too small to read, it is a white dot.
 Aiming brings names back from further away.
@@ -376,7 +392,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.10.0-5b0216de`: the version, then a fingerprint of
+build id when it starts (`0.11.0-5b0216de`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then
@@ -496,7 +512,7 @@ godot --headless --path . --script tests/sound_dump.gd -- --sound-dump=/tmp/soun
 godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=/tmp/gallery.png   # also --guns, --held, --reloads, --characters, --glass, --ragdoll
 ```
 
-## Known limits in 0.10
+## Known limits in 0.11
 
 - Snapshots are sent whole, not as deltas: about 28 bytes per player, 30 times
   a second (roughly 29 KB/s per client in a 32-player match).

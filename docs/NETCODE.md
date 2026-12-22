@@ -60,7 +60,7 @@ predicted, nothing visible happens. If it differs (you were shoved, or a
 packet burst was lost), the client adopts the replayed result and blends the
 camera over a few frames instead of snapping (`GameClient._reconcile`).
 
-The F3 overlay counts corrections. On a healthy connection it stays at zero;
+The stats bar (F3) counts corrections. On a healthy connection it stays at zero;
 with heavy packet loss an occasional small one is expected.
 
 ## Client: other players
@@ -199,7 +199,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.10.0-3fa91c07`: the project version followed by a fingerprint of every
+`0.11.0-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu.

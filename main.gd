@@ -48,6 +48,7 @@ const SERVER_ROUND_TIME := 600
 
 var _client: GameClient
 var _menu: MainMenu
+var _stats_bar: StatsBar
 var _backdrop: Node3D
 var _backdrop_cam: Camera3D
 var _backdrop_t := 0.0
@@ -78,6 +79,8 @@ func _ready() -> void:
 	ClientInput.setup_actions()
 	WeaponDB.load_all()
 	get_tree().set_auto_accept_quit(false)
+	_stats_bar = StatsBar.new()
+	add_child(_stats_bar)
 
 	var duration := CmdArgs.get_float("duration")
 	if duration > 0.0:
@@ -291,6 +294,7 @@ func _connect_to(host: String, port: int, message: String) -> void:
 	if _menu:
 		_menu.set_status(message, true)
 	_client = GameClient.new()
+	_stats_bar.client = _client
 	_client.name = "Client"
 	_client.address = host
 	_client.port = port
@@ -423,6 +427,23 @@ func _selftest_input() -> void:
 	var turned := rad_to_deg(absf(angle_difference(start_yaw, c.input.yaw)))
 	print("SELFTEST turned=%.1f deg pitch=%.1f deg" % [turned, rad_to_deg(c.input.pitch)])
 	ok = ok and turned > 5.0 and c.input.pitch > 0.0
+
+	# The stats bar, on and off again.
+	var had_bar := Settings.stats_bar
+	var bar_ok := true
+	for want: bool in [not had_bar, had_bar]:
+		var f3 := InputEventKey.new()
+		f3.physical_keycode = KEY_F3
+		f3.pressed = true
+		Input.parse_input_event(f3)
+		f3 = f3.duplicate()
+		f3.pressed = false
+		Input.parse_input_event(f3)
+		for i in 60:
+			await get_tree().process_frame
+		bar_ok = bar_ok and Settings.stats_bar == want and _stats_bar.visible_now() == want
+	print("SELFTEST stats_bar=", bar_ok)
+	ok = ok and bar_ok
 
 	var shots_before := c.stat_shots
 	var click := InputEventMouseButton.new()
