@@ -33,6 +33,9 @@ const FOOTFALL := 1.9
 const MAX_CORPSES := 8
 ## Hit sounds played for shots that land together.
 const HIT_SOUNDS := 5
+## Somebody shot in mid-jump is still on the space bar: it asks for a spawn only
+## this many seconds later.
+const SPAWN_KEY_AFTER := 0.7
 ## Loss is measured over this many snapshots, about five seconds of them.
 const LOSS_SNAPSHOTS := 150
 
@@ -85,6 +88,8 @@ var killed_with := 0
 var killed_headshot := false
 var killed_from := 0.0 ## metres; 0 when it was not a bullet
 var respawn_at := 0.0
+## Whether the server has been told to put us back in, this once. Joining does that.
+var spawn_asked := true
 var _hits_from := 0
 var _hits_heard := 0
 ## True from changing sides until the next spawn: out of the field, but nobody's kill.
@@ -155,6 +160,7 @@ var _connect_time := 0.0
 var _ping_timer := 0.0
 var _step_acc := 0.0
 var _closed := false
+var _auto_told := false ## what the server thinks of auto_respawn()
 var _snap_rate := 0.0
 var _snap_count := 0
 var _rate_timer := 0.0
@@ -323,10 +329,42 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		_set_paused(not hud.paused)
 		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("jump") and not hud.paused and waiting_to_spawn() and dead_for() > SPAWN_KEY_AFTER:
+		ask_spawn()
 	elif event is InputEventMouseButton and event.pressed and not hud.paused and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		# Clicking the window takes the mouse back (browsers and some window
 		# managers release it on their own).
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## The big button in the pause menu: back to the game, and into it when we are
+## waiting to be told.
+func _on_resume() -> void:
+	if waiting_to_spawn():
+		ask_spawn()
+	_set_paused(false)
+
+
+func auto_respawn() -> bool:
+	return Settings.auto_respawn or use_autopilot
+
+
+## Out of the field, and staying there until we say otherwise.
+func waiting_to_spawn() -> bool:
+	return in_game and not state.alive and not spawn_asked and not auto_respawn() and phase == Protocol.PHASE_PLAYING
+
+
+## Come back as soon as the wait is over.
+func ask_spawn() -> void:
+	spawn_asked = true
+	_send_spawn(Protocol.SPAWN_NOW)
+
+
+func _send_spawn(extra := 0) -> void:
+	_auto_told = auto_respawn()
+	var w := Protocol.writer(Protocol.C_SPAWN)
+	w.put_u8((Protocol.SPAWN_AUTO if _auto_told else 0) | extra)
+	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
 
 
 func _set_paused(p: bool) -> void:
@@ -345,6 +383,8 @@ func _physics_process(_delta: float) -> void:
 		return
 	_reconcile()
 	stat_ticks += 1
+	if auto_respawn() != _auto_told:
+		_send_spawn()
 
 	_seq += 1
 	var cmd := input.sample(_seq, maxf(render_tick, 0.0))
@@ -455,6 +495,7 @@ func _on_spawned() -> void:
 
 
 func _on_died() -> void:
+	spawn_asked = false
 	if not switched:
 		stat_deaths += 1
 	respawn_at = Time.get_ticks_msec() / 1000.0 + float(GameServer.RESPAWN_TICKS) / TICK_RATE
@@ -605,14 +646,13 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 				var reason := r.get_u8()
 				var points := r.get_u16()
 				var about: ClientPlayer = players.get(r.get_u8())
-				var with := r.get_u8()
 				var flown := Protocol.get_distance(r)
 				if reason != Protocol.AWARD_TEAM:
 					stat_score += points
 				if reason == Protocol.AWARD_ASSIST:
 					stat_assists += 1
 				if hud:
-					hud.award(reason, points, about, with, flown)
+					hud.award(reason, points, about, flown)
 		Protocol.S_LOADOUT:
 			var pid := r.get_u8()
 			_player(pid).set_loadout(Protocol.get_loadout(r))
@@ -704,7 +744,7 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 		add_child(tags)
 		hud = Hud.new()
 		hud.client = self
-		hud.resume_requested.connect(_set_paused.bind(false))
+		hud.resume_requested.connect(_on_resume)
 		add_child(hud)
 		if not use_autopilot:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -837,8 +877,7 @@ func _read_roster_entry(r: StreamPeerBuffer) -> void:
 ## The local player is on the other side now, and out of the field until the
 ## next spawn.
 func _on_switched() -> void:
-	var died_at := respawn_at - float(GameServer.RESPAWN_TICKS) / TICK_RATE
-	if view and (state.alive or Time.get_ticks_msec() / 1000.0 - died_at < 0.5):
+	if view and (state.alive or dead_for() < 0.5):
 		view.on_death(state.pos + Basis(Vector3.UP, state.yaw) * Vector3.FORWARD)
 	switched = true
 	killed_by = ""
@@ -846,6 +885,11 @@ func _on_switched() -> void:
 	stat_switches += 1
 	if hud:
 		hud.refresh_team()
+
+
+## Seconds since we were last taken out of the field.
+func dead_for() -> float:
+	return Time.get_ticks_msec() / 1000.0 - respawn_at + float(GameServer.RESPAWN_TICKS) / TICK_RATE
 
 
 ## Ask to play for the other side. The server answers either way.

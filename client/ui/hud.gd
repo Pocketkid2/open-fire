@@ -367,9 +367,7 @@ func _build_pause() -> void:
 	var title := UiKit.label("PAUSED", 26)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.add_child(title)
-	var stats := StatsBar.Toggle.new()
-	stats.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	heading.add_child(stats)
+	heading.add_child(UiKit.switches())
 	# The game has to take the mouse and the keys back, not just hide this.
 	resume_button = UiKit.button("Resume", func() -> void: resume_requested.emit(), 360.0)
 	col.add_child(resume_button)
@@ -509,8 +507,17 @@ func refresh_team() -> void:
 		_team_note.text = "You are on %s. %s has no bot to trade places with." % [NetConfig.TEAM_NAMES[client.my_team], NetConfig.TEAM_NAMES[other]]
 
 
+## What the big button in the pause menu does right now.
+func resume_text() -> String:
+	if client == null or not client.waiting_to_spawn():
+		return "Resume"
+	var wait := client.respawn_at - _clock_now()
+	return "Spawn in %d" % ceili(wait) if wait > 0.0 else "Spawn"
+
+
 func set_paused(p: bool) -> void:
 	paused = p
+	resume_button.text = resume_text()
 	_pause.visible = p
 	_team_refused = ""
 	refresh_team()
@@ -563,10 +570,10 @@ static func distance_text(metres: float) -> String:
 
 
 ## A line under the crosshair for points the server just gave us: who we
-## eliminated or helped eliminate, with what, from how far and what it was
-## worth, a line for each bonus it earned, and in small print what it added
-## to the team's score.
-func award(reason: int, points: int, about: ClientPlayer, weapon_id := Protocol.NO_WEAPON, metres := 0.0) -> void:
+## eliminated or helped eliminate, from how far and what it was worth, a line
+## for each bonus it earned, and in small print what it added to the team's
+## score. Not with what: that is in our hands.
+func award(reason: int, points: int, about: ClientPlayer, metres := 0.0) -> void:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 4)
@@ -582,8 +589,6 @@ func award(reason: int, points: int, about: ClientPlayer, weapon_id := Protocol.
 		row.add_child(UiKit.label("Eliminated" if reason == Protocol.AWARD_KILL else "Assist", CROSSHAIR_TEXT))
 		if about != null:
 			row.add_child(UiKit.styled(about.label(), CROSSHAIR_TEXT, UiKit.TEXT, true))
-		if weapon_id != Protocol.NO_WEAPON:
-			row.add_child(UiKit.label(WeaponDB.get_def(weapon_id).display_name, CROSSHAIR_TEXT, UiKit.MUTED))
 		if metres > 0.0:
 			row.add_child(UiKit.styled(distance_text(metres), CROSSHAIR_TEXT, UiKit.TEXT, true))
 		row.add_child(UiKit.styled("+%d" % points, CROSSHAIR_TEXT, UiKit.TEXT, false, true))
@@ -695,7 +700,10 @@ func update(delta: float) -> void:
 		_banner.text = "Eliminated by %s" % client.killed_by if client.killed_by != "" else "Eliminated"
 		if client.switched:
 			_banner.text = "You play for %s now" % NetConfig.TEAM_NAMES[client.my_team]
-		_sub_banner.text = "Respawning in %d" % ceili(wait) if wait > 0.0 else "Respawning"
+		if client.waiting_to_spawn():
+			_sub_banner.text = "Space to spawn%s  ·  Esc for the menu" % (" in %d" % ceili(wait) if wait > 0.0 else "")
+		else:
+			_sub_banner.text = "Respawning in %d" % ceili(wait) if wait > 0.0 else "Respawning"
 		_banner_until = _clock + 0.1
 	_show_killer(not st.alive and client.phase != Protocol.PHASE_INTERMISSION)
 	if _clock > _banner_until:
@@ -726,6 +734,7 @@ func update(delta: float) -> void:
 			_fill_board()
 
 	if paused:
+		resume_button.text = resume_text()
 		_team_refresh -= delta
 		if _team_refresh <= 0.0:
 			refresh_team()

@@ -9,6 +9,7 @@ const C_INPUT := 2 ## u32 newest seq, u8 count, then `count` commands, newest fi
 const C_PING := 3 ## u32 client msec
 const C_LOADOUT := 4 ## loadout, used from the next spawn
 const C_TEAM := 5 ## u8 team: asks to change sides
+const C_SPAWN := 7 ## u8 flags: SPAWN_AUTO, SPAWN_NOW
 const C_VOTE := 6 ## u8 place in MapDB.ballot(): the map they want next (NO_VOTE takes the vote back)
 
 # --- server to client
@@ -28,7 +29,7 @@ const S_LOADOUT := 28 ## u8 pid, loadout: what that player spawned with
 const S_LOOT := 29 ## loose rounds picked up: u16 drop, u16 rounds left x2, u8 pid, u16 rounds taken x2
 const S_GRENADE := 30 ## a grenade leaving a hand (Grenade.write)
 const S_EXPLODE := 31 ## u16 grenade, v3 where
-const S_AWARD := 32 ## to the player who earned it: u8 reason, u16 points, u8 pid it was about, u8 weapon, distance
+const S_AWARD := 32 ## to the player who earned it: u8 reason, u16 points, u8 pid it was about, distance
 const S_SWAP := 33 ## a gun exchanged with one on the ground: u8 pid, loadout they now carry, the drop as it now is
 const S_DROP_GONE := 34 ## u16 drop: cleared away before its time
 const S_GLASS := 35 ## a window breaking: u16 pane, v3 where, packed direction the pieces are thrown
@@ -48,9 +49,12 @@ const AWARD_MELEE := 6
 const AWARD_COLLATERAL := 7 ## the same shot had killed someone else already
 
 const NO_PLAYER := 255
-const NO_WEAPON := 255
 const ANY_TEAM := 255
 const NO_VOTE := 255
+
+## How a player wants to come back after a death (C_SPAWN).
+const SPAWN_AUTO := 1 ## as soon as the wait is over, every time
+const SPAWN_NOW := 2 ## this once, when the wait is over
 
 const PHASE_PLAYING := 0
 const PHASE_INTERMISSION := 1

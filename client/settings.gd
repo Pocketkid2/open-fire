@@ -10,6 +10,7 @@ static var fov := 80.0
 static var volume := 0.8
 ## How much the view bobs with each step: 0 is none, 1 the normal amount.
 static var view_bob := 1.0
+static var auto_respawn := false ## come back by yourself after a death, or wait to be told
 static var stats_bar := false ## frame rate, timings and network numbers along the top
 static var last_address := "127.0.0.1"
 static var primary := "" ## display name of the preferred primary weapon
@@ -41,6 +42,7 @@ static func load_settings() -> void:
 	fov = clampf(cfg.get_value("video", "fov", fov), 60.0, 110.0)
 	volume = clampf(cfg.get_value("audio", "volume", volume), 0.0, 1.0)
 	view_bob = clampf(cfg.get_value("video", "view_bob", view_bob), 0.0, 2.0)
+	auto_respawn = bool(cfg.get_value("player", "auto_respawn", auto_respawn))
 	stats_bar = bool(cfg.get_value("video", "stats_bar", stats_bar))
 	last_address = cfg.get_value("net", "last_address", last_address)
 	bots = clampi(cfg.get_value("quickplay", "bots", bots), 0, NetConfig.MAX_PLAYERS)
@@ -57,6 +59,7 @@ static func save_settings() -> void:
 	cfg.set_value("player", "sidearm", sidearm)
 	cfg.set_value("player", "attachments", attachments)
 	cfg.set_value("player", "team", team)
+	cfg.set_value("player", "auto_respawn", auto_respawn)
 	cfg.set_value("input", "sensitivity", sensitivity)
 	cfg.set_value("video", "fov", fov)
 	cfg.set_value("audio", "volume", volume)

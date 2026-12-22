@@ -42,6 +42,7 @@ func _run() -> void:
 	_test_bot_shotgun_range()
 	_test_server_rules()
 	_test_teams()
+	_test_spawning()
 	_test_name_tags()
 	_test_stats_bar()
 	_test_health_bar()
@@ -1291,6 +1292,88 @@ func _test_penetration() -> void:
 	srv.projectiles.clear()
 	srv.queue_free()
 	await process_frame # gone before the next test builds a map in its place
+
+
+## Coming back after a death: by yourself or when you say so.
+func _test_spawning() -> void:
+	print("spawning")
+	var srv := GameServer.new()
+	srv.port = 27938
+	srv.fill = 0
+	root.add_child(srv)
+	srv.set_physics_process(false)
+	var human := srv._add_player("Human", false, 77)
+	srv._peer_pid[77] = human.pid
+	var bot := srv._add_player("Bot", true, 0)
+	var pass_ticks := func(n: int) -> void:
+		for i in n:
+			srv.tick += 1
+			srv._upkeep()
+	var say := func(flags: int) -> void:
+		var w := Protocol.writer(Protocol.C_SPAWN)
+		w.put_u8(flags)
+		srv._on_packet(77, w.data_array)
+	var kill := func() -> void:
+		for p: ServerPlayer in [human, bot]:
+			srv._kill(p, null, 0, false)
+	pass_ticks.call(30)
+	check(human.state.alive and bot.state.alive, "whoever joins is put in without asking")
+	kill.call()
+	pass_ticks.call(GameServer.RESPAWN_TICKS * 3)
+	check(not human.state.alive and bot.state.alive, "after a death a player waits to be told, a bot does not")
+	say.call(Protocol.SPAWN_NOW)
+	pass_ticks.call(1)
+	check(human.state.alive, "and is back the moment they ask")
+	say.call(Protocol.SPAWN_NOW)
+	kill.call()
+	pass_ticks.call(GameServer.RESPAWN_TICKS * 2)
+	check(not human.state.alive, "asking while still alive does not count for the next death")
+	say.call(Protocol.SPAWN_NOW)
+	pass_ticks.call(1)
+	kill.call()
+	say.call(Protocol.SPAWN_NOW)
+	pass_ticks.call(GameServer.RESPAWN_TICKS - 1)
+	var early := human.state.alive
+	pass_ticks.call(1)
+	check(not early and human.state.alive, "asking early does not shorten the wait, and need not be done again")
+	say.call(Protocol.SPAWN_AUTO)
+	for i in 2:
+		kill.call()
+		pass_ticks.call(GameServer.RESPAWN_TICKS)
+	check(human.state.alive, "with auto-respawn on they come back by themselves, every time")
+	say.call(0)
+	kill.call()
+	pass_ticks.call(GameServer.RESPAWN_TICKS * 2)
+	check(not human.state.alive, "and off again they do not")
+	srv._start_round()
+	check(human.state.alive, "a new round puts everyone in")
+	srv.queue_free()
+
+	# What the client makes of it.
+	var was := Settings.auto_respawn
+	Settings.auto_respawn = false
+	var c := GameClient.new()
+	var hud := Hud.new()
+	hud.client = c
+	c.in_game = true
+	c.state.alive = true
+	check(hud.resume_text() == "Resume", "alive, the button in the menu says Resume")
+	c.state.alive = false
+	c._on_died()
+	check(c.waiting_to_spawn() and hud.resume_text() == "Spawn in 5", "just dead it says %s" % hud.resume_text())
+	c.respawn_at -= 6.0
+	check(hud.resume_text() == "Spawn" and near(c.dead_for(), 6.0, 0.1), "and Spawn once the wait is over")
+	c.phase = Protocol.PHASE_INTERMISSION
+	check(hud.resume_text() == "Resume", "not between rounds, when there is nothing to spawn into")
+	c.phase = Protocol.PHASE_PLAYING
+	c.spawn_asked = true
+	check(hud.resume_text() == "Resume", "nor when it has been pressed already")
+	c.spawn_asked = false
+	Settings.auto_respawn = true
+	check(hud.resume_text() == "Resume" and not c.waiting_to_spawn(), "nor with auto-respawn on")
+	Settings.auto_respawn = was
+	hud.free()
+	c.free()
 
 
 ## The strip of numbers along the top: the sums behind it, and that it fits.

@@ -282,7 +282,7 @@ func _upkeep() -> void:
 			if regen > 0 and st.health < PlayerState.MAX_HEALTH and tick - p.last_damage_tick > REGEN_DELAY_TICKS:
 				p.healed(regen, st.health)
 				st.health = mini(st.health + regen, PlayerState.MAX_HEALTH)
-		elif tick >= p.respawn_tick:
+		elif tick >= p.respawn_tick and (p.is_bot or p.auto_spawn or p.spawn_asked):
 			_spawn(p)
 	while not drops.is_empty() and drops[0].expired(tick):
 		drops.remove_at(0)
@@ -304,6 +304,7 @@ func _spawn(p: ServerPlayer) -> void:
 	if sidearm < 0:
 		sidearm = WeaponDB.sidearms[0]
 		sidearm_mods = WeaponDB.default_mods(sidearm)
+	p.spawn_asked = false
 	var spot := _pick_spawn(p.team)
 	PlayerSim.spawn(p.state, spot[0], spot[1], primary, sidearm, primary_mods, sidearm_mods)
 	p.hurt_by.clear()
@@ -583,9 +584,9 @@ func _kill(victim: ServerPlayer, killer: ServerPlayer, weapon: int, headshot: bo
 		credited.kills += 1
 		scores[credited.team] += 1
 		total_kills += 1
-		_award(credited, Protocol.AWARD_KILL, KILL_POINTS, victim, weapon, flown)
+		_award(credited, Protocol.AWARD_KILL, KILL_POINTS, victim, flown)
 		for bonus: Array in kill_bonuses(weapon, headshot, flown, collateral):
-			_award(credited, bonus[0], bonus[1], victim, weapon, flown)
+			_award(credited, bonus[0], bonus[1], victim, flown)
 		_award(credited, Protocol.AWARD_TEAM, 1, victim)
 	# Everyone else on the other side who had hurt them gets an assist, worth
 	# what they took. That holds when the victim finished the job themselves.
@@ -1076,9 +1077,9 @@ static func kill_bonuses(weapon: int, headshot: bool, flown: float, collateral :
 	return out
 
 
-## Give `p` points and tell them why, with what and from how far. AWARD_TEAM only reports what they added
-## to the team's score.
-func _award(p: ServerPlayer, reason: int, points: int, about: ServerPlayer, weapon := Protocol.NO_WEAPON, flown := 0.0) -> void:
+## Give `p` points and tell them why, and from how far. AWARD_TEAM only reports
+## what they added to the team's score.
+func _award(p: ServerPlayer, reason: int, points: int, about: ServerPlayer, flown := 0.0) -> void:
 	if reason != Protocol.AWARD_TEAM:
 		p.score += points
 	if p.is_bot:
@@ -1087,7 +1088,6 @@ func _award(p: ServerPlayer, reason: int, points: int, about: ServerPlayer, weap
 	w.put_u8(reason)
 	w.put_u16(points)
 	w.put_u8(about.pid if about else Protocol.NO_PLAYER)
-	w.put_u8(weapon)
 	Protocol.put_distance(w, flown)
 	transport.send(p.peer, w.data_array, true)
 
@@ -1139,6 +1139,12 @@ func _on_packet(peer: int, data: PackedByteArray) -> void:
 		Protocol.C_TEAM:
 			if data.size() >= 2:
 				_on_team(p, r.get_u8())
+		Protocol.C_SPAWN:
+			if data.size() >= 2:
+				var how := r.get_u8()
+				p.auto_spawn = (how & Protocol.SPAWN_AUTO) != 0
+				if (how & Protocol.SPAWN_NOW) != 0 and not p.state.alive:
+					p.spawn_asked = true
 		Protocol.C_VOTE:
 			if data.size() >= 2:
 				_on_vote(p, r.get_u8())

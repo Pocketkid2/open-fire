@@ -8,7 +8,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries. See
 `CREDITS.md`.
 
-Status: **0.11, first playable.** One game mode (team deathmatch), five maps,
+Status: **0.12, first playable.** One game mode (team deathmatch), five maps,
 nineteen guns with sights, barrels, grips and shells to fit, a knife, grenades, bots,
 ledges and windows to vault, and glass that breaks.
 Everything on screen is a placeholder built in code from simple shapes, on
@@ -275,6 +275,7 @@ Shells picked up from other shotguns become the kind you carry.
 | Sprint | Shift, in any direction |
 | Crouch | C or Ctrl. Crouch while sprinting to slide |
 | Jump | Space |
+| Spawn | Space, after a death, or the button in the Esc menu |
 | Vault | Space, moving towards anything up to 1.5 m high: a low wall, a window sill, a crate. Thin things you go over without losing your pace, deep ones you end up standing on. A small arrow over the crosshair shows when you are close enough |
 | Climb | Hold Space in the air against a ledge up to 2 m above your feet |
 | Fire / aim | Left / right mouse |
@@ -286,7 +287,7 @@ Shells picked up from other shotguns become the kind you carry.
 | Scoreboard | Tab |
 | Stats bar | F3 |
 | Fullscreen | F11 |
-| Menu (team, map vote, loadout, sensitivity, FOV, view bob, volume, stats bar) | Esc |
+| Menu (team, map vote, loadout, sensitivity, FOV, view bob, volume, auto-respawn, stats bar) | Esc |
 
 Pick your primary, your sidearm and what is fitted to each (sight, barrel,
 grip) in the Esc menu. It applies from your next spawn. The knife is faster
@@ -299,8 +300,8 @@ worth 100. If you hurt someone and another player finishes them, you get an
 assist worth the health you took (10 to 80), as long as they had not healed
 it back. Each award shows under the crosshair with the name of who it was
 for, and in small print what it added to your team's score. For a kill with a
-gun it also names the gun and says how far the bullet flew, and so does the
-list in the top right corner. The scoreboard (Tab) lists players by points.
+gun it also says how far the bullet flew. The list in the top right corner has
+that and the gun, and so has the card you see of whoever got you. The scoreboard (Tab) lists players by points.
 
 Some kills are worth more, on top of the 100:
 
@@ -328,6 +329,13 @@ win, and the map you are on can win again. A tie is settled at random between
 the maps that tied, and so is a vote nobody took part in, between all of them.
 Bots have no vote. With nobody but bots on the server, it stays on its map. The
 Range is never on the list.
+
+**Coming back.** After a death you wait five seconds, then come back when you
+say so: press Space, or Spawn in the Esc menu, where Resume was. Either can be
+pressed before the wait is over. Take as long as you like to change your
+loadout. To come back by yourself as soon as the five seconds are up, turn on
+**Auto-respawn** in either menu; it is off to begin with. Joining a match and the
+start of a round put you in without asking.
 
 **Windows** have glass in them. A bullet, a thrown grenade, a blast close by
 or somebody going through one breaks it. Glass stops nothing: bullets go
@@ -378,7 +386,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.11.1-5b0216de`: the version, then a fingerprint of
+build id when it starts (`0.12.0-5b0216de`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then
@@ -497,7 +505,7 @@ godot --headless --path . --script tests/sound_dump.gd -- --sound-dump=/tmp/soun
 godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=/tmp/gallery.png   # also --guns, --held, --reloads, --characters, --glass, --ragdoll
 ```
 
-## Known limits in 0.11
+## Known limits in 0.12
 
 - Snapshots are sent whole, not as deltas: about 28 bytes per player, 30 times
   a second (roughly 29 KB/s per client in a 32-player match).

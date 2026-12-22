@@ -89,6 +89,30 @@ static func button(text: String, on_press: Callable, min_width := 260.0) -> Butt
 	return b
 
 
+## A small button that is lit while a setting is on, whatever switched it.
+static func toggle(text: String, read: Callable, write: Callable) -> Button:
+	var b := Toggle.new()
+	b.text = text
+	b.read = read
+	b.toggle_mode = true
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.add_theme_font_size_override("font_size", 13)
+	compact(b)
+	b.toggled.connect(write)
+	return b
+
+
+## The switches both menus have.
+static func switches() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	row.add_child(toggle("Auto-respawn", func() -> bool: return Settings.auto_respawn,
+			func(on: bool) -> void: Settings.auto_respawn = on))
+	row.add_child(toggle("Stats bar (F3)", func() -> bool: return Settings.stats_bar,
+			func(on: bool) -> void: Settings.stats_bar = on))
+	return row
+
+
 ## Buttons are roomy as they come. This is for a dense panel.
 static func compact(b: Button) -> void:
 	var looks := {
@@ -131,3 +155,10 @@ static func slider(text: String, min_v: float, max_v: float, step: float, value:
 		value_label.text = fmt % v
 		on_change.call(v))
 	return row
+
+
+class Toggle extends Button:
+	var read: Callable
+
+	func _process(_delta: float) -> void:
+		set_pressed_no_signal(read.call())

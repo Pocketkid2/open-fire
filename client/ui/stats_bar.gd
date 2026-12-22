@@ -282,16 +282,3 @@ static func color_for(key: String, v: float) -> Color:
 		warn = -warn
 		bad = -bad
 	return UiKit.DANGER if v >= bad else (UiKit.ACCENT if v >= warn else UiKit.TEXT)
-
-
-## A button for a menu, lit while the bar is on, whichever way it was switched.
-class Toggle extends Button:
-	func _init() -> void:
-		text = "Stats bar (F3)"
-		toggle_mode = true
-		UiKit.compact(self)
-		add_theme_font_size_override("font_size", 13)
-		toggled.connect(func(on: bool) -> void: Settings.stats_bar = on)
-
-	func _process(_delta: float) -> void:
-		set_pressed_no_signal(Settings.stats_bar)

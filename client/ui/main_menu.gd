@@ -109,7 +109,7 @@ func _ready() -> void:
 	var settings_label := UiKit.label("Settings", 14, UiKit.MUTED)
 	settings_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	settings.add_child(settings_label)
-	settings.add_child(StatsBar.Toggle.new())
+	settings.add_child(UiKit.switches())
 	col.add_child(settings)
 	col.add_child(UiKit.slider("Sensitivity", 0.1, 5.0, 0.05, Settings.sensitivity,
 			func(v: float) -> void: Settings.sensitivity = v))

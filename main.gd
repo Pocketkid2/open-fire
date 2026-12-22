@@ -595,7 +595,12 @@ func _selftest_input() -> void:
 			await get_tree().physics_frame
 		if shots_dir != "":
 			await _screenshot(shots_dir.path_join("team.png"))
-		c._set_paused(false)
+		# Nobody is put back in until they say so, with the button that said Resume.
+		var asked := Settings.auto_respawn or c.hud.resume_text().begins_with("Spawn")
+		c.hud.resume_button.pressed.emit()
+		asked = asked and not c.hud.paused and not c.waiting_to_spawn()
+		print("SELFTEST spawn_button=", asked)
+		ok = ok and asked
 		for i in GameServer.RESPAWN_TICKS + 120:
 			await get_tree().physics_frame
 			if c.my_team != was and c.state.alive and not c.switched:
