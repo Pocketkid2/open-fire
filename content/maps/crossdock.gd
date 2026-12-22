@@ -4,7 +4,7 @@ extends BlockoutMap
 ## The map is point-symmetric through its centre, so both teams get an identical
 ## layout. Three routes cross it: the open south lane, the dock in the middle,
 ## and the north lane past a two-storey office that overlooks the dock.
-## Ember spawns at -X, Tide at +X.
+## Orange spawns at -X, Blue at +X.
 
 const CONTAINER_LONG := Vector3(6.0, 2.6, 2.5)
 const CONTAINER_CROSS := Vector3(2.5, 2.6, 6.0)

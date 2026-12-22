@@ -4,7 +4,7 @@ extends BlockoutMap
 ##
 ## The plan is point-symmetric through the crossing, so both teams get the same
 ## building: a nave with pews and side aisles runs from each end to a walled
-## choir under the crossing tower. Ember spawns at -X, Tide at +X, each in a
+## choir under the crossing tower. Orange spawns at -X, Blue at +X, each in a
 ## porch (narthex) with a hall either side of it.
 ##
 ## Ways across, from the middle outwards:
@@ -49,8 +49,8 @@ func build() -> void:
 		"rafter": Color(0.4, 0.29, 0.19),
 		"grass": Color(0.22, 0.36, 0.17),
 		"leaf": Color(0.15, 0.3, 0.14),
-		"ember": Color(0.85, 0.32, 0.1),
-		"tide": Color(0.1, 0.5, 0.62),
+		"orange": Color(0.85, 0.32, 0.1),
+		"blue": Color(0.12, 0.42, 0.72),
 	})
 	symmetric = true
 	_floors()
@@ -635,7 +635,7 @@ func _team_colours() -> void:
 	# Hangings in each team's colour tell the two ends apart.
 	symmetric = false
 	for end: float in [-1.0, 1.0]:
-		var color := "ember" if end < 0.0 else "tide"
+		var color := "orange" if end < 0.0 else "blue"
 		fill(47.55 * end, 47.5 * end, 5.1, 6.0, -2.0, 2.0, color)
 		for z: float in [-6.38, 6.38]:
 			fill(44.5 * end, 45.5 * end, 6.4, 9.4, z - 0.03, z + 0.03, color)

@@ -172,8 +172,8 @@ match, or on the command line:
 tools/play.sh --primary="Wasp SMG" --sidearm="Ridgeback Revolver" --attach="Reflex Sight,Suppressor"
 ```
 
-**Teams.** Pick a side next to your name on the main menu (or `--team=ember`,
-`--team=tide`), or leave it on "Any team" to go where a player is needed. You
+**Teams.** Pick a side next to your name on the main menu (or `--team=orange`,
+`--team=blue`), or leave it on "Any team" to go where a player is needed. You
 can change sides during a match in the Esc menu. Both work as long as there is
 a bot on the side you want: it trades places with you, so the teams stay as
 even as they were. With only people on that side you can still move to it if
@@ -404,7 +404,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.14.0-5b0216de`: the version, then a fingerprint of
+build id when it starts (`0.14.1-5b0216de`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then

@@ -2,7 +2,7 @@ extends BlockoutMap
 ## Coldstore: a distribution warehouse, 130 x 90 m, all under one roof.
 ##
 ## The map is a mirror image of itself in the plane x = 0, so both teams get
-## the same building: Ember starts in the west loading dock (-X), Tide in the
+## the same building: Orange starts in the west loading dock (-X), Blue in the
 ## east one (+X). North (+Z) and south (-Z) are deliberately different, which
 ## is how players tell where they are:
 ##
@@ -449,7 +449,7 @@ func _tunnel() -> void:
 ## A loading dock at each end: dock doors and bay fins along the end wall, a
 ## dock office in the middle, and a partition with four wide doorways into
 ## the hall plus a door into each side corridor. The teams spawn here. The
-## docks differ only in paint: rust for Ember's, teal for Tide's.
+## docks differ only in paint: rust for Orange's, teal for Blue's.
 func _docks() -> void:
 	_wall(false, -DOCK_X, -45, 45, 0, 7.0, "wall",
 			[[-42.7, 2.4, 2.6], [-31.0, 5.0, 4.2], [-11.0, 5.0, 4.2], [11.0, 5.0, 4.2], [31.0, 5.0, 4.2], [42.7, 2.4, 2.6]],

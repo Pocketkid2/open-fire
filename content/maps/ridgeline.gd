@@ -1,7 +1,7 @@
 extends BlockoutMap
 ## Ridgeline: a wide valley cut in two by a long terraced ridge.
 ##
-## 280 x 190 m. Ember spawns behind an earth bank at -X, Tide at +X, and the map
+## 280 x 190 m. Orange spawns behind an earth bank at -X, Blue at +X, and the map
 ## is a mirror image left to right (x -> -x), so both teams get the same ground.
 ## North (+Z) and south are different places:
 ##
@@ -23,7 +23,7 @@ const T2 := 3.6
 const T3 := 5.4
 
 ## Colours that change sides with the mirror, so the two halves can be told apart.
-const MIRROR_COLOR := {"ember_wall": "tide_wall", "ember": "tide"}
+const MIRROR_COLOR := {"orange_wall": "blue_wall", "orange": "blue"}
 
 ## When true, every piece added is repeated on the other side of x = 0.
 var mirror := false
@@ -49,10 +49,10 @@ func build() -> void:
 		"barn": Color(0.52, 0.17, 0.13),
 		"sandbag": Color(0.55, 0.48, 0.33),
 		"canvas": Color(0.42, 0.45, 0.3),
-		"ember_wall": Color(0.7, 0.56, 0.38),
-		"tide_wall": Color(0.46, 0.56, 0.62),
-		"ember": Color(0.88, 0.36, 0.1),
-		"tide": Color(0.12, 0.5, 0.74),
+		"orange_wall": Color(0.7, 0.56, 0.38),
+		"blue_wall": Color(0.46, 0.56, 0.62),
+		"orange": Color(0.88, 0.36, 0.1),
+		"blue": Color(0.12, 0.5, 0.74),
 	})
 
 	_terrain()
@@ -530,7 +530,7 @@ func _chapel() -> void:
 func _inn() -> void:
 	# Two storeys, x -31..-19, z 78..88. Doors to the street, the alley and the
 	# garden; the stairs run up the back wall.
-	var c := "ember_wall"
+	var c := "orange_wall"
 	box(Vector3(-25, 0.03, 83), Vector3(12, 0.06, 10), "wood")
 	_wall(Vector2(-31, 78), Vector2(-19, 78), 0, 3.3, c, [[6, 2.0, 0, 2.4], [9.5, 1.8, 1.0, 2.2]])
 	_wall(Vector2(-31, 88), Vector2(-19, 88), 0, 6.1, c)
@@ -552,7 +552,7 @@ func _inn() -> void:
 func _stair_house() -> void:
 	# Two storeys, x -27..-16, z 56..66. Stone steps up the outside of the west
 	# wall; the upstairs windows look south at the ridge.
-	var c := "ember_wall"
+	var c := "orange_wall"
 	box(Vector3(-21.5, 0.03, 61), Vector3(11, 0.06, 10), "wood")
 	_wall(Vector2(-27, 66), Vector2(-16, 66), 0, 3.3, c, [[5.5, 2.0, 0, 2.4], [9, 1.6, 1.0, 2.2]])
 	_wall(Vector2(-27, 56), Vector2(-16, 56), 0, 3.3, c, [[8, 2.0, 0, 2.4]])
@@ -572,7 +572,7 @@ func _stair_house() -> void:
 
 func _cottage() -> void:
 	# One storey, x -47..-38, z 78..86, at the west end of the north row.
-	var c := "ember_wall"
+	var c := "orange_wall"
 	box(Vector3(-42.5, 0.03, 82), Vector3(9, 0.06, 8), "wood")
 	_wall(Vector2(-47, 78), Vector2(-38, 78), 0, 3.0, c, [[3, 2.0, 0, 2.4], [7, 1.6, 1.0, 3.0]])
 	_wall(Vector2(-47, 86), Vector2(-38, 86), 0, 3.0, c)
@@ -657,7 +657,7 @@ func _barn() -> void:
 
 func _farmhouse() -> void:
 	# One storey, x -37..-28, z -89..-80, facing the yard.
-	var c := "ember_wall"
+	var c := "orange_wall"
 	box(Vector3(-32.5, 0.03, -84.5), Vector3(9, 0.06, 9), "wood")
 	_wall(Vector2(-37, -80), Vector2(-28, -80), 0, 3.0, c, [[2.5, 1.6, 1.0, 3.0], [6, 2.0, 0, 2.4]])
 	_wall(Vector2(-37, -89), Vector2(-28, -89), 0, 3.0, c)
@@ -839,7 +839,7 @@ func _bases() -> void:
 	for z: float in [44.0, 10.0, -64.0]:
 		_tent(-134.5, z)
 		box(Vector3(-119.5, 3.0, z), Vector3(0.2, 6.0, 0.2), "dark")
-		box(Vector3(-119.5, 5.2, z + 0.9), Vector3(0.08, 1.2, 1.6), "ember")
+		box(Vector3(-119.5, 5.2, z + 0.9), Vector3(0.08, 1.2, 1.6), "orange")
 	_crates(-120, 34, 20)
 	_crates(-120, -73, 110)
 	box(Vector3(-135, 0.7, -12), Vector3(2.0, 1.4, 4.0), "wood")

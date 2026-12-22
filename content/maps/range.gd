@@ -1,5 +1,5 @@
 extends BlockoutMap
-## Range: a flat, open test map. Ember spawns at one end and Tide at measured
+## Range: a flat, open test map. Orange spawns at one end and Blue at measured
 ## distances in front of it, in plain view. It exists for netcode and weapon
 ## tests (see tools/test_netcode.sh), and is handy for trying out weapon tuning.
 

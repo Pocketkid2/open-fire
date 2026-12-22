@@ -18,7 +18,7 @@ extends Node
 ##   --quickplay              start a private server with bots and join it
 ##     --map=crossdock        (the menu's map picker otherwise)
 ##     --name=Player
-##     --team=ember           the side to ask for (ember or tide)
+##     --team=orange          the side to ask for (orange or blue)
 ##     --primary="Wasp SMG" --sidearm="Pocket Nine" --attach="Reflex Sight,Suppressor"
 ##   --build-id               print this copy's build id and quit (a server only
 ##                            admits clients with the same one)
@@ -335,7 +335,7 @@ func _wanted_loadout() -> PackedInt32Array:
 	return lo
 
 
-## The side to ask for: --team=ember or --team=tide, or the one picked in the menu.
+## The side to ask for: --team=orange or --team=blue, or the one picked in the menu.
 func _wanted_team() -> int:
 	var asked := CmdArgs.get_string("team")
 	for i in NetConfig.TEAM_NAMES.size():

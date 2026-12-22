@@ -27,5 +27,5 @@ const MAX_REWIND_TICKS := 30.0
 ## Ticks of position history the server keeps per player for lag compensation.
 const HISTORY_SIZE := 64
 
-const TEAM_NAMES: Array[String] = ["Ember", "Tide"]
-const TEAM_COLORS: Array[Color] = [Color(0.96, 0.47, 0.16), Color(0.12, 0.72, 0.74)]
+const TEAM_NAMES: Array[String] = ["Orange", "Blue"]
+const TEAM_COLORS: Array[Color] = [Color(0.96, 0.47, 0.16), Color(0.2, 0.52, 0.96)]
