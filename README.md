@@ -9,7 +9,7 @@ are its own, and its recorded sounds come from freely licensed libraries. See
 `CREDITS.md`.
 
 Status: **0.3, first playable.** One game mode (team deathmatch), two maps,
-ten guns with sights, barrels and grips to fit, a knife, grenades, bots.
+eleven guns with sights, barrels and grips to fit, a knife, grenades, bots.
 Everything on screen is a placeholder built in code from simple shapes, on
 purpose: the first milestone is the feel of movement and the netcode, not art.
 Gunshots and weapon handling are recordings of real firearms; the rest of the
@@ -175,6 +175,7 @@ little height. How much depends on the gun:
 | Kestrel Carbine | 640 | 78 ms | 3 cm | 9 cm | 33 cm |
 | Wasp SMG | 430 | 116 ms | 5 cm | 19 cm | 71 cm |
 | Ridgeback Revolver | 410 | 122 ms | 6 cm | 21 cm | 78 cm |
+| Locust LMG | 390 | 128 ms | 6 cm | 23 cm | 86 cm |
 | Pocket Nine | 370 | 135 ms | 7 cm | 25 cm | 95 cm |
 | Gnat Machine Pistol | 350 | 143 ms | 8 cm | 28 cm | 106 cm |
 | Bramble Shotgun | 320 | 156 ms | 9 cm | 33 cm | 126 cm |
@@ -239,7 +240,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.3.0-3fa91c07`: the version, then a fingerprint of
+build id when it starts (`0.3.1-3fa91c07`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then

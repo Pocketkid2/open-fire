@@ -30,6 +30,7 @@ func _run() -> void:
 	_test_weapons()
 	_test_attachments()
 	_test_ballistics()
+	_test_locust()
 	_test_ammo_drops()
 	_test_melee()
 	_test_grenades()
@@ -388,6 +389,80 @@ func _test_ballistics() -> void:
 	check(zone.call(0.0) != Hitbox.ZONE_HEAD, "aimed dead on, the bullet passes under the head")
 	check(zone.call(def.drop_at(100.0)) == Hitbox.ZONE_HEAD, "held over by the drop, it hits the head")
 	check(WeaponDB.get_def(WeaponDB.melee_id).bullet_gravity == 0.0, "a knife swing does not fall")
+
+
+## Bullets to the torso it takes to bring a full-health player down from `metres` away.
+func _to_kill(def: WeaponDef, metres: float) -> int:
+	return ceili(float(PlayerState.MAX_HEALTH) / maxi(1, roundi(def.damage_at(metres))))
+
+
+## The Locust: a fast, light machine gun with a big box of rounds and one spare.
+func _test_locust() -> void:
+	print("locust")
+	var id := WeaponDB.find("Locust LMG")
+	check(WeaponDB.primaries.has(id), "the Locust LMG is a primary")
+	if id < 0:
+		return
+	var def := WeaponDB.get_def(id)
+	var smg := WeaponDB.get_def(WeaponDB.find("Wasp SMG"))
+	var badger := WeaponDB.get_def(WeaponDB.find("Badger LMG"))
+	var biggest := true
+	for other in WeaponDB.primaries + WeaponDB.sidearms:
+		if other != id and WeaponDB.get_def(other).mag_size >= def.mag_size:
+			biggest = false
+	check(biggest, "it holds more rounds than any other gun (%d)" % def.mag_size)
+	check(def.rpm > badger.rpm * 1.25 and def.rpm >= 800.0, "it fires fast (%d a minute, the Badger %d)" % [def.rpm, badger.rpm])
+	check(def.damage_near < smg.damage_near and def.damage_near >= smg.damage_near * 0.8 and def.damage_far < smg.damage_far and def.damage_far >= smg.damage_far * 0.8,
+			"a round does a little less than the SMG's (%d to %d against %d to %d)" % [def.damage_near, def.damage_far, smg.damage_near, smg.damage_far])
+	var one_more := true
+	for metres: float in [0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 28.0, 32.0, 36.0, 40.0, 60.0, 100.0]:
+		if _to_kill(def, metres) != _to_kill(smg, metres) + 1:
+			one_more = false
+	check(one_more, "it takes one more bullet than the SMG, near (%d against %d) and far (%d against %d)" % [_to_kill(def, 0.0), _to_kill(smg, 0.0), _to_kill(def, 100.0), _to_kill(smg, 100.0)])
+	var gap := 0
+	for i in 1000:
+		if _to_kill(def, i * 0.1) != _to_kill(smg, i * 0.1) + 1:
+			gap += 1
+	check(gap <= 20, "at every distance but a band %.1f m wide" % (gap * 0.1))
+	# Recoil in the middle of the automatic guns, up and sideways.
+	var softer := [0, 0]
+	var harder := [0, 0]
+	for other in WeaponDB.primaries + WeaponDB.sidearms:
+		var o := WeaponDB.get_def(other)
+		if other == id or not o.automatic:
+			continue
+		softer[0] += int(o.recoil_pitch < def.recoil_pitch)
+		harder[0] += int(o.recoil_pitch > def.recoil_pitch)
+		softer[1] += int(o.recoil_yaw < def.recoil_yaw)
+		harder[1] += int(o.recoil_yaw > def.recoil_yaw)
+	check(softer[0] > 0 and harder[0] > 0 and softer[1] > 0 and harder[1] > 0, "medium recoil: some automatics kick less and some more, both up and sideways")
+	var carbine := WeaponDB.get_def(WeaponDB.find("Kestrel Carbine"))
+	check(def.reload_time >= carbine.reload_time * 2.0, "the reload takes at least twice the carbine's (%.1f s against %.1f)" % [def.reload_time, carbine.reload_time])
+	check(def.mag_style == 1 and def.mag_dims.x > badger.mag_dims.x and def.mag_dims.y > badger.mag_dims.y and def.mag_dims.z > badger.mag_dims.z, "its magazine is a box, bigger than the Badger's")
+	var least_zoom := true
+	for other in WeaponDB.primaries + WeaponDB.sidearms:
+		if other != id and WeaponDB.get_def(other).ads_fov >= def.ads_fov:
+			least_zoom = false
+	check(least_zoom, "aiming zooms in less than with any other gun (%.2fx)" % (80.0 / def.ads_fov))
+	var shotgun := WeaponDB.get_def(WeaponDB.find("Bramble Shotgun"))
+	check(def.muzzle_velocity > shotgun.muzzle_velocity and def.muzzle_velocity < smg.muzzle_velocity, "its bullets are faster than the shotgun's and slower than the SMG's (%d m/s)" % def.muzzle_velocity)
+	# Play it through: the box, one reload, the box again, and then nothing.
+	var st := PlayerState.new()
+	PlayerSim.spawn(st, Vector3(-46, 0, 0), deg_to_rad(-90.0), id, WeaponDB.sidearms[0])
+	st.equip_left = 0.0
+	run(st, 5)
+	check(st.ammo() == def.mag_size and st.reserve() == def.mag_size, "spawns with a full box and exactly one more in reserve")
+	var shots: Array = []
+	var drum_ticks := int(def.mag_size * def.shot_interval() * 60.0) + 30
+	run(st, drum_ticks, 0, 0, InputCmd.FIRE, shots)
+	check(shots.size() == def.mag_size and st.reload_left > 0.0, "the first box is %d shots, then it reloads itself" % shots.size())
+	run(st, int(def.reload_time * 60.0) + 5)
+	check(st.ammo() == def.mag_size and st.reserve() == 0, "the reload fills it and leaves nothing in reserve")
+	run(st, drum_ticks, 0, 0, InputCmd.FIRE, shots)
+	run(st, 30, 0, 0, InputCmd.FIRE, shots)
+	check(shots.size() == def.mag_size * 2 and st.ammo() == 0 and st.reload_left == 0.0, "after %d shots it is empty and cannot reload again" % shots.size())
+	PlayerSim.step(st, make_cmd(st, 0, 0, InputCmd.RELOAD), _probe, DT, 0, shots)
+	check(st.reload_left == 0.0, "pressing reload then does nothing")
 
 
 func _test_ammo_drops() -> void:

@@ -3,7 +3,7 @@ extends RefCounted
 ## Which build of the game this is, so a client and a server can tell whether
 ## they are running the same one.
 ##
-## The id looks like "0.3.0-3fa91c07": the project's version number, then a
+## The id looks like "0.3.1-3fa91c07": the project's version number, then a
 ## fingerprint of every script, scene, shader and definition the running game
 ## is made of. Change one line of one weapon file and the fingerprint changes.
 ## A server only lets in clients whose id equals its own (see

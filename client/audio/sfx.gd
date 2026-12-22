@@ -66,6 +66,14 @@ func _ready() -> void:
 	_build()
 
 
+## Quitting with sounds still ringing leaves their streams held at exit.
+func _exit_tree() -> void:
+	for p in _pool2d:
+		p.stop()
+	for p in _pool3d:
+		p.stop()
+
+
 func play(sound: String, volume_db := 0.0, pitch := 1.0) -> void:
 	if not _enabled or not _streams.has(sound):
 		return

@@ -359,6 +359,7 @@ func _selftest_input() -> void:
 	ok = ok and c.stat_shots > shots_before
 	var shots_dir := CmdArgs.get_string("shots-dir")
 	if shots_dir != "":
+		DirAccess.make_dir_recursive_absolute(shots_dir)
 		for i in 45:
 			await get_tree().process_frame
 		await _screenshot(shots_dir.path_join("fired.png"))
