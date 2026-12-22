@@ -394,6 +394,27 @@ func _selftest_input() -> void:
 	var resumed: bool = not c.hud.paused and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and c.input.enabled
 	print("SELFTEST pause_closes=", resumed)
 	ok = ok and resumed
+	# The Resume button must hand control back just as Escape does.
+	esc = InputEventAction.new()
+	esc.action = "ui_cancel"
+	esc.pressed = true
+	Input.parse_input_event(esc)
+	for i in 5:
+		await get_tree().process_frame
+	c.hud.resume_button.pressed.emit()
+	for i in 5:
+		await get_tree().process_frame
+	var button_resumes: bool = not c.hud.paused and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and c.input.enabled
+	print("SELFTEST resume_button=", button_resumes)
+	ok = ok and button_resumes
+	held_pos = c.state.pos
+	Input.action_press("move_forward")
+	for i in 40:
+		await get_tree().physics_frame
+	Input.action_release("move_forward")
+	var walked := c.state.pos.distance_to(held_pos)
+	print("SELFTEST moved_after_resume_button=%.2f m" % walked)
+	ok = ok and walked > 0.6
 
 	if shots_dir != "":
 		Input.action_press("scoreboard")

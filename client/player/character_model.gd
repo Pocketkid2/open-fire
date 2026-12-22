@@ -81,7 +81,7 @@ static var _mats := {}
 static var _eye_mesh: SphereMesh
 
 
-## The team only decides the colour of the name tag.
+## Every figure looks the same whatever its team, name tag included.
 func _init(p_team := 0) -> void:
 	team = p_team
 
@@ -101,7 +101,6 @@ static func skin_material() -> StandardMaterial3D:
 
 
 func _ready() -> void:
-	var team_col := NetConfig.TEAM_COLORS[team]
 	var jersey := _mat(UNIFORM, 0.8)
 	var helmet := _mat(HELMET, 0.6)
 	var trousers := _mat(TROUSERS, 0.85)
@@ -175,10 +174,11 @@ func _ready() -> void:
 	_tag = Label3D.new()
 	_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_tag.fixed_size = true
-	_tag.pixel_size = 0.00055
+	# Small: the letters are about half a percent of the screen's height.
+	_tag.pixel_size = 0.0003
 	_tag.font_size = 30
-	_tag.outline_size = 8
-	_tag.modulate = team_col.lightened(0.35)
+	_tag.outline_size = 5
+	_tag.modulate = Color.WHITE # the same for everyone: a tag says who, not which side
 	_tag.no_depth_test = true
 	_tag.position.y = 2.1
 	_tag.visible = false

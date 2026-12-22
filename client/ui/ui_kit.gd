@@ -11,6 +11,7 @@ const ACCENT := Color(0.96, 0.55, 0.2)
 const DANGER := Color(0.92, 0.26, 0.2)
 
 static var _theme: Theme
+static var _fonts := {}
 
 
 static func theme() -> Theme:
@@ -55,6 +56,28 @@ static func label(text: String, size := 18, color := TEXT) -> Label:
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
+	return l
+
+
+## The interface font in bold, italic or both. The built-in font comes in one
+## weight only, so both are made from it: thickened outlines and a slant.
+static func font(bold: bool, italic: bool) -> Font:
+	var key := int(bold) + 2 * int(italic)
+	if not _fonts.has(key):
+		var f := FontVariation.new()
+		f.base_font = ThemeDB.fallback_font
+		if bold:
+			f.variation_embolden = 0.7
+		if italic:
+			f.variation_transform = Transform2D(Vector2(1.0, 0.2), Vector2(0.0, 1.0), Vector2.ZERO)
+		_fonts[key] = f
+	return _fonts[key]
+
+
+## A label in bold, italic or both.
+static func styled(text: String, size: int, color: Color, bold: bool, italic := false) -> Label:
+	var l := label(text, size, color)
+	l.add_theme_font_override("font", font(bold, italic))
 	return l
 
 

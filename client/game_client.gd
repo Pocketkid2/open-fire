@@ -638,6 +638,7 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 		add_child(view)
 		hud = Hud.new()
 		hud.client = self
+		hud.resume_requested.connect(_set_paused.bind(false))
 		add_child(hud)
 		if not use_autopilot:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED

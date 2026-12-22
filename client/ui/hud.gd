@@ -4,6 +4,7 @@ extends CanvasLayer
 ## scoreboard, death and round banners, network stats and the pause menu.
 
 signal leave_requested
+signal resume_requested
 signal quit_requested
 signal loadout_chosen(loadout: PackedInt32Array)
 
@@ -11,6 +12,10 @@ const FEED_LIFE := 6.5
 const FEED_MAX := 6
 const AWARD_LIFE := 3.2 ## seconds a line of points stays under the crosshair
 const AWARD_MAX := 4
+## Text by the crosshair is small and never in a team's colour: what sets one
+## part of a line off from another is bold and italic.
+const CROSSHAIR_TEXT := 8
+const CROSSHAIR_SMALL := 7
 
 var client: GameClient
 var paused := false
@@ -38,6 +43,7 @@ var _net: Label
 var _board: PanelContainer
 var _board_grids: Array[GridContainer] = []
 var _pause: PanelContainer
+var resume_button: Button
 var _prompt: Label
 var _awards: VBoxContainer
 var _note: Label
@@ -255,10 +261,10 @@ func _build_banners() -> void:
 	_awards.add_theme_constant_override("separation", 0)
 	_awards.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	low.add_child(_awards)
-	_prompt = UiKit.label("", 17)
+	_prompt = UiKit.styled("", CROSSHAIR_TEXT + 1, UiKit.TEXT, true)
 	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	low.add_child(_prompt)
-	_note = UiKit.label("", 17, UiKit.ACCENT)
+	_note = UiKit.styled("", CROSSHAIR_TEXT + 1, UiKit.TEXT, false, true)
 	_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	low.add_child(_note)
 
@@ -301,7 +307,9 @@ func _build_pause() -> void:
 	col.add_theme_constant_override("separation", 10)
 	halves.add_child(col)
 	col.add_child(UiKit.label("PAUSED", 26))
-	col.add_child(UiKit.button("Resume", func() -> void: set_paused(false), 360.0))
+	# The game has to take the mouse and the keys back, not just hide this.
+	resume_button = UiKit.button("Resume", func() -> void: resume_requested.emit(), 360.0)
+	col.add_child(resume_button)
 
 	var kit := VBoxContainer.new()
 	kit.custom_minimum_size.x = 430
@@ -376,16 +384,17 @@ func note(text: String, seconds := 2.2) -> void:
 func award(reason: int, points: int, about: ClientPlayer) -> void:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 8)
+	row.add_theme_constant_override("separation", 4)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if reason == Protocol.AWARD_TEAM:
 		var team_name: String = NetConfig.TEAM_NAMES[client.my_team] if client else "Team"
-		row.add_child(UiKit.label("%s score +%d" % [team_name, points], 12, UiKit.MUTED))
+		row.add_child(UiKit.styled("%s score +%d" % [team_name, points], CROSSHAIR_SMALL, UiKit.MUTED, false, true))
 	else:
-		row.add_child(UiKit.label("Eliminated" if reason == Protocol.AWARD_KILL else "Assist", 16))
+		# What happened plain, who in bold, the points in italic.
+		row.add_child(UiKit.label("Eliminated" if reason == Protocol.AWARD_KILL else "Assist", CROSSHAIR_TEXT))
 		if about != null:
-			row.add_child(UiKit.label(about.label(), 16, NetConfig.TEAM_COLORS[about.team].lightened(0.25)))
-		row.add_child(UiKit.label("+%d" % points, 16, UiKit.ACCENT))
+			row.add_child(UiKit.styled(about.label(), CROSSHAIR_TEXT, UiKit.TEXT, true))
+		row.add_child(UiKit.styled("+%d" % points, CROSSHAIR_TEXT, UiKit.TEXT, false, true))
 	row.set_meta("born", _clock)
 	_awards.add_child(row)
 	while _awards.get_child_count() > AWARD_MAX:
