@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="AttachmentDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/attachment_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Long Barrel"
+slot = 1
+summary = "Faster bullets, more range. Slower to aim and carry."
+classes = 63
+velocity = 1.12
+reach = 1.2
+spread_hip = 0.95
+ads_time = 1.1
+move = 0.97
+shape = 3
+length = 0.1

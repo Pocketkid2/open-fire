@@ -13,7 +13,10 @@ const F_MANTLING := 64
 
 const MAX_HEALTH := 100
 
-static var _f32 := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+## `slot` 2 is the melee weapon, which everyone carries and which has no ammunition.
+const SLOT_MELEE := 2
+
+static var _f32 := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 
 # --- movement
 var pos := Vector3.ZERO ## feet position
@@ -35,6 +38,9 @@ var prev_buttons := 0
 # --- weapons
 var wpn_a := 0
 var wpn_b := 0
+## Attachments on each weapon, packed as WeaponDB describes.
+var mods_a := 0
+var mods_b := 0
 var slot := 0
 var ammo_a := 0
 var ammo_b := 0
@@ -45,6 +51,10 @@ var reload_left := 0.0
 var equip_left := 0.0
 var aim_t := 0.0
 var shots := 0 ## wrapping counter that seeds deterministic spread
+var grenades := 0
+## Counts down through a throw. The grenade leaves the hand part-way, and
+## nothing else can be done with the hands until it reaches zero.
+var throw_left := 0.0
 
 # --- server-authoritative, never predicted
 var health := MAX_HEALTH
@@ -53,28 +63,63 @@ var spawn_count := 0
 
 
 func weapon_id() -> int:
-	return wpn_a if slot == 0 else wpn_b
+	match slot:
+		0:
+			return wpn_a
+		1:
+			return wpn_b
+	return WeaponDB.melee_id
 
 
+func weapon_mods() -> int:
+	match slot:
+		0:
+			return mods_a
+		1:
+			return mods_b
+	return 0
+
+
+## The weapon in hand, with its attachments applied.
+func def() -> WeaponDef:
+	match slot:
+		0:
+			return WeaponDB.get_def(wpn_a, mods_a)
+		1:
+			return WeaponDB.get_def(wpn_b, mods_b)
+	return WeaponDB.get_def(WeaponDB.melee_id)
+
+
+## Rounds in the weapon in hand. A melee weapon is always "loaded".
 func ammo() -> int:
-	return ammo_a if slot == 0 else ammo_b
+	match slot:
+		0:
+			return ammo_a
+		1:
+			return ammo_b
+	return 1
 
 
 func reserve() -> int:
-	return reserve_a if slot == 0 else reserve_b
+	match slot:
+		0:
+			return reserve_a
+		1:
+			return reserve_b
+	return 0
 
 
 func set_ammo(v: int) -> void:
 	if slot == 0:
 		ammo_a = v
-	else:
+	elif slot == 1:
 		ammo_b = v
 
 
 func set_reserve(v: int) -> void:
 	if slot == 0:
 		reserve_a = v
-	else:
+	elif slot == 1:
 		reserve_b = v
 
 
@@ -123,6 +168,8 @@ func copy_from(o: PlayerState) -> void:
 	prev_buttons = o.prev_buttons
 	wpn_a = o.wpn_a
 	wpn_b = o.wpn_b
+	mods_a = o.mods_a
+	mods_b = o.mods_b
 	slot = o.slot
 	ammo_a = o.ammo_a
 	ammo_b = o.ammo_b
@@ -133,6 +180,8 @@ func copy_from(o: PlayerState) -> void:
 	equip_left = o.equip_left
 	aim_t = o.aim_t
 	shots = o.shots
+	grenades = o.grenades
+	throw_left = o.throw_left
 	health = o.health
 	alive = o.alive
 	spawn_count = o.spawn_count
@@ -153,6 +202,7 @@ func snap_floats() -> void:
 	_f32[7] = reload_left
 	_f32[8] = equip_left
 	_f32[9] = aim_t
+	_f32[10] = throw_left
 	yaw = _f32[0]
 	pitch = _f32[1]
 	crouch_t = _f32[2]
@@ -163,6 +213,7 @@ func snap_floats() -> void:
 	reload_left = _f32[7]
 	equip_left = _f32[8]
 	aim_t = _f32[9]
+	throw_left = _f32[10]
 
 
 func clone() -> PlayerState:
@@ -184,9 +235,11 @@ func write(w: StreamPeerBuffer) -> void:
 	w.put_float(mantle_left)
 	_put_v3(w, mantle_from)
 	_put_v3(w, mantle_to)
-	w.put_u8(prev_buttons)
+	w.put_u16(prev_buttons)
 	w.put_u8(wpn_a)
 	w.put_u8(wpn_b)
+	w.put_u16(mods_a)
+	w.put_u16(mods_b)
 	w.put_u8(slot)
 	w.put_u8(ammo_a)
 	w.put_u8(ammo_b)
@@ -197,6 +250,8 @@ func write(w: StreamPeerBuffer) -> void:
 	w.put_float(equip_left)
 	w.put_float(aim_t)
 	w.put_u16(shots)
+	w.put_u8(grenades)
+	w.put_float(throw_left)
 	w.put_u8(clampi(health, 0, 255))
 	w.put_u8(spawn_count)
 
@@ -218,9 +273,11 @@ func read(r: StreamPeerBuffer) -> void:
 	mantle_left = r.get_float()
 	mantle_from = _get_v3(r)
 	mantle_to = _get_v3(r)
-	prev_buttons = r.get_u8()
+	prev_buttons = r.get_u16()
 	wpn_a = r.get_u8()
 	wpn_b = r.get_u8()
+	mods_a = r.get_u16()
+	mods_b = r.get_u16()
 	slot = r.get_u8()
 	ammo_a = r.get_u8()
 	ammo_b = r.get_u8()
@@ -231,6 +288,8 @@ func read(r: StreamPeerBuffer) -> void:
 	equip_left = r.get_float()
 	aim_t = r.get_float()
 	shots = r.get_u16()
+	grenades = r.get_u8()
+	throw_left = r.get_float()
 	health = r.get_u8()
 	spawn_count = r.get_u8()
 
@@ -251,7 +310,9 @@ func mispredicted(server: PlayerState) -> bool:
 		return true
 	if absf(equip_left - server.equip_left) > 0.004 or absf(mantle_left - server.mantle_left) > 0.004:
 		return true
-	if wpn_a != server.wpn_a or wpn_b != server.wpn_b:
+	if wpn_a != server.wpn_a or wpn_b != server.wpn_b or mods_a != server.mods_a or mods_b != server.mods_b:
+		return true
+	if grenades != server.grenades or absf(throw_left - server.throw_left) > 0.004:
 		return true
 	return false
 

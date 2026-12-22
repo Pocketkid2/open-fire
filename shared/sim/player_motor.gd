@@ -115,7 +115,8 @@ static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, sp
 
 	# --- sprint
 	var busy := cmd.buttons & (InputCmd.FIRE | InputCmd.AIM) != 0
-	st.sprinting = (cmd.buttons & InputCmd.SPRINT) != 0 and my > 0.3 and not st.crouched and not busy
+	# Sprinting works in every direction, not only forwards.
+	st.sprinting = (cmd.buttons & InputCmd.SPRINT) != 0 and wish_len > 0.3 and not st.crouched and not busy
 	if st.sprinting:
 		st.sprint_t = move_toward(st.sprint_t, 1.0, dt / SPRINT_IN)
 	else:

@@ -12,8 +12,13 @@ const AIM := 16
 const RELOAD := 32
 const SLOT_A := 64
 const SLOT_B := 128
+## Take ammo from a fallen player's weapon. The server acts on it; nothing in
+## the predicted simulation does.
+const USE := 256
+const SLOT_C := 512 ## the melee weapon
+const GRENADE := 1024
 
-const WIRE_SIZE := 16
+const WIRE_SIZE := 17
 
 var seq := 0
 var buttons := 0
@@ -27,7 +32,7 @@ var render_tick := 0.0
 
 
 func write(w: StreamPeerBuffer) -> void:
-	w.put_u8(buttons)
+	w.put_u16(buttons)
 	w.put_8(move_x)
 	w.put_8(move_y)
 	w.put_float(yaw)
@@ -41,7 +46,7 @@ func write(w: StreamPeerBuffer) -> void:
 static func read(r: StreamPeerBuffer, p_seq: int) -> InputCmd:
 	var c := InputCmd.new()
 	c.seq = p_seq
-	c.buttons = r.get_u8()
+	c.buttons = r.get_u16()
 	c.move_x = r.get_8()
 	c.move_y = r.get_8()
 	c.yaw = r.get_float()

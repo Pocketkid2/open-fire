@@ -1,0 +1,49 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Badger LMG"
+slot_type = 0
+weapon_class = 5
+summary = "Seventy-five rounds. Slow to do anything else."
+ammo_type = "5.56 mm"
+automatic = true
+rpm = 640.0
+mag_size = 75
+chambered = false
+reserve = 150
+reload_time = 4.4
+equip_time = 0.8
+damage_near = 30.0
+damage_far = 21.0
+range_near = 30.0
+range_far = 100.0
+head_mult = 1.45
+muzzle_velocity = 680.0
+spread_hip = 3.2
+spread_ads = 0.14
+spread_move = 2.4
+spread_air = 5.0
+ads_time = 0.36
+ads_fov = 56.0
+ads_move_mult = 0.5
+move_mult = 0.88
+recoil_pitch = 0.56
+recoil_yaw = 0.4
+recoil_recover = 8.0
+kick_back = 0.045
+kick_up = 1.5
+body_size = Vector3(0.07, 0.12, 0.5)
+barrel_length = 0.42
+barrel_radius = 0.018
+stock_length = 0.26
+mag_dims = Vector3(0.1, 0.11, 0.12)
+mag_style = 1
+color_body = Color(0.17, 0.19, 0.18, 1)
+color_accent = Color(0.55, 0.7, 0.3, 1)
+sound_set = "lmg"
+sound_pitch = 0.92
+sound_body = 0.65
+sound_tail = 0.3

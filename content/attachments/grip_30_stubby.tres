@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="AttachmentDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/attachment_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Stubby Grip"
+slot = 2
+summary = "Steadier on the move, quicker to draw."
+classes = 47
+spread_move = 0.7
+move = 1.02
+equip_time = 0.92
+shape = 2

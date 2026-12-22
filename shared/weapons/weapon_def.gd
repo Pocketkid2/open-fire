@@ -5,10 +5,21 @@ extends Resource
 ## in content/weapons/ with no code changes.
 
 @export var display_name := "Weapon"
-@export_enum("Primary", "Sidearm") var slot_type := 0
+## Primary and sidearm are chosen in the loadout. Everyone also carries the
+## first Melee weapon and the first Grenade found in content/weapons/.
+@export_enum("Primary", "Sidearm", "Melee", "Grenade") var slot_type := 0
+@export_enum("Assault rifle", "SMG", "Marksman rifle", "Sniper rifle", "Shotgun", "Machine gun", "Pistol", "Melee", "Grenade") var weapon_class := 0
+## One line for the loadout screen.
+@export var summary := ""
+## Weapons with the same ammo type can take rounds from each other's drops.
+@export var ammo_type := "5.56 mm"
 
 @export_group("Fire")
 @export var automatic := true
+## How the next round gets into the chamber. Bolt and pump guns are worked by
+## hand after every shot; that is animation and sound, the fire rate is still
+## set by rpm.
+@export_enum("Self-loading", "Bolt", "Pump") var action := 0
 @export var rpm := 600.0
 @export var pellets := 1
 @export var mag_size := 30
@@ -28,6 +39,20 @@ extends Resource
 @export var legs_mult := 0.85
 @export var muzzle_velocity := 600.0
 @export var bullet_gravity := 9.8
+## How far the hit reaches, in metres; 0 is as far as a bullet flies. A melee
+## weapon is a very short, wide "bullet": everything else about hitting,
+## including lag compensation, is the same code.
+@export var reach := 0.0
+## Damage multiplier for a melee hit from behind.
+@export var back_mult := 1.0
+
+@export_group("Thrown")
+## Grenades only. Seconds from leaving the hand to going off, and how hard it
+## is thrown. A grenade's damage_near is dealt within range_near metres of
+## the blast and falls away to damage_far at range_far; `reserve` is how many
+## are carried.
+@export var fuse := 2.6
+@export var throw_speed := 17.0
 
 @export_group("Accuracy")
 ## Cone half-angles in degrees.
@@ -60,21 +85,59 @@ extends Resource
 @export var barrel_radius := 0.014
 @export var stock_length := 0.22
 @export var mag_dims := Vector3(0.035, 0.16, 0.07)
-@export var has_optic := false
+## Auto picks a box, or a tube under the barrel when the magazine is long and flat.
+@export_enum("Auto", "Box", "Tube", "Drum", "Cylinder") var mag_style := 0
 @export var color_body := Color(0.17, 0.18, 0.2)
 @export var color_accent := Color(0.85, 0.5, 0.2)
 
 @export_group("Sound")
+## Which recorded gunshots to use, if any exist: "rifle" plays the takes of
+## "shot_rifle" in assets/audio/sfx/. Without recordings the shot is
+## synthesized from the three numbers below.
+@export var sound_set := ""
 @export var sound_pitch := 1.0
 @export var sound_body := 0.5
 @export var sound_tail := 0.25
 
+@export_group("Attachments")
+## Which slots this weapon has at all.
+@export_flags("Sight", "Barrel", "Grip") var attach_slots := 7
+## Names of the attachments it comes with before the player chooses, and what
+## bots carry.
+@export var attach_default: PackedStringArray = []
+
+const CLASS_NAMES: Array[String] = ["Assault rifle", "SMG", "Marksman rifle", "Sniper rifle", "Shotgun", "Machine gun", "Pistol", "Melee", "Grenade"]
+const SLOT_MELEE := 2
+const SLOT_GRENADE := 3
+const ACTION_BOLT := 1
+const ACTION_PUMP := 2
+
 ## Assigned by WeaponDB at load.
 var id := 0
+## Set on the copies WeaponDB.get_def() hands out for a weapon with attachments:
+## the packed attachment choice and the attachments themselves.
+var mods := 0
+var sight: AttachmentDef
+var barrel: AttachmentDef
+var grip: AttachmentDef
+var suppressed := false
 
 
 func shot_interval() -> float:
 	return 60.0 / rpm
+
+
+func is_melee() -> bool:
+	return slot_type == SLOT_MELEE
+
+
+## Rounds the gun and its reserve hold between them at most.
+func max_rounds() -> int:
+	return mag_size + reserve
+
+
+func class_name_text() -> String:
+	return CLASS_NAMES[clampi(weapon_class, 0, CLASS_NAMES.size() - 1)]
 
 
 func damage_at(distance: float) -> float:

@@ -26,12 +26,16 @@ const TICK_RATE := NetConfig.TICK_RATE
 const CONNECT_TIMEOUT := 8.0
 const MAX_PENDING := 90
 const STEP_LENGTH := 2.3
+## Bodies lying about at once. The oldest sinks away when another falls.
+const MAX_CORPSES := 8
 
 # --- configuration, set before the node enters the tree
 var address := "127.0.0.1"
 var port := NetConfig.DEFAULT_PORT
 var player_name := "Player"
-var want_primary := 255
+## Weapons and attachments asked for: [primary, mods, sidearm, mods]. A weapon
+## of 255 lets the server choose.
+var loadout := PackedInt32Array([255, 0, 255, 0])
 var use_autopilot := false
 var autopilot_mode := ""
 var net_lag_ms := 0.0
@@ -57,12 +61,23 @@ var phase := Protocol.PHASE_PLAYING
 var scores: Array[int] = [0, 0]
 var time_left := 0
 var killed_by := ""
+var _noted := "nothing"
+var _noted_msec := 0
 ## Who eliminated the local player and how, for the view of them that plays
 ## until the respawn. killer_pid is -1 when there is nobody to show.
 var killer_pid := -1
 var killed_with := 0
 var killed_headshot := false
 var respawn_at := 0.0
+## Ammunition lying where players fell, by id, and the weapon marking each.
+var drops: Dictionary = {} # id -> AmmoDrop
+var guns: Dictionary = {} # id -> DroppedGun
+## The drop the local player could take from right now, and what they would
+## get for their primary and sidearm. Null when there is nothing in reach.
+var loot_drop: AmmoDrop
+## Grenades in the air or on the ground: id -> [Grenade, its node, where it was a tick ago].
+var grenades: Dictionary = {}
+var loot_offer := PackedInt32Array([0, 0])
 
 # --- prediction
 var state := PlayerState.new()
@@ -92,6 +107,8 @@ var stat_distance := 0.0
 var stat_frames := 0
 var stat_frame_time := 0.0
 var stat_frame_max := 0.0
+var stat_looted := 0
+var stat_blasts := 0
 
 var _seq := 0
 var _pending: Array[InputCmd] = []
@@ -113,6 +130,10 @@ var _snap_count := 0
 var _rate_timer := 0.0
 var _bytes_in_last := 0
 var _kbps_in := 0.0
+var _corpses: Array[Ragdoll] = []
+var _loot_timer := 0.0
+var _blast_pos := Vector3.INF
+var _blast_usec := 0
 
 
 func _ready() -> void:
@@ -157,11 +178,19 @@ func _close(reason: String) -> void:
 	closed.emit(reason)
 
 
+## Remembers the newest thing that happened, so --hitch-log can say what a
+## slow frame came after.
+func _note(what: String) -> void:
+	_noted = what
+	_noted_msec = Time.get_ticks_msec()
+
+
 func _on_connected() -> void:
 	var w := Protocol.writer(Protocol.C_HELLO)
 	w.put_u16(NetConfig.PROTOCOL_VERSION)
+	w.put_utf8_string(BuildInfo.id())
 	w.put_utf8_string(player_name)
-	w.put_u8(want_primary)
+	Protocol.put_loadout(w, loadout[0], loadout[1], loadout[2], loadout[3])
 	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
 	transport.flush()
 
@@ -183,7 +212,8 @@ func _process(delta: float) -> void:
 	if stat_frames > 30:
 		stat_frame_max = maxf(stat_frame_max, delta)
 		if delta > 0.03 and CmdArgs.has("hitch-log"):
-			print("HITCH %.0f ms at frame %d t=%.2f shots=%d alive=%s" % [delta * 1000.0, stat_frames, stat_frame_time, stat_shots, state.alive])
+			print("HITCH %.0f ms at frame %d t=%.2f shots=%d alive=%s after %s (%d ms ago)" % [delta * 1000.0, stat_frames, stat_frame_time, stat_shots,
+					state.alive, _noted, Time.get_ticks_msec() - _noted_msec])
 
 	# Follow the server's clock: run forward locally, nudged towards what the
 	# newest snapshot implies, so one late packet cannot jerk the timeline.
@@ -206,7 +236,12 @@ func _process(delta: float) -> void:
 		if p.model == null:
 			continue
 		if p.has_data:
-			p.model.set_weapon(p.weapon)
+			if not p.alive and p.model.visible and p.model.posed():
+				# The figure goes limp where it stands and lets go of its gun.
+				_drop_body(p.model, p.vel, p.death_from, p.death_weapon, p.death_headshot, p.death_drop, p.held_def())
+				p.death_from = Vector3.INF
+				p.death_drop = 0
+			p.model.set_weapon(p.weapon, p.mods_for(p.weapon))
 			p.model.apply(delta, p.pos, p.vel, p.yaw, p.pitch, p.flags, p.crouch_t, p.alive)
 			if p.alive and p.step_distance > STEP_LENGTH:
 				p.step_distance = 0.0
@@ -214,6 +249,21 @@ func _process(delta: float) -> void:
 					sfx.play_at(sfx.step_name(), p.pos, -9.0, randf_range(0.9, 1.1))
 		else:
 			p.model.visible = false
+
+	var frac := Engine.get_physics_interpolation_fraction()
+	for entry: Array in grenades.values():
+		var g: Grenade = entry[0]
+		var node: Node3D = entry[1]
+		if node != null:
+			var from: Vector3 = entry[2]
+			node.global_position = from.lerp(g.pos, frac)
+			if not g.resting:
+				node.rotate_object_local(Vector3(0.6, 0.3, 0.7).normalized(), delta * minf(g.vel.length(), 14.0))
+
+	_loot_timer -= delta
+	if _loot_timer <= 0.0:
+		_loot_timer = 0.1
+		_update_loot()
 
 	if view:
 		view.update(delta, Engine.get_physics_interpolation_fraction())
@@ -275,6 +325,7 @@ func _physics_process(_delta: float) -> void:
 		_pending.append(cmd)
 		if _pending.size() > NetConfig.INPUT_REDUNDANCY:
 			_pending.remove_at(0)
+	_step_grenades()
 
 	# Send the newest command plus a couple of older ones in case a packet is lost.
 	var n := mini(_pending.size(), NetConfig.INPUT_REDUNDANCY)
@@ -315,6 +366,9 @@ func _reconcile() -> void:
 		# Prediction was right. Only take the things the server alone decides.
 		state.health = _srv.health
 		return
+	# Picked-up ammunition is also the server's decision: the replay below
+	# brings it in, and it is not a prediction error.
+	var gift := was != null and (_srv.reserve_a > was.reserve_a or _srv.reserve_b > was.reserve_b)
 
 	var before := state.pos
 	state.copy_from(_srv)
@@ -332,9 +386,10 @@ func _reconcile() -> void:
 			_on_died()
 	else:
 		var error := before.distance_to(state.pos)
-		stat_corrections += 1
-		stat_correction_sum += error
-		stat_correction_max = maxf(stat_correction_max, error)
+		if not gift or error > 0.001:
+			stat_corrections += 1
+			stat_correction_sum += error
+			stat_correction_max = maxf(stat_correction_max, error)
 		if error < 3.0:
 			smooth_offset += before - state.pos
 			prev_state.pos += state.pos - before
@@ -351,8 +406,6 @@ func _on_spawned() -> void:
 	if view:
 		view.on_spawn()
 		view.viewmodel.set_look(my_pid)
-	if hud:
-		hud.mark_loadout(state.wpn_a)
 	sfx.play("equip", -6.0)
 
 
@@ -369,9 +422,19 @@ func _after_tick(cmd: InputCmd) -> void:
 		return
 	stat_distance += Vector2(st.pos.x - prev.pos.x, st.pos.z - prev.pos.z).length()
 
-	if not _shots.is_empty():
+	var def := st.def()
+	if st.throw_left > 0.0 and prev.throw_left <= 0.0:
+		sfx.play("pin", -7.0)
+	if not _shots.is_empty() and _shots[0].throw:
+		# The grenade itself appears when the server says it is in the air.
+		sfx.play("throw", -6.0, randf_range(0.95, 1.05))
+	elif not _shots.is_empty() and def.is_melee():
 		stat_shots += 1
-		var def := WeaponDB.get_def(_shots[0].weapon)
+		if view:
+			view.viewmodel.on_shot(0.0)
+		sfx.play("swing", -6.0, randf_range(0.92, 1.08))
+	elif not _shots.is_empty():
+		stat_shots += 1
 		input.kick(def, st.aim_t)
 		var muzzle := st.eye_pos()
 		if view:
@@ -379,7 +442,7 @@ func _after_tick(cmd: InputCmd) -> void:
 			muzzle = view.viewmodel.muzzle_position()
 		for ev: ShotEvent in _shots:
 			fx.tracer(ev, my_pid, my_team, muzzle)
-		sfx.play(sfx.shot_name(def.id), -3.0, randf_range(0.97, 1.03))
+		sfx.play(sfx.shot_name(def), -3.0 + sfx.shot_gain(def), randf_range(0.97, 1.03))
 	elif (cmd.buttons & InputCmd.FIRE) != 0 and (prev.prev_buttons & InputCmd.FIRE) == 0 \
 			and st.ammo() == 0 and st.reload_left <= 0.0:
 		sfx.play("dry", -8.0)
@@ -402,17 +465,24 @@ func _after_tick(cmd: InputCmd) -> void:
 		sfx.play("equip", -6.0)
 
 	# Reload sounds follow the same timeline the viewmodel animates to.
+	var handling := sfx.handling_pitch(def)
 	if st.reload_left > 0.0:
-		var def := WeaponDB.get_def(st.weapon_id())
 		var p := 1.0 - st.reload_left / def.reload_time
 		var p0 := 1.0 - prev.reload_left / def.reload_time if prev.reload_left > 0.0 else 0.0
-		if p0 < 0.16 and p >= 0.16:
-			sfx.play("mag_out", -8.0)
-		if p0 < 0.66 and p >= 0.66:
-			sfx.play("mag_in", -7.0)
+		if p0 < Viewmodel.RELOAD_MAG_OUT and p >= Viewmodel.RELOAD_MAG_OUT:
+			sfx.play("mag_out", -5.0, handling)
+		if p0 < Viewmodel.RELOAD_MAG_IN and p >= Viewmodel.RELOAD_MAG_IN:
+			sfx.play("mag_in", -4.0, handling)
 		# Only a reload from empty has a round to chamber.
-		if p0 < 0.86 and p >= 0.86 and WeaponSim.reload_chambers(st):
-			sfx.play("bolt", -6.0)
+		if p0 < Viewmodel.RELOAD_CHAMBER and p >= Viewmodel.RELOAD_CHAMBER and WeaponSim.reload_chambers(st):
+			sfx.play(sfx.action_name(def), -3.0, handling)
+	elif def.action != 0 and st.cooldown > 0.0 and st.ammo() > 0:
+		# Bolt and pump guns are worked by hand between shots.
+		var interval := def.shot_interval()
+		var c := 1.0 - st.cooldown / interval
+		var c0 := 1.0 - prev.cooldown / interval if prev.cooldown > 0.0 and prev.slot == st.slot else 0.0
+		if c0 < Viewmodel.CYCLE_START and c >= Viewmodel.CYCLE_START:
+			sfx.play(sfx.action_name(def), -3.0, handling)
 
 	if st.on_floor and not st.sliding:
 		_step_acc += Vector2(st.pos.x - prev.pos.x, st.pos.z - prev.pos.z).length()
@@ -476,6 +546,18 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 					p.ping = ping
 		Protocol.S_ROUND:
 			_on_round(r)
+		Protocol.S_LOADOUT:
+			var pid := r.get_u8()
+			_player(pid).set_loadout(Protocol.get_loadout(r))
+		Protocol.S_LOOT:
+			if in_game:
+				_on_loot(r)
+		Protocol.S_GRENADE:
+			if in_game:
+				_on_grenade(r)
+		Protocol.S_EXPLODE:
+			if in_game:
+				_on_explode(r)
 
 
 func _on_welcome(r: StreamPeerBuffer) -> void:
@@ -513,6 +595,9 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 		_read_roster_entry(r)
 	var me: ClientPlayer = players.get(my_pid)
 	my_team = me.team if me else 0
+	for i in r.get_u8():
+		var drop := AmmoDrop.read(r, tick)
+		drops[drop.id] = drop
 	# Teammates get name tags; that needs our own team, known only now.
 	for p: ClientPlayer in players.values():
 		_refresh_tag(p)
@@ -529,6 +614,10 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		_prewarm()
 	in_game = true
+	# Weapons already lying about when we arrived.
+	for drop: AmmoDrop in drops.values():
+		_drop_gun(WeaponDB.get_def(drop.held_weapon(), drop.held_mods),
+				Transform3D(Basis(Vector3.UP, randf() * TAU), drop.pos + Vector3(0.0, 0.5, 0.0)), Vector3.ZERO, drop.id)
 	joined.emit()
 
 
@@ -547,9 +636,15 @@ func _prewarm() -> void:
 		var model := CharacterModel.new(team)
 		rig.add_child(model)
 		model.position.x = team * 1.4 - 0.7
-		model.set_weapon(0)
+		model.set_weapon(0 if team == 0 else WeaponDB.melee_id)
 		model.set_tag("Open Fire", true)
 		model.flash()
+	var marker := DroppedGun.new_tag()
+	marker.position.y = 2.9
+	rig.add_child(marker)
+	var pineapple := GunBuilder.grenade(WeaponDB.get_def(WeaponDB.grenade_id))
+	pineapple.position.y = 2.3
+	rig.add_child(pineapple)
 	var glow := MeshInstance3D.new()
 	var glow_mesh := BoxMesh.new()
 	glow_mesh.size = Vector3(0.1, 0.1, 0.1)
@@ -579,7 +674,9 @@ func _read_roster_entry(r: StreamPeerBuffer) -> void:
 	var pname := r.get_utf8_string()
 	var kills := r.get_u16()
 	var deaths := r.get_u16()
+	var lo := Protocol.get_loadout(r)
 	var p := _player(pid)
+	p.set_loadout(lo)
 	p.name = pname
 	p.is_bot = is_bot
 	p.kills = kills
@@ -683,6 +780,12 @@ func _on_shot(r: StreamPeerBuffer) -> void:
 	if p == null or pid == my_pid:
 		return
 	var from := origin
+	var def := WeaponDB.get_def(weapon, p.mods_for(weapon))
+	if def.is_melee():
+		if p.model and p.model.visible:
+			p.model.swing()
+		sfx.play_at("swing", origin, -4.0, randf_range(0.92, 1.08))
+		return
 	if p.model and p.model.visible:
 		from = p.model.muzzle_position()
 		p.model.flash()
@@ -691,11 +794,13 @@ func _on_shot(r: StreamPeerBuffer) -> void:
 		ev.origin = origin
 		ev.dir = Protocol.get_dir(r)
 		ev.weapon = weapon
+		ev.mods = def.mods
 		fx.tracer(ev, pid, p.team, from)
-	sfx.play_at(sfx.shot_name(weapon), from, 2.0, randf_range(0.96, 1.04))
+	sfx.play_at(sfx.shot_name(def), from, (-6.0 if def.suppressed else 2.0) + sfx.shot_gain(def), randf_range(0.96, 1.04))
 
 
 func _on_hit(r: StreamPeerBuffer) -> void:
+	_note("on_hit")
 	r.get_u8() # victim
 	r.get_u8() # damage
 	var zone := r.get_u8()
@@ -712,14 +817,36 @@ func _on_hit(r: StreamPeerBuffer) -> void:
 
 
 func _on_death(r: StreamPeerBuffer) -> void:
+	_note("on_death")
 	var victim_id := r.get_u8()
 	var killer_id := r.get_u8()
 	var weapon := r.get_u8()
 	var headshot := r.get_u8() == 1
+	var drop: AmmoDrop = null
+	if r.get_u8() == 1:
+		drop = AmmoDrop.read(r, _last_snap_tick)
+		drops[drop.id] = drop
 	var victim: ClientPlayer = players.get(victim_id)
 	var killer: ClientPlayer = players.get(killer_id) if killer_id != Protocol.NO_PLAYER else null
 	if victim == null:
 		return
+	var from := Vector3.INF
+	if weapon == WeaponDB.grenade_id and _blast_pos.is_finite() and Time.get_ticks_usec() - _blast_usec < 1000000:
+		# Thrown away from the blast, not from whoever threw the grenade.
+		from = _blast_pos + Vector3(0.0, -0.4, 0.0)
+	elif killer != null and killer_id != victim_id:
+		from = state.pos if killer_id == my_pid else killer.pos
+	if victim_id != my_pid:
+		if victim.model != null and victim.model.visible and victim.model.posed():
+			# The body falls when the figure on screen catches up with the news.
+			victim.death_from = from
+			victim.death_weapon = weapon
+			victim.death_headshot = headshot
+			victim.death_drop = drop.id if drop else 0
+		elif drop != null:
+			# Nobody to watch fall, but the weapon still marks the ammunition.
+			_drop_gun(WeaponDB.get_def(drop.held_weapon(), drop.held_mods),
+					Transform3D(Basis(Vector3.UP, randf() * TAU), drop.pos + Vector3(0.0, 0.9, 0.0)), Vector3.ZERO, drop.id)
 	if hud:
 		hud.feed(killer, victim, weapon, headshot)
 	victim.mark_dead()
@@ -727,9 +854,20 @@ func _on_death(r: StreamPeerBuffer) -> void:
 		stat_kills += 1
 	if victim_id == my_pid:
 		killed_by = killer.label() if killer else ""
+		if killer_id == my_pid:
+			killed_by = "your own grenade"
 		killer_pid = killer_id if killer != null and killer_id != my_pid else -1
 		killed_with = weapon
 		killed_headshot = headshot
+		if view:
+			# Leave our own body behind too: stand a figure where we were for
+			# an instant, just long enough to hand its pose to the ragdoll.
+			var body := CharacterModel.new(my_team, my_pid)
+			add_child(body)
+			body.set_weapon(state.weapon_id(), state.weapon_mods())
+			body.apply(0.0, state.pos, state.vel, state.yaw, state.pitch, state.flags(), state.crouch_t, true)
+			_drop_body(body, state.vel, from, weapon, headshot, drop.id if drop else 0, state.def())
+			body.free()
 		if view:
 			var look := state.pos + Vector3(0.0, 0.0, -1.0)
 			if killer_id == my_pid:
@@ -740,6 +878,7 @@ func _on_death(r: StreamPeerBuffer) -> void:
 
 
 func _on_round(r: StreamPeerBuffer) -> void:
+	_note("on_round")
 	var new_phase := r.get_u8()
 	var winner := r.get_u8()
 	var seconds := r.get_u16()
@@ -747,6 +886,11 @@ func _on_round(r: StreamPeerBuffer) -> void:
 	_pending.clear()
 	_predicted.clear()
 	smooth_offset = Vector3.ZERO
+	# A new phase clears the field.
+	for id: int in drops.keys():
+		_forget_drop(id)
+	for id: int in grenades.keys():
+		_forget_grenade(id)
 	if new_phase == Protocol.PHASE_INTERMISSION:
 		sfx.play("round", -4.0)
 		if hud:
@@ -760,25 +904,197 @@ func _on_round(r: StreamPeerBuffer) -> void:
 		hud.banner("Round start", "First to the score limit wins", 2.5)
 
 
-func choose_primary(weapon_id: int) -> void:
-	want_primary = weapon_id
-	Settings.primary = WeaponDB.get_def(weapon_id).display_name
+## Ask for these weapons and attachments from the next spawn on.
+func choose_loadout(lo: PackedInt32Array) -> void:
+	loadout = lo
 	var w := Protocol.writer(Protocol.C_LOADOUT)
-	w.put_u8(weapon_id)
+	Protocol.put_loadout(w, lo[0], lo[1], lo[2], lo[3])
 	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
+
+
+# ------------------------------------------------------------------ grenades
+
+func _on_grenade(r: StreamPeerBuffer) -> void:
+	_note("on_grenade")
+	var g := Grenade.read(r)
+	var node: Node3D = null
+	if MapBase.is_visual():
+		node = GunBuilder.grenade(WeaponDB.get_def(g.weapon))
+		add_child(node)
+		node.global_position = g.pos
+	grenades[g.id] = [g, node, g.pos]
+	var p: ClientPlayer = players.get(g.owner)
+	if p != null and g.owner != my_pid:
+		if p.model and p.model.visible:
+			p.model.throw()
+		sfx.play_at("throw", g.pos, -6.0)
+
+
+## Move every grenade one tick, the same way the server does.
+func _step_grenades() -> void:
+	for id: int in grenades.keys():
+		var entry: Array = grenades[id]
+		var g: Grenade = entry[0]
+		entry[2] = g.pos
+		g.step(probe, DT)
+		if g.bounced > 1.2:
+			sfx.play_at("bounce", g.pos, clampf(-16.0 + g.bounced * 1.3, -16.0, -3.0), randf_range(0.9, 1.1))
+		# The server's word is what sets it off; this is only for one it never mentioned again.
+		if g.fuse < -2 * TICK_RATE:
+			_forget_grenade(id)
+
+
+func _forget_grenade(id: int) -> void:
+	var entry: Array = grenades.get(id, [])
+	if not entry.is_empty() and entry[1] != null:
+		entry[1].queue_free()
+	grenades.erase(id)
+
+
+func _on_explode(r: StreamPeerBuffer) -> void:
+	_note("on_explode")
+	var id := r.get_u16()
+	var pos := Protocol.get_v3(r)
+	_forget_grenade(id)
+	_blast_pos = pos
+	_blast_usec = Time.get_ticks_usec()
+	stat_blasts += 1
+	fx.explosion(pos)
+	sfx.play_at("explosion", pos, 9.0, randf_range(0.94, 1.06))
+	if view and state.alive:
+		var d := state.eye_pos().distance_to(pos)
+		if d < 16.0:
+			view.shake(1.0 - d / 16.0)
+
+
+# ------------------------------------------------------------------ bodies and loot
+
+## Replace a posed figure with a ragdoll and drop its weapon beside it.
+## `from` is where the killing shot came from, or INF when nothing shoved it.
+func _drop_body(model: CharacterModel, vel: Vector3, from: Vector3, weapon: int, headshot: bool, drop_id: int, held: WeaponDef) -> void:
+	_note("drop_body")
+	var push := Vector3.ZERO
+	if from.is_finite():
+		var away := model.global_position - from
+		away.y = 0.0
+		if away.length_squared() > 0.01:
+			# Heavier hits throw the body further.
+			var hit := WeaponDB.get_def(weapon)
+			var force := clampf(hit.damage_near * (1.0 + 0.2 * (hit.pellets - 1)) / 24.0, 1.0, 4.0)
+			# A blast lifts as well as shoves.
+			var lift := 0.9 if weapon == WeaponDB.grenade_id else 0.2
+			push = away.normalized() * force + Vector3(0.0, force * lift, 0.0)
+	var rag := Ragdoll.new()
+	add_child(rag)
+	rag.build(model, vel, push, headshot)
+	_corpses.append(rag)
+	var i := 0
+	while i < _corpses.size():
+		if not is_instance_valid(_corpses[i]):
+			_corpses.remove_at(i)
+		else:
+			i += 1
+	if _corpses.size() > MAX_CORPSES:
+		_corpses[0].retire()
+		_corpses.remove_at(0)
+	_drop_gun(held, model.gun_transform(), vel + push * 0.3, drop_id)
+
+
+func _drop_gun(def: WeaponDef, xf: Transform3D, vel: Vector3, drop_id: int) -> void:
+	_note("drop_gun")
+	if not MapBase.is_visual():
+		return
+	if drop_id != 0 and (guns.has(drop_id) or not drops.has(drop_id)):
+		return
+	var gun := DroppedGun.new()
+	gun.drop_id = drop_id
+	add_child(gun)
+	gun.build(def, xf, vel)
+	if drop_id != 0:
+		guns[drop_id] = gun
+
+
+func _forget_drop(id: int) -> void:
+	drops.erase(id)
+	var gun: DroppedGun = guns.get(id)
+	if gun != null and is_instance_valid(gun):
+		gun.remove()
+	guns.erase(id)
+	if loot_drop != null and loot_drop.id == id:
+		loot_drop = null
+
+
+func _on_loot(r: StreamPeerBuffer) -> void:
+	_note("on_loot")
+	var id := r.get_u16()
+	var left_a := r.get_u16()
+	var left_b := r.get_u16()
+	var pid := r.get_u8()
+	var got_a := r.get_u16()
+	var got_b := r.get_u16()
+	var drop: AmmoDrop = drops.get(id)
+	if drop != null:
+		drop.rounds = PackedInt32Array([left_a, left_b])
+		if drop.empty():
+			_forget_drop(id)
+	if pid == my_pid and got_a + got_b > 0:
+		stat_looted += got_a + got_b
+		sfx.play("ammo", -4.0)
+		if hud:
+			hud.note(_ammo_text(got_a, got_b))
+	_loot_timer = 0.0
+
+
+## "+38 5.56 mm" for rounds going to the primary and the sidearm.
+func _ammo_text(for_a: int, for_b: int) -> String:
+	var parts: PackedStringArray = []
+	if for_a > 0:
+		parts.append("+%d %s" % [for_a, WeaponDB.get_def(state.wpn_a).ammo_type])
+	if for_b > 0:
+		parts.append("+%d %s" % [for_b, WeaponDB.get_def(state.wpn_b).ammo_type])
+	return "  ".join(parts)
+
+
+func loot_text() -> String:
+	return _ammo_text(loot_offer[0], loot_offer[1])
+
+
+## Work out which drops hold anything the local player can use, mark those,
+## and find the one in reach.
+func _update_loot() -> void:
+	loot_drop = null
+	var now := int(server_tick)
+	var best := INF
+	for id: int in drops.keys():
+		var drop: AmmoDrop = drops[id]
+		if drop.expired(now):
+			_forget_drop(id)
+			continue
+		var offer := drop.offer(state) if state.alive else PackedInt32Array([0, 0])
+		var useful := offer[0] + offer[1] > 0
+		var gun: DroppedGun = guns.get(id)
+		if gun != null and is_instance_valid(gun):
+			gun.set_marker(DroppedGun.MARKER if useful else "")
+		if useful and drop.in_reach(state.pos):
+			var d := drop.pos.distance_squared_to(state.pos)
+			if d < best:
+				best = d
+				loot_drop = drop
+				loot_offer = offer
 
 
 func debug_text() -> String:
 	var avg := stat_correction_sum / maxi(stat_corrections, 1)
-	return "ping %d ms   fps %d\nsnapshots %.0f/s   in %.1f KB/s\npending inputs %d   interp %.0f ms\ncorrections %d (avg %.3f m, max %.3f m)\nspeed %.1f m/s   %s" % [
+	return "ping %d ms   fps %d\nsnapshots %.0f/s   in %.1f KB/s\npending inputs %d   interp %.0f ms\ncorrections %d (avg %.3f m, max %.3f m)\nspeed %.1f m/s   %s\nphysics %.2f ms   ragdoll pieces moving %d" % [
 		roundi(ping_ms), Engine.get_frames_per_second(), _snap_rate, _kbps_in, _pending.size(),
 		NetConfig.INTERP_TICKS * DT * 1000.0, stat_corrections, avg, stat_correction_max,
-		Vector2(state.vel.x, state.vel.z).length(), map.display_name if map else ""]
+		Vector2(state.vel.x, state.vel.z).length(), map.display_name if map else "",
+		Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Ragdoll.awake_bodies]
 
 
 ## One line of numbers for automated tests to parse.
 func stats_line() -> String:
-	return "CLIENT_STATS name=%s ticks=%d snapshots=%d corrections=%d corr_avg=%.4f corr_max=%.4f pending_max=%d shots=%d hits=%d headshots=%d kills=%d deaths=%d distance=%.1f ping=%.0f fps=%.0f worst_frame_ms=%.1f" % [
+	return "CLIENT_STATS name=%s ticks=%d snapshots=%d corrections=%d corr_avg=%.4f corr_max=%.4f pending_max=%d shots=%d hits=%d headshots=%d kills=%d deaths=%d distance=%.1f ping=%.0f fps=%.0f worst_frame_ms=%.1f looted=%d blasts=%d" % [
 		player_name, stat_ticks, stat_snapshots, stat_corrections, stat_correction_sum / maxi(stat_corrections, 1),
 		stat_correction_max, stat_pending_max, stat_shots, stat_hits, stat_headshots, stat_kills, stat_deaths, stat_distance, ping_ms,
-		stat_frames / maxf(stat_frame_time, 0.001), stat_frame_max * 1000.0]
+		stat_frames / maxf(stat_frame_time, 0.001), stat_frame_max * 1000.0, stat_looted, stat_blasts]

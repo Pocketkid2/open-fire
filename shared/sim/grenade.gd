@@ -1,0 +1,106 @@
+class_name Grenade
+extends RefCounted
+## A thrown grenade: a small ball that falls, bounces and rolls until its fuse
+## runs out.
+##
+## The server owns each one and decides when and where it goes off and who is
+## hurt. Clients are told when one is thrown and run this same code against
+## the same map to draw it in flight, then show the blast where the server
+## says it happened.
+
+const RADIUS := 0.07
+const GRAVITY := 16.0
+const BOUNCE := 0.4 ## of the speed into a surface, how much comes back out
+const GRIP := 0.72 ## of the speed along a surface, how much survives a bounce
+const ROLL_DRAG := 2.6 ## per second, once it is rolling instead of bouncing
+const LIFT := 2.4 ## extra upward speed on every throw, metres per second
+
+var id := 0
+var owner := -1
+var team := -1
+var weapon := 0
+var pos := Vector3.ZERO
+var vel := Vector3.ZERO
+var fuse := 0 ## ticks left
+var resting := false
+## Speed into a surface on the last step(), for the clink. 0 when it hit nothing.
+var bounced := 0.0
+
+
+## The grenade `ev` lets go of. `carrier_vel` is how its thrower was moving.
+static func thrown(ev: ShotEvent, carrier_vel: Vector3, probe: MoveProbe, p_id: int, p_owner: int, p_team: int) -> Grenade:
+	var def := WeaponDB.get_def(ev.weapon)
+	var g := Grenade.new()
+	g.id = p_id
+	g.owner = p_owner
+	g.team = p_team
+	g.weapon = ev.weapon
+	# From the hand, a little ahead of the eye, unless a wall is in the way.
+	g.pos = ev.origin + ev.dir * 0.35 + Vector3(0.0, -0.1, 0.0)
+	if not probe.ray(ev.origin, g.pos + ev.dir * (RADIUS * 2.0)).is_empty():
+		g.pos = ev.origin
+	g.vel = ev.dir * def.throw_speed + Vector3(0.0, LIFT, 0.0) + carrier_vel * 0.5
+	g.fuse = roundi(def.fuse * NetConfig.TICK_RATE)
+	return g
+
+
+## Advance one tick.
+func step(probe: MoveProbe, dt: float) -> void:
+	bounced = 0.0
+	fuse -= 1
+	if resting:
+		return
+	vel.y -= GRAVITY * dt
+	var move := vel * dt
+	var dist := move.length()
+	if dist < 0.00001:
+		return
+	var dir := move / dist
+	var hit := probe.ray(pos, pos + dir * (dist + RADIUS))
+	if hit.is_empty():
+		pos += move
+		return
+	var n: Vector3 = hit.normal
+	var hit_pos: Vector3 = hit.position
+	pos = hit_pos + n * RADIUS
+	var into := -vel.dot(n)
+	if into <= 0.0:
+		return
+	var along := vel + n * into
+	if into > 1.0:
+		# A real bounce.
+		bounced = into
+		vel = along * GRIP + n * into * BOUNCE
+	else:
+		# Rolling along the surface.
+		vel = along * maxf(1.0 - ROLL_DRAG * dt, 0.0)
+		if n.y > 0.6 and vel.length_squared() < 0.25:
+			vel = Vector3.ZERO
+			resting = true
+
+
+## Damage to someone whose nearest point is `distance` metres from the blast.
+static func blast_damage(def: WeaponDef, distance: float) -> float:
+	return def.damage_at(distance) if distance < def.range_far else 0.0
+
+
+func write(w: StreamPeerBuffer) -> void:
+	w.put_u16(id)
+	w.put_u8(owner)
+	w.put_u8(team)
+	w.put_u8(weapon)
+	PlayerState._put_v3(w, pos)
+	PlayerState._put_v3(w, vel)
+	w.put_u16(maxi(fuse, 0))
+
+
+static func read(r: StreamPeerBuffer) -> Grenade:
+	var g := Grenade.new()
+	g.id = r.get_u16()
+	g.owner = r.get_u8()
+	g.team = r.get_u8()
+	g.weapon = r.get_u8()
+	g.pos = PlayerState._get_v3(r)
+	g.vel = PlayerState._get_v3(r)
+	g.fuse = r.get_u16()
+	return g

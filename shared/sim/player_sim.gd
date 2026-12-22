@@ -9,7 +9,7 @@ static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, pi
 		st.pitch = clampf(cmd.pitch, -PlayerMotor.PITCH_LIMIT, PlayerMotor.PITCH_LIMIT)
 		st.prev_buttons = cmd.buttons
 		return
-	var def := WeaponDB.get_def(st.weapon_id())
+	var def := st.def()
 	var speed_mult := def.move_mult * lerpf(1.0, def.ads_move_mult, st.aim_t)
 	PlayerMotor.step(st, cmd, probe, dt, speed_mult)
 	WeaponSim.step(st, cmd, dt, pid, shots)
@@ -18,7 +18,7 @@ static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, pi
 
 
 ## Reset a state for a fresh life.
-static func spawn(st: PlayerState, pos: Vector3, yaw: float, primary: int, sidearm: int) -> void:
+static func spawn(st: PlayerState, pos: Vector3, yaw: float, primary: int, sidearm: int, primary_mods := 0, sidearm_mods := 0) -> void:
 	var count := st.spawn_count
 	st.copy_from(PlayerState.new())
 	st.spawn_count = (count + 1) & 0xFF
@@ -29,11 +29,15 @@ static func spawn(st: PlayerState, pos: Vector3, yaw: float, primary: int, sidea
 	st.on_floor = true
 	st.wpn_a = primary
 	st.wpn_b = sidearm
-	var a := WeaponDB.get_def(primary)
-	var b := WeaponDB.get_def(sidearm)
+	st.mods_a = primary_mods
+	st.mods_b = sidearm_mods
+	var a := WeaponDB.get_def(primary, primary_mods)
+	var b := WeaponDB.get_def(sidearm, sidearm_mods)
 	st.ammo_a = a.mag_size
 	st.reserve_a = a.reserve
 	st.ammo_b = b.mag_size
 	st.reserve_b = b.reserve
 	st.equip_left = a.equip_time
+	if WeaponDB.grenade_id >= 0:
+		st.grenades = WeaponDB.get_def(WeaponDB.grenade_id).reserve
 	st.snap_floats()

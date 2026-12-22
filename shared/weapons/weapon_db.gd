@@ -1,46 +1,97 @@
 class_name WeaponDB
 extends RefCounted
-## Loads every weapon definition in content/weapons/. Files are sorted by name
-## so client and server agree on the numeric id of each weapon.
+## Loads every weapon in content/weapons/ and every attachment in
+## content/attachments/. Files are sorted by name so client and server agree on
+## the numeric id of each weapon and attachment.
+##
+## A weapon with attachments is the same weapon with some numbers changed.
+## get_def(id, mods) returns a copy of the definition with those changes
+## already applied, so the simulation, the viewmodel and the audio read one
+## WeaponDef and never need to know attachments exist.
+##
+## `mods` packs the choice for all three slots into 15 bits, 5 per slot:
+## sight | barrel << 5 | grip << 10, where 0 means nothing fitted.
 
 const WEAPON_DIR := "res://content/weapons"
+const ATTACHMENT_DIR := "res://content/attachments"
+const MOD_BITS := 5
+const MOD_MASK := 31
 
 static var defs: Array[WeaponDef] = []
 static var primaries: Array[int] = []
 static var sidearms: Array[int] = []
+## The melee weapon and the grenade everybody carries, or -1 if there is none.
+static var melee_id := -1
+static var grenade_id := -1
+## Per slot, the attachments for it. Entry 0 is null: nothing fitted.
+static var attachments: Array = [[null], [null], [null]]
+
+static var _built := {}
 
 
 static func load_all() -> void:
 	if not defs.is_empty():
 		return
-	var names: Array[String] = []
-	var dir := DirAccess.open(WEAPON_DIR)
-	if dir == null:
-		push_error("WeaponDB: cannot open %s" % WEAPON_DIR)
-		return
-	for f in dir.get_files():
-		# Exported builds list resources as "name.tres.remap".
-		var n := f.trim_suffix(".remap")
-		if n.ends_with(".tres") and not names.has(n):
-			names.append(n)
-	names.sort()
-	for n in names:
+	for n in _resource_names(ATTACHMENT_DIR):
+		var att := load("%s/%s" % [ATTACHMENT_DIR, n]) as AttachmentDef
+		if att == null:
+			push_error("WeaponDB: %s is not an AttachmentDef" % n)
+			continue
+		var list: Array = attachments[clampi(att.slot, 0, AttachmentDef.SLOT_COUNT - 1)]
+		if list.size() > MOD_MASK:
+			push_error("WeaponDB: too many attachments in one slot, skipping %s" % n)
+			continue
+		att.index = list.size()
+		list.append(att)
+	for n in _resource_names(WEAPON_DIR):
 		var def := load("%s/%s" % [WEAPON_DIR, n]) as WeaponDef
 		if def == null:
 			push_error("WeaponDB: %s is not a WeaponDef" % n)
 			continue
 		def.id = defs.size()
 		defs.append(def)
-		if def.slot_type == 0:
-			primaries.append(def.id)
-		else:
-			sidearms.append(def.id)
+		match def.slot_type:
+			0:
+				primaries.append(def.id)
+			1:
+				sidearms.append(def.id)
+			WeaponDef.SLOT_MELEE:
+				if melee_id < 0:
+					melee_id = def.id
+			WeaponDef.SLOT_GRENADE:
+				if grenade_id < 0:
+					grenade_id = def.id
 	if primaries.is_empty() or sidearms.is_empty():
 		push_error("WeaponDB: need at least one primary and one sidearm")
 
 
-static func get_def(id: int) -> WeaponDef:
-	return defs[clampi(id, 0, defs.size() - 1)]
+static func _resource_names(path: String) -> Array[String]:
+	var names: Array[String] = []
+	var dir := DirAccess.open(path)
+	if dir == null:
+		push_error("WeaponDB: cannot open %s" % path)
+		return names
+	for f in dir.get_files():
+		# Exported builds list resources as "name.tres.remap".
+		var n := f.trim_suffix(".remap")
+		if n.ends_with(".tres") and not names.has(n):
+			names.append(n)
+	names.sort()
+	return names
+
+
+## The weapon as it handles with `mods` fitted. Always pass mods that came
+## from clean_mods() or from the server.
+static func get_def(id: int, mods := 0) -> WeaponDef:
+	var base := defs[clampi(id, 0, defs.size() - 1)]
+	if mods == 0:
+		return base
+	var key := base.id | (mods << 8)
+	var built: WeaponDef = _built.get(key)
+	if built == null:
+		built = _build(base, mods)
+		_built[key] = built
+	return built
 
 
 static func find(display_name: String) -> int:
@@ -48,3 +99,132 @@ static func find(display_name: String) -> int:
 		if d.display_name == display_name:
 			return d.id
 	return -1
+
+
+# ---------------------------------------------------------------- attachments
+
+static func pack(sight: int, barrel: int, grip: int) -> int:
+	return (sight & MOD_MASK) | ((barrel & MOD_MASK) << MOD_BITS) | ((grip & MOD_MASK) << (MOD_BITS * 2))
+
+
+## Index of the attachment chosen for `slot`, 0 for none.
+static func mod_index(mods: int, slot: int) -> int:
+	return (mods >> (slot * MOD_BITS)) & MOD_MASK
+
+
+static func with_mod(mods: int, slot: int, index: int) -> int:
+	var shift := slot * MOD_BITS
+	return (mods & ~(MOD_MASK << shift)) | ((index & MOD_MASK) << shift)
+
+
+## The attachment at `index` of `slot`, or null for none or out of range.
+static func attachment(slot: int, index: int) -> AttachmentDef:
+	var list: Array = attachments[slot]
+	return list[index] if index > 0 and index < list.size() else null
+
+
+static func find_attachment(display_name: String) -> AttachmentDef:
+	for list: Array in attachments:
+		for att: AttachmentDef in list:
+			if att != null and att.display_name == display_name:
+				return att
+	return null
+
+
+static func fits(def: WeaponDef, att: AttachmentDef) -> bool:
+	return (def.attach_slots & (1 << att.slot)) != 0 and (att.classes & (1 << def.weapon_class)) != 0
+
+
+## Every choice for one slot of one weapon, starting with null for none.
+static func options(def: WeaponDef, slot: int) -> Array:
+	var out: Array = [null]
+	for att: AttachmentDef in attachments[slot]:
+		if att != null and fits(def, att):
+			out.append(att)
+	return out
+
+
+## `mods` with anything this weapon cannot take removed. The server runs every
+## loadout a client sends through this.
+static func clean_mods(id: int, mods: int) -> int:
+	var def := get_def(id)
+	var out := 0
+	for slot in AttachmentDef.SLOT_COUNT:
+		var att := attachment(slot, mod_index(mods, slot))
+		if att != null and fits(def, att):
+			out = with_mod(out, slot, att.index)
+	return out
+
+
+## What the weapon comes with before anyone customizes it.
+static func default_mods(id: int) -> int:
+	var def := get_def(id)
+	var out := 0
+	for n in def.attach_default:
+		var att := find_attachment(n)
+		if att != null and fits(def, att):
+			out = with_mod(out, att.slot, att.index)
+		elif att == null:
+			push_warning("WeaponDB: %s lists unknown attachment '%s'" % [def.display_name, n])
+	return out
+
+
+## A plausible random set, for bots: the weapon's own sight if it has one,
+## otherwise sometimes an optic, and sometimes a barrel and a grip.
+static func random_mods(id: int, rng: RandomNumberGenerator) -> int:
+	var def := get_def(id)
+	var out := default_mods(id)
+	for slot in AttachmentDef.SLOT_COUNT:
+		if mod_index(out, slot) != 0 or rng.randf() > 0.45:
+			continue
+		var choices := options(def, slot)
+		var pick: AttachmentDef = choices[rng.randi() % choices.size()]
+		# Bots do not get scopes they would have to be good with.
+		if pick != null and not pick.scope_overlay:
+			out = with_mod(out, slot, pick.index)
+	return out
+
+
+## The fitted attachments by name, for display: "Reflex Sight, Suppressor".
+static func mods_text(mods: int) -> String:
+	var parts: PackedStringArray = []
+	for slot in AttachmentDef.SLOT_COUNT:
+		var att := attachment(slot, mod_index(mods, slot))
+		if att != null:
+			parts.append(att.display_name)
+	return ", ".join(parts)
+
+
+static func _build(base: WeaponDef, mods: int) -> WeaponDef:
+	var d: WeaponDef = base.duplicate()
+	d.id = base.id
+	d.mods = mods
+	for slot in AttachmentDef.SLOT_COUNT:
+		var att := attachment(slot, mod_index(mods, slot))
+		if att == null:
+			continue
+		d.recoil_pitch *= att.recoil_pitch
+		d.recoil_yaw *= att.recoil_yaw
+		d.kick_up *= att.recoil_pitch
+		d.kick_back *= att.recoil_pitch
+		d.spread_hip *= att.spread_hip
+		d.spread_ads *= att.spread_ads
+		d.spread_move *= att.spread_move
+		d.ads_time *= att.ads_time
+		d.equip_time *= att.equip_time
+		d.move_mult *= att.move
+		d.muzzle_velocity *= att.velocity
+		d.range_near *= att.reach
+		d.range_far *= att.reach
+		if att.ads_fov > 0.0:
+			d.ads_fov = att.ads_fov
+		if att.suppressed:
+			d.suppressed = true
+		match slot:
+			AttachmentDef.SLOT_SIGHT:
+				d.sight = att
+			AttachmentDef.SLOT_BARREL:
+				d.barrel = att
+			AttachmentDef.SLOT_GRIP:
+				d.grip = att
+	return d

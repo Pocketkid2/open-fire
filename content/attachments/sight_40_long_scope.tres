@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="AttachmentDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/attachment_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Long Scope"
+slot = 0
+summary = "6x scope for the long shots. Slow and heavy."
+classes = 12
+ads_time = 1.3
+spread_hip = 1.2
+move = 0.98
+ads_fov = 13.5
+shape = 2
+length = 0.3
+scope_overlay = true

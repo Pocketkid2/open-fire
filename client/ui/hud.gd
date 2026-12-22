@@ -5,7 +5,7 @@ extends CanvasLayer
 
 signal leave_requested
 signal quit_requested
-signal loadout_chosen(weapon_id: int)
+signal loadout_chosen(loadout: PackedInt32Array)
 
 const FEED_LIFE := 6.5
 const FEED_MAX := 6
@@ -19,6 +19,7 @@ var _health: Label
 var _ammo: Label
 var _reserve: Label
 var _weapon: Label
+var _grenades: Label
 var _status: Label
 var _score_a: Label
 var _score_b: Label
@@ -35,7 +36,9 @@ var _net: Label
 var _board: PanelContainer
 var _board_grids: Array[GridContainer] = []
 var _pause: PanelContainer
-var _loadout_buttons: Array[Button] = []
+var _prompt: Label
+var _note: Label
+var _note_until := 0.0
 var _banner_until := 0.0
 var _clock := 0.0
 var _board_refresh := 0.0
@@ -153,6 +156,9 @@ func _build_vitals() -> void:
 	_status = UiKit.label("", 14, UiKit.ACCENT)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	right.add_child(_status)
+	_grenades = UiKit.label("", 14, UiKit.MUTED)
+	_grenades.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	right.add_child(_grenades)
 	_weapon = UiKit.label("", 14, UiKit.MUTED)
 	_weapon.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	right.add_child(_weapon)
@@ -233,6 +239,21 @@ func _build_banners() -> void:
 	_killer_health.custom_minimum_size = Vector2(70, 0)
 	health_row.add_child(_killer_health)
 
+	# Just under the crosshair: the offer to take ammunition, and what was taken.
+	var low := VBoxContainer.new()
+	low.set_anchors_preset(Control.PRESET_CENTER)
+	low.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	low.position.y = 74
+	low.alignment = BoxContainer.ALIGNMENT_BEGIN
+	low.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(low)
+	_prompt = UiKit.label("", 17)
+	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	low.add_child(_prompt)
+	_note = UiKit.label("", 17, UiKit.ACCENT)
+	_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	low.add_child(_note)
+
 
 func _build_board() -> void:
 	_board = PanelContainer.new()
@@ -250,7 +271,7 @@ func _build_board() -> void:
 		col.add_theme_constant_override("separation", 8)
 		col.add_child(UiKit.label(NetConfig.TEAM_NAMES[team].to_upper(), 20, NetConfig.TEAM_COLORS[team].lightened(0.2)))
 		var grid := GridContainer.new()
-		grid.columns = 4
+		grid.columns = 5
 		grid.add_theme_constant_override("h_separation", 22)
 		grid.add_theme_constant_override("v_separation", 5)
 		col.add_child(grid)
@@ -265,47 +286,37 @@ func _build_pause() -> void:
 	_pause.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_pause.visible = false
 	_root.add_child(_pause)
+	var halves := HBoxContainer.new()
+	halves.add_theme_constant_override("separation", 28)
+	_pause.add_child(halves)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 10)
-	_pause.add_child(col)
+	halves.add_child(col)
 	col.add_child(UiKit.label("PAUSED", 26))
 	col.add_child(UiKit.button("Resume", func() -> void: set_paused(false), 360.0))
 
-	col.add_child(UiKit.label("Primary weapon (from next spawn)", 14, UiKit.MUTED))
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
-	col.add_child(grid)
-	for id in WeaponDB.primaries:
-		var def := WeaponDB.get_def(id)
-		var b := UiKit.button(def.display_name, func() -> void: _choose(id), 176.0)
-		b.toggle_mode = true
-		b.set_meta("weapon", id)
-		grid.add_child(b)
-		_loadout_buttons.append(b)
+	var kit := VBoxContainer.new()
+	kit.custom_minimum_size.x = 430
+	kit.add_theme_constant_override("separation", 8)
+	halves.add_child(kit)
+	kit.add_child(UiKit.label("LOADOUT  ·  used from your next spawn", 14, UiKit.MUTED))
+	var loadout := LoadoutPanel.new()
+	loadout.changed.connect(func(lo: PackedInt32Array) -> void: loadout_chosen.emit(lo))
+	kit.add_child(loadout)
 
 	col.add_child(UiKit.slider("Sensitivity", 0.1, 5.0, 0.05, Settings.sensitivity,
 			func(v: float) -> void: Settings.sensitivity = v))
 	col.add_child(UiKit.slider("Field of view", 60.0, 110.0, 1.0, Settings.fov,
 			func(v: float) -> void: Settings.fov = v, "%.0f"))
+	col.add_child(UiKit.slider("View bob", 0.0, 2.0, 0.1, Settings.view_bob,
+			func(v: float) -> void: Settings.view_bob = v, "%.1f"))
 	col.add_child(UiKit.slider("Volume", 0.0, 1.0, 0.05, Settings.volume,
 			func(v: float) -> void:
 				Settings.volume = v
 				Settings.apply_volume()))
 	col.add_child(UiKit.button("Leave match", func() -> void: leave_requested.emit(), 360.0))
 	col.add_child(UiKit.button("Quit to desktop", func() -> void: quit_requested.emit(), 360.0))
-	col.add_child(UiKit.label("WASD move · Shift sprint · C crouch / slide · Space jump / climb\nLMB fire · RMB aim · R reload · 1 / 2 weapons · Tab scores · F3 net", 13, UiKit.MUTED))
-
-
-func _choose(id: int) -> void:
-	mark_loadout(id)
-	loadout_chosen.emit(id)
-
-
-func mark_loadout(id: int) -> void:
-	for b in _loadout_buttons:
-		b.set_pressed_no_signal(b.get_meta("weapon") == id)
+	col.add_child(UiKit.label("WASD move · Shift sprint · C crouch / slide\nSpace jump / climb · LMB fire · RMB aim\nR reload · F take ammo · 1 / 2 guns · 3 knife\nG grenade · Tab scores · F3 net", 13, UiKit.MUTED))
 
 
 func set_paused(p: bool) -> void:
@@ -336,11 +347,19 @@ func _show_killer(dead: bool) -> void:
 		return
 	_killer_name.text = killer.label()
 	_killer_name.add_theme_color_override("font_color", NetConfig.TEAM_COLORS[killer.team].lightened(0.3))
-	_killer_info.text = WeaponDB.get_def(client.killed_with).display_name + (" · headshot" if client.killed_headshot else "")
+	var fitted := WeaponDB.mods_text(killer.mods_for(client.killed_with))
+	_killer_info.text = WeaponDB.get_def(client.killed_with).display_name + (" · headshot" if client.killed_headshot else "") \
+			+ ("\n" + fitted if fitted != "" else "")
 	var health := killer.health if killer.alive else 0
 	_killer_bar.value = health
 	_killer_health.text = "%d HP" % health if health > 0 else "down"
 	_killer_health.add_theme_color_override("font_color", UiKit.DANGER if health <= 35 else UiKit.TEXT)
+
+
+## A short line under the crosshair, for a moment.
+func note(text: String, seconds := 2.2) -> void:
+	_note.text = text
+	_note_until = _clock + seconds
 
 
 func feed(killer: ClientPlayer, victim: ClientPlayer, weapon_id: int, headshot: bool) -> void:
@@ -353,7 +372,9 @@ func feed(killer: ClientPlayer, victim: ClientPlayer, weapon_id: int, headshot: 
 			UiKit.ACCENT if involved else Color(0, 0, 0, 0), 1 if involved else 0))
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_END
-	if killer != null:
+	if killer != null and killer.pid == victim.pid:
+		row.add_child(UiKit.label("own grenade", 13, UiKit.MUTED))
+	elif killer != null:
 		row.add_child(UiKit.label(killer.label(), 15, NetConfig.TEAM_COLORS[killer.team].lightened(0.25)))
 		var how := WeaponDB.get_def(weapon_id).display_name
 		if headshot:
@@ -384,18 +405,25 @@ func update(delta: float) -> void:
 	if client == null or not client.in_game:
 		return
 	var st := client.state
-	var def := WeaponDB.get_def(st.weapon_id())
+	var def := st.def()
 
 	_health.text = str(maxi(st.health, 0))
 	_health.add_theme_color_override("font_color", UiKit.DANGER if st.health <= 35 else UiKit.TEXT)
-	_ammo.text = str(st.ammo())
-	_ammo.add_theme_color_override("font_color", UiKit.DANGER if st.ammo() <= def.mag_size / 4 else UiKit.TEXT)
-	_reserve.text = "/ %d" % st.reserve()
+	var melee := def.is_melee()
+	_ammo.text = "—" if melee else str(st.ammo())
+	_ammo.add_theme_color_override("font_color", UiKit.DANGER if st.ammo() <= def.mag_size / 4 and not melee else UiKit.TEXT)
+	_reserve.text = "" if melee else "/ %d" % st.reserve()
 	_weapon.text = def.display_name.to_upper()
+	_grenades.text = "[G]  GRENADES  %d" % st.grenades
+	_grenades.modulate.a = 1.0 if st.grenades > 0 else 0.45
 	if st.reload_left > 0.0:
 		_status.text = "RELOADING"
 	elif st.ammo() == 0 and st.reserve() == 0:
-		_status.text = "OUT OF AMMO — PRESS %d" % (2 if st.slot == 0 else 1)
+		# Point at whatever still has something in it.
+		var other := 2 if st.slot == 0 else 1
+		if (st.ammo_b + st.reserve_b if other == 2 else st.ammo_a + st.reserve_a) == 0:
+			other = 3
+		_status.text = "OUT OF AMMO — PRESS %d" % other
 	else:
 		_status.text = ""
 	var vitals_visible := st.alive
@@ -427,6 +455,12 @@ func update(delta: float) -> void:
 		_banner.text = ""
 		_sub_banner.text = ""
 
+	var can_loot := st.alive and client.loot_drop != null and not paused
+	_prompt.text = "[F]  Take ammo   %s" % client.loot_text() if can_loot else ""
+	_prompt.visible = can_loot
+	_note.visible = _clock < _note_until
+	_note.modulate.a = clampf((_note_until - _clock) / 0.5, 0.0, 1.0)
+
 	var show_board := Input.is_action_pressed("scoreboard") or client.phase == Protocol.PHASE_INTERMISSION
 	if show_board != _board.visible:
 		_board.visible = show_board
@@ -457,7 +491,7 @@ func _fill_board() -> void:
 		for child in grid.get_children():
 			grid.remove_child(child)
 			child.queue_free()
-		for title: String in ["Player", "K", "D", "Ping"]:
+		for title: String in ["Player", "K", "D", "K/D", "Ping"]:
 			grid.add_child(UiKit.label(title, 13, UiKit.MUTED))
 		var list: Array[ClientPlayer] = []
 		for p: ClientPlayer in client.players.values():
@@ -472,6 +506,8 @@ func _fill_board() -> void:
 			grid.add_child(name_label)
 			grid.add_child(UiKit.label(str(p.kills), 16, color))
 			grid.add_child(UiKit.label(str(p.deaths), 16, color))
+			# Kills per death; with no deaths yet, simply the kills.
+			grid.add_child(UiKit.label("%.2f" % (float(p.kills) / maxi(p.deaths, 1)), 16, color))
 			grid.add_child(UiKit.label("bot" if p.is_bot else str(p.ping), 14, UiKit.MUTED))
 
 
@@ -544,13 +580,46 @@ class Overlay:
 			var a := clampf(h[1] / 0.5, 0.0, 1.0) * 0.85
 			draw_arc(c, 118.0, screen_ang - 0.3, screen_ang + 0.3, 14, Color(0.95, 0.2, 0.14, a), 7.0, true)
 
+		# A live grenade close by: a marker where it is, or at the edge of the
+		# screen towards it, redder the nearer it gets.
+		if client.view:
+			var cam := client.view.camera
+			for entry: Array in client.grenades.values():
+				var g: Grenade = entry[0]
+				var d := g.pos.distance_to(cam.global_position)
+				if d > 12.0:
+					continue
+				var at: Vector2
+				var local := cam.global_transform.affine_inverse() * g.pos
+				if local.z < -0.1:
+					at = cam.unproject_position(g.pos)
+				else:
+					# Behind: push it out to the side it is on.
+					at = c + Vector2(local.x, -local.y).normalized() * size.length()
+				# Kept clear of the health and ammunition corners.
+				var margin := 46.0
+				at = Vector2(clampf(at.x, margin, size.x - margin), clampf(at.y, margin + 40.0, size.y - 150.0))
+				var danger := clampf(1.0 - d / 12.0, 0.0, 1.0)
+				var tint := Color(1.0, lerpf(0.85, 0.2, danger), lerpf(0.4, 0.15, danger), 0.55 + 0.4 * danger)
+				draw_arc(at, 15.0, 0.0, TAU, 20, Color(0, 0, 0, 0.5), 5.0, true)
+				draw_arc(at, 15.0, 0.0, TAU, 20, tint, 2.5, true)
+				draw_line(at + Vector2(0, -7), at + Vector2(0, 2), tint, 3.0)
+				draw_circle(at + Vector2(0, 7), 1.8, tint)
+
+		# Through a scope: black outside the lens, fine cross-hairs inside it.
+		var scope: float = client.view.viewmodel.scope_t if client.view else 0.0
+		if scope > 0.01:
+			_draw_scope(c, scope)
+
 		# Crosshair: the gap is the real bullet spread at this moment.
-		var def := WeaponDB.get_def(st.weapon_id())
+		var def := st.def()
 		var spread := WeaponSim.spread_degrees(st, def)
 		var fov := deg_to_rad(client.view.camera.fov) if client.view else deg_to_rad(80.0)
 		var want := tan(deg_to_rad(spread)) / tan(fov * 0.5) * size.y * 0.5 + 4.0
 		_gap = lerpf(_gap, want, 0.35)
 		var cross_a := (1.0 - st.aim_t) * (1.0 - st.sprint_t * 0.75)
+		if def.is_melee():
+			cross_a = 0.0 # the dot is enough for a knife
 		if st.reload_left > 0.0 or st.mantle_left > 0.0:
 			cross_a *= 0.3
 		if cross_a > 0.02:
@@ -563,8 +632,9 @@ class Overlay:
 				draw_line(a0 - dir, a1 + dir, shade, 4.0)
 				draw_line(a0, a1, col, 2.0)
 		# A centre dot stays on while aiming, so there is always a point of aim.
-		draw_circle(c, 2.6, Color(0, 0, 0, 0.45))
-		draw_circle(c, 1.6, Color(1, 1, 1, 0.95))
+		if scope < 0.5:
+			draw_circle(c, 2.6, Color(0, 0, 0, 0.45))
+			draw_circle(c, 1.6, Color(1, 1, 1, 0.95))
 
 		if hit_t > 0.0:
 			var a := clampf(hit_t / 0.18, 0.0, 1.0)
@@ -574,3 +644,22 @@ class Overlay:
 				var n := d.normalized()
 				draw_line(c + n * (9.0 + grow) * hit_size, c + n * (19.0 + grow) * hit_size, Color(0, 0, 0, a * 0.5), 5.0)
 				draw_line(c + n * (9.0 + grow) * hit_size, c + n * (19.0 + grow) * hit_size, col, 2.5)
+
+
+	## The view through a scope: everything outside a round lens is black.
+	func _draw_scope(c: Vector2, strength: float) -> void:
+		var r := minf(size.x, size.y) * 0.46
+		var far := size.length()
+		var black := Color(0, 0, 0, strength)
+		const SEGS := 48
+		for i in SEGS:
+			var d0 := Vector2.from_angle(TAU * i / SEGS)
+			var d1 := Vector2.from_angle(TAU * (i + 1) / SEGS)
+			draw_colored_polygon(PackedVector2Array([c + d0 * r, c + d1 * r, c + d1 * far, c + d0 * far]), black)
+		draw_arc(c, r, 0.0, TAU, 64, Color(0, 0, 0, strength), 5.0, true)
+		var line := Color(0, 0, 0, 0.85 * strength)
+		var gap := 7.0
+		for dir: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
+			draw_line(c + dir * gap, c + dir * r * 0.32, line, 1.5)
+			draw_line(c + dir * r * 0.32, c + dir * r, line, 4.0)
+		draw_circle(c, 1.5, Color(0.9, 0.15, 0.1, strength))

@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="AttachmentDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/attachment_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Angled Grip"
+slot = 2
+summary = "Faster to aim and a touch less climb. Looser from the hip."
+classes = 47
+ads_time = 0.88
+recoil_pitch = 0.94
+spread_hip = 1.06
+shape = 1

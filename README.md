@@ -4,13 +4,16 @@ An open-source, self-hostable multiplayer movement shooter built on Godot 4.
 Fast low-poly visuals, server-authoritative netcode, bots, and content that is
 plain data you can edit.
 
-Open Fire is an original game: its maps, weapons, characters, sounds and
-interface are its own. See `CREDITS.md`.
+Open Fire is an original game: its maps, weapons, characters and interface
+are its own, and its recorded sounds come from freely licensed libraries. See
+`CREDITS.md`.
 
-Status: **0.1, first playable.** One game mode (team deathmatch), two maps,
-five weapons, bots. Everything on screen is a placeholder built in code from
-simple shapes and everything you hear is synthesized, on purpose: the first
-milestone is the feel of movement and the netcode, not art.
+Status: **0.2, first playable.** One game mode (team deathmatch), two maps,
+ten guns with sights, barrels and grips to fit, a knife, grenades, bots.
+Everything on screen is a placeholder built in code from simple shapes, on
+purpose: the first milestone is the feel of movement and the netcode, not art.
+Gunshots and weapon handling are recordings of real firearms; the rest of the
+sound is synthesized.
 
 ## Install
 
@@ -150,23 +153,36 @@ that add scripts. The last line opens the main menu.
 Quick play starts a private server in the background, fills it with bots and
 joins it. That server shuts itself down when you leave.
 
+Choose weapons on the right of the main menu or in the Esc menu during a
+match, or on the command line:
+
+```
+tools/play.sh --primary="Wasp SMG" --sidearm="Ridgeback Revolver" --attach="Reflex Sight,Suppressor"
+```
+
 ### Controls
 
 | | |
 | --- | --- |
 | Move | W A S D |
-| Sprint | Shift |
+| Sprint | Shift, in any direction |
 | Crouch | C or Ctrl. Crouch while sprinting to slide |
 | Jump | Space. Hold it against a ledge to climb up |
 | Fire / aim | Left / right mouse |
 | Reload | R. With a round still in the chamber, a reload leaves you one over the magazine size |
-| Primary / sidearm | 1 / 2 |
+| Primary / sidearm / knife | 1 / 2 / 3 |
+| Grenade | G. Two per life; it goes off 2.6 seconds after it leaves your hand |
+| Take ammo | F, standing over a weapon somebody dropped. You get what fits the guns you carry |
 | Scoreboard | Tab |
 | Network stats | F3 |
 | Fullscreen | F11 |
-| Menu (loadout, sensitivity, FOV, volume) | Esc |
+| Menu (loadout, sensitivity, FOV, view bob, volume) | Esc |
 
-Pick your primary weapon in the Esc menu. It applies from your next spawn.
+Pick your primary, your sidearm and what is fitted to each (sight, barrel,
+grip) in the Esc menu. It applies from your next spawn. The knife is faster
+on your feet than any gun and does more than double damage from behind.
+Grenades hurt you as much as the enemy, never your own team, and nothing gets
+through solid cover.
 
 ## Host a server
 
@@ -189,6 +205,16 @@ Players join from the main menu with your address (`host` or `host:port`), or
 with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
+**Everyone must run the same build as the server.** The server prints its
+build id when it starts (`0.2.0-3fa91c07`: the version, then a fingerprint of
+the game's scripts, weapons and maps) and the main menu shows yours under the
+title. A client with a different one is turned away with a message naming
+both. The fix is the same on both machines: `git pull`, then
+`godot --headless --path . --import`. Editing a weapon or a map changes the
+id too, so a modified server needs clients with the same modified files.
+`godot --headless --path . -- --build-id` prints the id without starting
+anything.
+
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--port` | 27565 | UDP port |
@@ -208,9 +234,17 @@ tick (the budget at 60 ticks per second is 16.7 ms).
 
 - **Weapons** are `.tres` files in `content/weapons/`. Each one holds the
   numbers for damage, range, fire rate, spread, recoil, handling, the shape and
-  colours of the model, and the character of its sound. Copy a file, change
-  the numbers, and the weapon shows up in the game. The file name sets the
-  order. Server and clients must have the same files.
+  colours of the model, and which sounds it uses. Copy a file, change the
+  numbers, and the weapon shows up in the game. The file name sets the order.
+  Server and clients must have the same files (the build id checks this).
+- **Attachments** are `.tres` files in `content/attachments/`: a slot (sight,
+  barrel or grip), what it adds to or takes from the weapon's numbers, and
+  which weapon classes it fits.
+- **Sounds** are files in `assets/audio/sfx/`, named after the sound they
+  replace (`mag_in.wav`, or `shot_carbine_1.wav`, `shot_carbine_2.wav` for
+  several takes; a weapon picks its shots with `sound_set`). Anything without
+  a file is synthesized by `client/audio/sfx.gd`. `tools/make_sfx.py` is how
+  the recordings that ship were cut from their source libraries.
 - **Maps** are scripts in `content/maps/` that place boxes, ramps, spawns and
   hotspots (see `range.gd` for a short one). Register a new map in
   `shared/maps/map_db.gd`. The bot navigation mesh is baked from the map's
@@ -228,8 +262,9 @@ tick (the budget at 60 ticks per second is 16.7 ms).
 shared/    simulation used by both sides: movement, weapons, hit boxes, protocol, maps
 server/    game server, match rules, bots
 client/    prediction, interpolation, input, view, effects, audio, interface
-content/   weapons and maps
-tests/     headless tests
+content/   weapons, attachments and maps
+assets/    recorded sounds
+tests/     headless tests and tools that render or measure things
 tools/     run and test scripts; tools/windows/ has the Windows installer and launcher
 docs/      how the netcode works
 ```
@@ -246,7 +281,17 @@ lag, jitter and packet loss, and counts how many on-target shots the server
 confirms. You can add the same network conditions to any server or client
 with `--net-lag=75 --net-jitter=10 --net-loss=0.02` (lag is one way, in ms).
 
-## Known limits in 0.1
+Other checks, each run from the project folder:
+
+```sh
+godot --path . -- --quickplay --selftest-input              # keys and mouse through the real input path
+godot --path . -- --quickplay --autopilot --duration=60 --hitch-log   # a match that plays itself, listing slow frames
+godot --headless --fixed-fps 15 --path . --script tests/ragdoll_bench.gd   # what fallen bodies cost the physics
+godot --headless --path . --script tests/sound_dump.gd -- --sound-dump=/tmp/sounds   # synthesized sounds as .wav
+godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=/tmp/gallery.png   # also --guns, --held, --characters, --ragdoll
+```
+
+## Known limits in 0.2
 
 - Snapshots are sent whole, not as deltas: about 28 bytes per player, 30 times
   a second (roughly 29 KB/s per client in a 32-player match).
@@ -254,7 +299,14 @@ with `--net-lag=75 --net-jitter=10 --net-loss=0.02` (lag is one way, in ms).
   Movement, fire rate, spread, ammo and damage are enforced by the server.
 - The first-person weapon is drawn in the world, so it can poke into a wall
   you are pressed against.
-- Bots do not climb onto container tops.
+- Bots do not climb onto container tops, and do not pick up ammunition.
+- Grenades cannot be held to shorten the fuse, and there is no quick-knife
+  key: the knife is a weapon you switch to.
+- Fallen bodies and dropped weapons are drawn by each client on its own, so
+  two players see a body land in slightly different poses. The ammunition
+  itself is kept by the server.
+- Sound files are stored with Git LFS. Without `git lfs` (or from GitHub's
+  "Download ZIP") the game still runs and synthesizes the missing sounds.
 - Only tested on macOS (Apple silicon) so far. Windows, Linux and old GPUs are
   untested. The renderer is Godot's Compatibility (OpenGL 3.3 / ES 3) path,
   which is the one meant for old hardware.

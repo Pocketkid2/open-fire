@@ -16,6 +16,10 @@ extends Node
 ##   --connect=host[:port]    join a server straight away
 ##   --quickplay              start a private server with bots and join it
 ##     --name=Player
+##     --primary="Wasp SMG" --sidearm="Pocket Nine" --attach="Reflex Sight,Suppressor"
+##   --build-id               print this copy's build id and quit (a server only
+##                            admits clients with the same one)
+##   --write-build-id         also save it to build_id.txt, for exported builds
 ##   --net-lag=40 --net-jitter=10 --net-loss=0.02
 ##                            simulate a bad connection on everything this side sends
 ##
@@ -45,6 +49,12 @@ var _pending_message := ""
 func _ready() -> void:
 	Engine.physics_ticks_per_second = NetConfig.TICK_RATE
 	Engine.max_physics_steps_per_frame = 8
+	if CmdArgs.has("build-id") or CmdArgs.has("write-build-id"):
+		if CmdArgs.has("write-build-id"):
+			print("build_id.txt: ", error_string(BuildInfo.write_stamp()))
+		print("BUILD ", BuildInfo.id())
+		get_tree().quit()
+		return
 	if CmdArgs.has("server"):
 		_start_server()
 		return
@@ -213,12 +223,34 @@ func _connect_to(host: String, port: int, message: String) -> void:
 	_client.net_lag_ms = CmdArgs.get_float("net-lag")
 	_client.net_jitter_ms = CmdArgs.get_float("net-jitter")
 	_client.net_loss = CmdArgs.get_float("net-loss")
-	var primary := WeaponDB.find(CmdArgs.get_string("primary", Settings.primary))
-	_client.want_primary = primary if primary >= 0 else 255
+	_client.loadout = _wanted_loadout()
 	_client.joined.connect(_on_joined)
 	_client.failed.connect(_on_client_gone)
 	_client.closed.connect(_on_client_gone)
 	add_child(_client)
+
+
+## The saved loadout, unless the command line names something else:
+##   --primary="Wasp SMG" --sidearm="Pocket Nine" --attach="Reflex Sight,Suppressor"
+func _wanted_loadout() -> PackedInt32Array:
+	var lo := Settings.loadout()
+	var primary := WeaponDB.find(CmdArgs.get_string("primary"))
+	if WeaponDB.primaries.has(primary):
+		lo[0] = primary
+		lo[1] = Settings.mods_for(primary)
+	var sidearm := WeaponDB.find(CmdArgs.get_string("sidearm"))
+	if WeaponDB.sidearms.has(sidearm):
+		lo[2] = sidearm
+		lo[3] = Settings.mods_for(sidearm)
+	if CmdArgs.has("attach"):
+		for slot_i in [0, 2]:
+			var mods := 0
+			for n in CmdArgs.get_string("attach").split(",", false):
+				var att := WeaponDB.find_attachment(n.strip_edges())
+				if att != null:
+					mods = WeaponDB.with_mod(mods, att.slot, att.index)
+			lo[slot_i + 1] = WeaponDB.clean_mods(lo[slot_i], mods)
+	return lo
 
 
 func _on_joined() -> void:
@@ -228,7 +260,7 @@ func _on_joined() -> void:
 	if _client.hud:
 		_client.hud.leave_requested.connect(func() -> void: _show_menu.call_deferred())
 		_client.hud.quit_requested.connect(_quit)
-		_client.hud.loadout_chosen.connect(_client.choose_primary)
+		_client.hud.loadout_chosen.connect(_client.choose_loadout)
 
 
 func _on_client_gone(reason: String) -> void:
@@ -316,6 +348,11 @@ func _selftest_input() -> void:
 	Input.parse_input_event(click)
 	print("SELFTEST fired=%d ammo=%d" % [c.stat_shots - shots_before, c.state.ammo()])
 	ok = ok and c.stat_shots > shots_before
+	var shots_dir := CmdArgs.get_string("shots-dir")
+	if shots_dir != "":
+		for i in 45:
+			await get_tree().process_frame
+		await _screenshot(shots_dir.path_join("fired.png"))
 
 	var esc := InputEventAction.new()
 	esc.action = "ui_cancel"
@@ -326,7 +363,6 @@ func _selftest_input() -> void:
 	var paused: bool = c.hud.paused and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not c.input.enabled
 	print("SELFTEST pause_opens=", paused)
 	ok = ok and paused
-	var shots_dir := CmdArgs.get_string("shots-dir")
 	if shots_dir != "":
 		await _screenshot(shots_dir.path_join("pause.png"))
 	# While paused, keys must do nothing.
@@ -364,6 +400,44 @@ func _selftest_input() -> void:
 		await get_tree().physics_frame
 	print("SELFTEST slot=", c.state.slot)
 	ok = ok and c.state.slot == 1
+
+	# Knife out, then a grenade.
+	Input.action_press("slot_c")
+	for i in 4:
+		await get_tree().physics_frame
+	Input.action_release("slot_c")
+	for i in 30:
+		await get_tree().physics_frame
+	print("SELFTEST knife_slot=", c.state.slot)
+	ok = ok and c.state.slot == PlayerState.SLOT_MELEE
+	if shots_dir != "":
+		await _screenshot(shots_dir.path_join("knife.png"))
+	# Face the open floor, so the throw has somewhere to go.
+	c.input.yaw += PI
+	for i in 20:
+		await get_tree().physics_frame
+	var had := c.state.grenades
+	var blasts := c.stat_blasts
+	Input.action_press("grenade")
+	for i in 4:
+		await get_tree().physics_frame
+	Input.action_release("grenade")
+	for i in 50:
+		await get_tree().physics_frame
+	print("SELFTEST grenades=%d -> %d in_flight=%d" % [had, c.state.grenades, c.grenades.size()])
+	ok = ok and c.state.grenades == had - 1 and c.grenades.size() >= 1
+	if shots_dir != "":
+		await _screenshot(shots_dir.path_join("grenade.png"))
+	for i in 240:
+		await get_tree().physics_frame
+		if c.stat_blasts > blasts:
+			break
+	print("SELFTEST blast_seen=", c.stat_blasts > blasts)
+	ok = ok and c.stat_blasts > blasts
+	if shots_dir != "":
+		for i in 4:
+			await get_tree().process_frame
+		await _screenshot(shots_dir.path_join("blast.png"))
 	print("SELFTEST_RESULT ", "PASS" if ok else "FAIL")
 	_finish_test()
 

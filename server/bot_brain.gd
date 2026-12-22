@@ -59,6 +59,7 @@ var _aim_err_until := 0
 var _burst_until := 0
 var _pause_until := 0
 var _semi_next := 0
+var _grenade_next := 0
 
 
 func on_spawn() -> void:
@@ -72,6 +73,8 @@ func on_spawn() -> void:
 	_stuck_count = 0
 	_unstick_until = 0
 	_alert_until = 0
+	# Not straight out of the spawn, and not all at once.
+	_grenade_next = server.tick + rng.randi_range(5, 25) * NetConfig.TICK_RATE
 
 
 func on_hurt(from: Vector3, tick: int) -> void:
@@ -105,7 +108,7 @@ func think(tick: int) -> InputCmd:
 		return cmd
 
 	var eye := st.eye_pos()
-	var def := WeaponDB.get_def(st.weapon_id())
+	var def := st.def()
 	if _target != null and not _target.state.alive:
 		_target = null
 		_lost_ticks = 0
@@ -146,6 +149,12 @@ func think(tick: int) -> InputCmd:
 
 		# Keep a range that suits the weapon, and strafe.
 		var prefer := clampf(def.range_near * 0.8, 5.0, 32.0)
+		var melee := def.is_melee()
+		if melee:
+			prefer = 1.0 # get right in
+		elif st.ammo() == 0 and st.reserve() == 0 and (tick + me.pid) % 20 == 0:
+			# Nothing left for this gun: the other one, then the knife.
+			buttons |= InputCmd.SLOT_B if st.slot == 0 else InputCmd.SLOT_C
 		if dist > prefer * 1.5:
 			move.y = 1.0
 		elif dist < prefer * 0.5:
@@ -161,13 +170,21 @@ func think(tick: int) -> InputCmd:
 			move.x *= 0.3
 
 		if visible:
-			if dist > 11.0:
+			if dist > 11.0 and not melee:
 				buttons |= InputCmd.AIM
 			# Shoot when the crosshair is actually close to the target.
 			var view_dir := Basis.from_euler(Vector3(_pitch, _yaw, 0.0)) * Vector3.FORWARD
 			var off := view_dir.angle_to(to.normalized())
 			var tolerance := atan(0.45 / maxf(dist, 1.0)) + deg_to_rad(1.2)
-			if tick >= _react_tick and off < tolerance and st.reload_left <= 0.0:
+			# Now and then, at a middling range, a grenade instead.
+			if st.grenades > 0 and tick >= _grenade_next and tick >= _react_tick and dist > 9.0 and dist < 24.0 \
+					and off < 0.25 and st.throw_left <= 0.0 and rng.randf() < 0.006 * (0.5 + skill):
+				buttons |= InputCmd.GRENADE
+				_grenade_next = tick + rng.randi_range(12, 30) * NetConfig.TICK_RATE
+			if melee:
+				if tick >= _react_tick and dist < def.reach + 0.3 and off < 0.5:
+					buttons |= InputCmd.FIRE
+			elif tick >= _react_tick and off < tolerance and st.reload_left <= 0.0:
 				if def.automatic:
 					if tick >= _pause_until:
 						if tick >= _burst_until:
@@ -211,9 +228,17 @@ func think(tick: int) -> InputCmd:
 		# Top up between fights.
 		if st.reload_left <= 0.0 and st.reserve() > 0 and st.ammo() < def.mag_size * 0.45 and (tick + me.pid) % 30 == 0:
 			buttons |= InputCmd.RELOAD
-		# Out of everything for this gun: swap to the other one.
-		if st.ammo() == 0 and st.reserve() == 0 and (tick + me.pid) % 30 == 0:
-			buttons |= InputCmd.SLOT_B if st.slot == 0 else InputCmd.SLOT_A
+		# Out of everything for this gun: swap to one that has something, or
+		# failing that the knife.
+		if (tick + me.pid) % 30 == 0 and (def.is_melee() or (st.ammo() == 0 and st.reserve() == 0)):
+			if st.ammo_a + st.reserve_a > 0:
+				if st.slot != 0:
+					buttons |= InputCmd.SLOT_A
+			elif st.ammo_b + st.reserve_b > 0:
+				if st.slot != 1:
+					buttons |= InputCmd.SLOT_B
+			elif st.slot != PlayerState.SLOT_MELEE:
+				buttons |= InputCmd.SLOT_C
 		_check_stuck(tick, st, move)
 
 	if tick < _unstick_until:

@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="AttachmentDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/attachment_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Vertical Grip"
+slot = 2
+summary = "Tighter hip fire and less side-to-side. Slower to aim."
+classes = 47
+recoil_yaw = 0.8
+spread_hip = 0.88
+ads_time = 1.05
+shape = 0

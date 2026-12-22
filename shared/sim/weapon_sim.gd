@@ -4,11 +4,15 @@ extends RefCounted
 ## Deterministic like PlayerMotor, so the client can predict its own shots.
 
 const SPRINT_FIRE_GATE := 0.25
+## A throw takes this long, and the grenade leaves the hand when this much of
+## it is left.
+const THROW_TIME := 0.55
+const THROW_RELEASE := 0.3
 
 
 static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Array) -> void:
 	var pressed := cmd.buttons & ~st.prev_buttons
-	var def := WeaponDB.get_def(st.weapon_id())
+	var def := st.def()
 
 	# --- switch weapon
 	var want_slot := -1
@@ -16,9 +20,11 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 		want_slot = 0
 	elif pressed & InputCmd.SLOT_B:
 		want_slot = 1
-	if want_slot >= 0 and want_slot != st.slot:
+	elif pressed & InputCmd.SLOT_C and WeaponDB.melee_id >= 0:
+		want_slot = PlayerState.SLOT_MELEE
+	if want_slot >= 0 and want_slot != st.slot and st.throw_left <= 0.0:
 		st.slot = want_slot
-		def = WeaponDB.get_def(st.weapon_id())
+		def = st.def()
 		st.equip_left = def.equip_time
 		st.reload_left = 0.0
 		st.cooldown = 0.0
@@ -26,7 +32,24 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 	st.equip_left = maxf(st.equip_left - dt, 0.0)
 
 	var mantling := st.mantle_left > 0.0
-	var ready := st.equip_left <= 0.0 and not mantling
+
+	# --- throw a grenade
+	if st.throw_left > 0.0:
+		var before := st.throw_left
+		st.throw_left = maxf(st.throw_left - dt, 0.0)
+		if before > THROW_RELEASE and st.throw_left <= THROW_RELEASE and st.grenades > 0:
+			st.grenades -= 1
+			var ev := ShotEvent.new()
+			ev.origin = st.eye_pos()
+			ev.dir = DetRng.cone(st.yaw, st.pitch, 0.0, 0)
+			ev.weapon = WeaponDB.grenade_id
+			ev.throw = true
+			shots.append(ev)
+	elif (pressed & InputCmd.GRENADE) != 0 and st.grenades > 0 and st.equip_left <= 0.0 and not mantling:
+		st.throw_left = THROW_TIME
+		st.reload_left = 0.0
+
+	var ready := st.equip_left <= 0.0 and not mantling and st.throw_left <= 0.0
 
 	# --- reload
 	var room := capacity(st, def)
@@ -42,14 +65,14 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 			st.reload_left = def.reload_time
 
 	# --- aim
-	var want_aim := (cmd.buttons & InputCmd.AIM) != 0 and ready and st.reload_left <= 0.0
+	var want_aim := (cmd.buttons & InputCmd.AIM) != 0 and ready and st.reload_left <= 0.0 and not def.is_melee()
 	st.aim_t = move_toward(st.aim_t, 1.0 if want_aim else 0.0, dt / def.ads_time)
 
 	# --- fire
 	st.cooldown -= dt
 	var trigger := (cmd.buttons & InputCmd.FIRE) != 0 if def.automatic else (pressed & InputCmd.FIRE) != 0
 	if trigger and ready and st.reload_left <= 0.0 and st.cooldown <= 0.0 \
-			and st.sprint_t <= SPRINT_FIRE_GATE and st.ammo() > 0:
+			and (st.sprint_t <= SPRINT_FIRE_GATE or def.is_melee()) and st.ammo() > 0:
 		var sub_t := clampf(-st.cooldown, 0.0, dt)
 		st.cooldown = -sub_t + def.shot_interval()
 		st.set_ammo(st.ammo() - 1)
@@ -61,6 +84,7 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 			ev.origin = eye
 			ev.dir = DetRng.cone(st.yaw, st.pitch, angle, DetRng.hash3(pid, st.shots, pellet))
 			ev.weapon = def.id
+			ev.mods = def.mods
 			ev.sub_t = sub_t
 			ev.first = pellet == 0
 			shots.append(ev)

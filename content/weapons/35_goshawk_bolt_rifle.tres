@@ -1,0 +1,51 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Goshawk Bolt Rifle"
+slot_type = 0
+weapon_class = 3
+summary = "Bolt action. One shot to the head."
+ammo_type = "7.62 mm"
+automatic = false
+action = 1
+rpm = 46.0
+mag_size = 5
+reserve = 30
+reload_time = 3.1
+equip_time = 0.7
+damage_near = 92.0
+damage_far = 80.0
+range_near = 60.0
+range_far = 200.0
+head_mult = 2.2
+legs_mult = 0.8
+muzzle_velocity = 940.0
+spread_hip = 5.0
+spread_ads = 0.0
+spread_move = 3.0
+spread_air = 7.0
+ads_time = 0.32
+ads_fov = 45.0
+ads_move_mult = 0.5
+move_mult = 0.93
+recoil_pitch = 3.6
+recoil_yaw = 0.6
+recoil_recover = 5.0
+kick_back = 0.13
+kick_up = 5.5
+body_size = Vector3(0.056, 0.09, 0.5)
+barrel_length = 0.6
+barrel_radius = 0.015
+stock_length = 0.32
+mag_dims = Vector3(0.03, 0.07, 0.07)
+color_body = Color(0.3, 0.23, 0.16, 1)
+color_accent = Color(0.7, 0.72, 0.75, 1)
+sound_set = "bolt"
+sound_pitch = 0.7
+sound_body = 0.9
+sound_tail = 0.6
+attach_slots = 3
+attach_default = PackedStringArray("Long Scope")

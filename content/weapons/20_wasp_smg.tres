@@ -6,6 +6,9 @@
 script = ExtResource("1")
 display_name = "Wasp SMG"
 slot_type = 0
+weapon_class = 1
+summary = "Fast and light. Best up close."
+ammo_type = "9 mm"
 automatic = true
 rpm = 900.0
 mag_size = 28
@@ -37,6 +40,7 @@ stock_length = 0.16
 mag_dims = Vector3(0.03, 0.2, 0.045)
 color_body = Color(0.2, 0.21, 0.23, 1)
 color_accent = Color(0.93, 0.78, 0.2, 1)
+sound_set = "smg"
 sound_pitch = 1.3
 sound_body = 0.35
 sound_tail = 0.16

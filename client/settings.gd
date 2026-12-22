@@ -8,8 +8,13 @@ static var player_name := "Player"
 static var sensitivity := 1.0
 static var fov := 80.0
 static var volume := 0.8
+## How much the view bobs with each step: 0 is none, 1 the normal amount.
+static var view_bob := 1.0
 static var last_address := "127.0.0.1"
 static var primary := "" ## display name of the preferred primary weapon
+static var sidearm := ""
+## Attachments chosen for each weapon: weapon name -> [sight, barrel, grip] names.
+static var attachments := {}
 static var bots := 10
 static var bot_skill := 0.5
 static var _loaded := false
@@ -24,9 +29,14 @@ static func load_settings() -> void:
 		return
 	player_name = cfg.get_value("player", "name", player_name)
 	primary = cfg.get_value("player", "primary", primary)
+	sidearm = cfg.get_value("player", "sidearm", sidearm)
+	var saved: Variant = cfg.get_value("player", "attachments", {})
+	if saved is Dictionary:
+		attachments = saved
 	sensitivity = clampf(cfg.get_value("input", "sensitivity", sensitivity), 0.05, 10.0)
 	fov = clampf(cfg.get_value("video", "fov", fov), 60.0, 110.0)
 	volume = clampf(cfg.get_value("audio", "volume", volume), 0.0, 1.0)
+	view_bob = clampf(cfg.get_value("video", "view_bob", view_bob), 0.0, 2.0)
 	last_address = cfg.get_value("net", "last_address", last_address)
 	bots = clampi(cfg.get_value("quickplay", "bots", bots), 0, NetConfig.MAX_PLAYERS)
 	bot_skill = clampf(cfg.get_value("quickplay", "bot_skill", bot_skill), 0.0, 1.0)
@@ -36,13 +46,49 @@ static func save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("player", "name", player_name)
 	cfg.set_value("player", "primary", primary)
+	cfg.set_value("player", "sidearm", sidearm)
+	cfg.set_value("player", "attachments", attachments)
 	cfg.set_value("input", "sensitivity", sensitivity)
 	cfg.set_value("video", "fov", fov)
 	cfg.set_value("audio", "volume", volume)
+	cfg.set_value("video", "view_bob", view_bob)
 	cfg.set_value("net", "last_address", last_address)
 	cfg.set_value("quickplay", "bots", bots)
 	cfg.set_value("quickplay", "bot_skill", bot_skill)
 	cfg.save(PATH)
+
+
+## The attachments saved for a weapon, or the ones it comes with.
+static func mods_for(weapon_id: int) -> int:
+	var def := WeaponDB.get_def(weapon_id)
+	var names: Variant = attachments.get(def.display_name)
+	if not (names is Array):
+		return WeaponDB.default_mods(weapon_id)
+	var mods := 0
+	for n: Variant in names:
+		var att := WeaponDB.find_attachment(str(n))
+		if att != null:
+			mods = WeaponDB.with_mod(mods, att.slot, att.index)
+	return WeaponDB.clean_mods(weapon_id, mods)
+
+
+static func set_mods(weapon_id: int, mods: int) -> void:
+	var names: Array = []
+	for slot in AttachmentDef.SLOT_COUNT:
+		var att := WeaponDB.attachment(slot, WeaponDB.mod_index(mods, slot))
+		names.append(att.display_name if att != null else "")
+	attachments[WeaponDB.get_def(weapon_id).display_name] = names
+
+
+## The saved loadout as the server wants it: [primary, mods, sidearm, mods].
+static func loadout() -> PackedInt32Array:
+	var p := WeaponDB.find(primary)
+	if not WeaponDB.primaries.has(p):
+		p = WeaponDB.primaries[0]
+	var s := WeaponDB.find(sidearm)
+	if not WeaponDB.sidearms.has(s):
+		s = WeaponDB.sidearms[0]
+	return PackedInt32Array([p, mods_for(p), s, mods_for(s)])
 
 
 static func apply_volume() -> void:

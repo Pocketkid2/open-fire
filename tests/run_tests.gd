@@ -28,6 +28,12 @@ func _run() -> void:
 	_test_rng()
 	_test_hitboxes()
 	_test_weapons()
+	_test_attachments()
+	_test_ammo_drops()
+	_test_melee()
+	_test_grenades()
+	_test_server_rules()
+	_test_build_id()
 	_test_standing()
 	_test_walk_and_sprint()
 	_test_wall()
@@ -198,6 +204,7 @@ func _test_weapons() -> void:
 	PlayerSim.step(st, c, _probe, DT, 0, shots)
 	check(st.reload_left == 0.0 and st.reserve() == reserve_before, "cannot reload a gun that is already full plus one")
 	_test_chamber(carbine)
+	_test_point_blank()
 	# Switch to the sidearm: semi-auto fires once per press.
 	c = make_cmd(st, 0, 0, InputCmd.SLOT_B)
 	PlayerSim.step(st, c, _probe, DT, 0, shots)
@@ -215,6 +222,434 @@ func _test_weapons() -> void:
 	# Empty the magazine and check the automatic reload.
 	run(st, 400, 0, 0, InputCmd.FIRE, shots)
 	check(shots.size() > carbine.mag_size, "auto-reloads when the magazine runs dry (%d shots)" % shots.size())
+
+
+## Every bullet must be tested from the muzzle on, however far into the tick
+## it was fired: someone standing right in front of the gun is hit.
+func _test_point_blank() -> void:
+	var st := make_state(Vector3(-46, 0, 0))
+	run(st, 5)
+	var shots: Array = []
+	run(st, 30, 0, 0, InputCmd.FIRE, shots)
+	var missed := 0
+	var max_sub := 0.0
+	for ev: ShotEvent in shots:
+		max_sub = maxf(max_sub, ev.sub_t)
+		var hit := false
+		for metres: float in [1.0, 3.0, 8.0]:
+			var feet: Vector3 = ev.origin + ev.dir * metres - Vector3(0.0, 1.2, 0.0)
+			var b := Projectile.from_shot(ev, 0, 0, 0.0)
+			hit = false
+			for i in 3:
+				b.advance(DT)
+				if Hitbox.test(feet, 0.0, b.seg_from, b.seg_to) >= 0.0:
+					hit = true
+					break
+			if not hit:
+				break
+		if not hit:
+			missed += 1
+	check(shots.size() >= 5 and max_sub > 0.0, "a burst includes shots fired part-way through a tick (%d shots)" % shots.size())
+	check(missed == 0, "every one of them hits a target 1, 3 and 8 m from the muzzle (%d of %d missed)" % [missed, shots.size()])
+
+
+func _test_attachments() -> void:
+	print("attachments")
+	var carbine := WeaponDB.find("Kestrel Carbine")
+	var shotgun := WeaponDB.find("Bramble Shotgun")
+	var revolver := WeaponDB.find("Ridgeback Revolver")
+	var supp := WeaponDB.find_attachment("Suppressor")
+	var grip := WeaponDB.find_attachment("Vertical Grip")
+	var long_scope := WeaponDB.find_attachment("Long Scope")
+	check(carbine >= 0 and shotgun >= 0 and revolver >= 0 and supp != null and grip != null and long_scope != null, "the weapons and attachments the tests use exist")
+	var mods := WeaponDB.with_mod(WeaponDB.with_mod(0, supp.slot, supp.index), grip.slot, grip.index)
+	check(WeaponDB.mod_index(mods, supp.slot) == supp.index and WeaponDB.mod_index(mods, grip.slot) == grip.index and mods < 32768, "attachment choices pack into 15 bits")
+	var plain := WeaponDB.get_def(carbine)
+	var fitted := WeaponDB.get_def(carbine, mods)
+	check(fitted.suppressed and not plain.suppressed, "a suppressor makes the fitted copy suppressed and leaves the original alone")
+	check(fitted.recoil_pitch < plain.recoil_pitch and fitted.id == plain.id, "a grip lowers recoil on the same weapon id")
+	check(WeaponDB.get_def(carbine, mods) == fitted, "fitted definitions are cached")
+	var bad := WeaponDB.with_mod(mods, long_scope.slot, long_scope.index)
+	check(WeaponDB.mod_index(WeaponDB.clean_mods(carbine, bad), long_scope.slot) == 0, "a scope the carbine cannot take is stripped")
+	check(WeaponDB.mod_index(WeaponDB.clean_mods(carbine, bad), supp.slot) == supp.index, "and what it can take is kept")
+	check(WeaponDB.clean_mods(shotgun, mods) & (WeaponDB.MOD_MASK << (grip.slot * WeaponDB.MOD_BITS)) == 0, "the shotgun has no grip slot")
+	check(WeaponDB.clean_mods(carbine, 32767) == WeaponDB.clean_mods(carbine, WeaponDB.clean_mods(carbine, 32767)), "cleaning nonsense is stable")
+	for id in WeaponDB.defs.size():
+		var d := WeaponDB.default_mods(id)
+		if d != WeaponDB.clean_mods(id, d):
+			check(false, "%s has a default attachment it cannot take" % WeaponDB.get_def(id).display_name)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var ok := true
+	for i in 200:
+		var id := i % WeaponDB.defs.size()
+		var m := WeaponDB.random_mods(id, rng)
+		ok = ok and m == WeaponDB.clean_mods(id, m)
+	check(ok, "random bot fits are always valid")
+
+	# A fitted weapon in the simulation: the state carries the mods.
+	var st := PlayerState.new()
+	PlayerSim.spawn(st, Vector3(-46, 0, 0), 0.0, carbine, revolver, mods, 0)
+	st.equip_left = 0.0
+	var shots: Array = []
+	run(st, 3, 0, 0, InputCmd.FIRE, shots)
+	check(not shots.is_empty() and shots[0].mods == mods and st.def().suppressed, "shots carry the shooter's attachments")
+	# The revolver keeps nothing in a chamber beyond its cylinder.
+	st.slot = 1
+	st.ammo_b = 2
+	var c := make_cmd(st, 0, 0, InputCmd.RELOAD)
+	PlayerSim.step(st, c, _probe, DT, 0, shots)
+	run(st, int(WeaponDB.get_def(revolver).reload_time * 60.0) + 3)
+	check(st.ammo_b == WeaponDB.get_def(revolver).mag_size, "a revolver reloads to its cylinder and no more (%d)" % st.ammo_b)
+
+
+func _test_ammo_drops() -> void:
+	print("ammo drops")
+	var carbine := WeaponDB.find("Kestrel Carbine")
+	var lmg := WeaponDB.find("Badger LMG")
+	var dmr := WeaponDB.find("Longreach DMR")
+	var pistol := WeaponDB.find("Pocket Nine")
+	var smg := WeaponDB.find("Wasp SMG")
+	var dead := PlayerState.new()
+	PlayerSim.spawn(dead, Vector3(-40, 0, 0), 0.0, lmg, pistol)
+	var drop := AmmoDrop.from_state(dead, 7, 100)
+	var total: int = drop.rounds[0]
+	check(total == WeaponDB.get_def(lmg).max_rounds() and drop.rounds[1] == WeaponDB.get_def(pistol).max_rounds(), "a drop holds everything its owner carried")
+
+	var me := PlayerState.new()
+	PlayerSim.spawn(me, Vector3(-40, 0, 1), 0.0, carbine, pistol)
+	check(drop.offer(me) == PackedInt32Array([0, 0]), "nothing is offered to someone already full")
+	me.reserve_a = 10
+	me.ammo_a = 5
+	var want := WeaponDB.get_def(carbine).max_rounds() - 15
+	check(drop.offer(me)[0] == want, "the same calibre is offered, up to what fits (%d)" % want)
+	var before := me.reserve_a
+	var got := drop.take(me)
+	check(got[0] == want and me.reserve_a == before + want and drop.rounds[0] == total - want, "taking moves exactly that many rounds")
+	check(drop.offer(me) == PackedInt32Array([0, 0]), "and then there is no room for more")
+
+	var other := PlayerState.new()
+	PlayerSim.spawn(other, Vector3(-40, 0, 1), 0.0, dmr, pistol)
+	other.reserve_a = 0
+	check(drop.offer(other)[0] == 0, "a different calibre is not offered")
+	# 9 mm from a pistol feeds a 9 mm SMG.
+	var third := PlayerState.new()
+	PlayerSim.spawn(third, Vector3(-40, 0, 1), 0.0, smg, pistol)
+	third.reserve_a = 0
+	third.reserve_b = 0
+	var offer := drop.offer(third)
+	check(offer[0] + offer[1] == drop.rounds[1] and offer[0] > 0, "a sidearm's rounds can go to a primary of the same calibre")
+
+	check(drop.in_reach(Vector3(-40, 0, 2)) and not drop.in_reach(Vector3(-40, 0, 4)) and not drop.in_reach(Vector3(-40, 3, 0)), "reach is a couple of metres, on the same level")
+	check(not drop.expired(100 + AmmoDrop.LIFE_TICKS) and drop.expired(101 + AmmoDrop.LIFE_TICKS), "drops expire")
+	var w := StreamPeerBuffer.new()
+	drop.write(w, 400)
+	var r := StreamPeerBuffer.new()
+	r.data_array = w.data_array
+	var back := AmmoDrop.read(r, 5000)
+	check(back.id == 7 and back.pos == drop.pos and back.rounds == drop.rounds and back.weapons == drop.weapons and back.born_tick == 5000 - 300, "a drop survives the wire, age included")
+	# With the knife out, the gun left on the ground is the primary.
+	dead.slot = PlayerState.SLOT_MELEE
+	check(AmmoDrop.from_state(dead, 8, 0).held_weapon() == lmg, "dying with the knife out drops the primary")
+
+
+func _test_melee() -> void:
+	print("melee")
+	check(WeaponDB.melee_id >= 0, "there is a melee weapon")
+	var knife := WeaponDB.get_def(WeaponDB.melee_id)
+	check(not WeaponDB.primaries.has(knife.id) and not WeaponDB.sidearms.has(knife.id), "it is not offered as a primary or sidearm")
+	var st := make_state(Vector3(-46, 0, 0))
+	var shots: Array = []
+	var c := make_cmd(st, 0, 0, InputCmd.SLOT_C)
+	PlayerSim.step(st, c, _probe, DT, 0, shots)
+	check(st.slot == PlayerState.SLOT_MELEE and st.weapon_id() == knife.id and st.equip_left > 0.0, "the third slot is the knife")
+	run(st, 20)
+	var ammo := [st.ammo_a, st.reserve_a, st.ammo_b, st.reserve_b]
+	run(st, 60, 0, 0, InputCmd.FIRE, shots)
+	check(absf(shots.size() - knife.rpm / 60.0) <= 1.0, "holding the trigger swings %d times a second" % shots.size())
+	check(ammo == [st.ammo_a, st.reserve_a, st.ammo_b, st.reserve_b] and st.reload_left == 0.0, "swinging uses no ammunition and never reloads")
+	run(st, 30, 0, 0, InputCmd.AIM)
+	check(st.aim_t == 0.0, "a knife cannot be aimed")
+	run(st, 60, 127, 0, InputCmd.SPRINT)
+	check(hspeed(st) > PlayerMotor.SPRINT_SPEED * 1.05, "running with the knife out is faster (%.2f m/s)" % hspeed(st))
+	shots.clear()
+	run(st, 3, 127, 0, InputCmd.SPRINT | InputCmd.FIRE, shots)
+	check(shots.size() == 1, "a swing lands straight out of a sprint")
+
+	# The swing is a bullet that stops at arm's length.
+	var ev: ShotEvent = shots[0]
+	var b := Projectile.from_shot(ev, 0, 0, 0.0)
+	var reached := 0.0
+	for i in 6:
+		b.advance(DT)
+		if b.dead:
+			break
+		reached += b.seg_from.distance_to(b.seg_to)
+		b.distance += b.seg_from.distance_to(b.seg_to)
+	check(near(reached, knife.reach, 0.01) and b.dead, "the swing reaches %.2f m and no further" % reached)
+	var target := ev.origin + ev.dir * 1.5 - Vector3(0.0, 1.2, 0.0)
+	b = Projectile.from_shot(ev, 0, 0, 0.0)
+	b.advance(DT)
+	check(Hitbox.test(target, 0.0, b.seg_from, b.seg_to) >= 0.0, "someone 1.5 m ahead is hit")
+	check(Hitbox.test(target + ev.dir * 1.6, 0.0, b.seg_from, b.seg_to) < 0.0, "someone 3.1 m ahead is not")
+	check(knife.damage_near * knife.back_mult >= PlayerState.MAX_HEALTH and knife.damage_near < PlayerState.MAX_HEALTH, "from behind it kills outright; from the front it takes two")
+	c = make_cmd(st, 0, 0, InputCmd.SLOT_A)
+	PlayerSim.step(st, c, _probe, DT, 0, shots)
+	check(st.slot == 0, "and back to the primary")
+
+
+func _test_grenades() -> void:
+	print("grenades")
+	check(WeaponDB.grenade_id >= 0, "there is a grenade")
+	var def := WeaponDB.get_def(WeaponDB.grenade_id)
+	var st := make_state(Vector3(-46, 0, 0))
+	check(st.grenades == def.reserve and st.grenades > 0, "a fresh life carries %d" % st.grenades)
+	var events: Array = []
+	var c := make_cmd(st, 0, 0, InputCmd.GRENADE)
+	PlayerSim.step(st, c, _probe, DT, 0, events)
+	check(st.throw_left > 0.0 and events.is_empty() and st.grenades == def.reserve, "pressing the key starts the throw; nothing has left the hand yet")
+	var fired: Array = []
+	run(st, 8, 0, 0, InputCmd.FIRE, fired)
+	check(fired.is_empty(), "the gun cannot fire during a throw")
+	var release_tick := -1
+	for i in 60:
+		var before := events.size()
+		c = make_cmd(st, 0, 0, InputCmd.GRENADE) # still holding the key down
+		c.seq = i
+		PlayerSim.step(st, c, _probe, DT, 0, events)
+		if events.size() > before and release_tick < 0:
+			release_tick = i
+	check(events.size() == 1 and events[0].throw and events[0].weapon == def.id, "exactly one grenade leaves the hand per key press")
+	check(st.grenades == def.reserve - 1 and st.throw_left == 0.0, "and the count goes down by one")
+	c = make_cmd(st)
+	PlayerSim.step(st, c, _probe, DT, 0, events)
+	for n in def.reserve + 2:
+		c = make_cmd(st, 0, 0, InputCmd.GRENADE)
+		PlayerSim.step(st, c, _probe, DT, 0, events)
+		run(st, 50, 0, 0, 0, events)
+	check(st.grenades == 0 and events.size() == def.reserve, "no more throws than grenades carried (%d thrown)" % events.size())
+	fired.clear()
+	run(st, 10, 0, 0, InputCmd.FIRE, fired)
+	check(not fired.is_empty(), "afterwards the gun works again")
+
+	# Flight: thrown level across open floor, it lands, bounces and stops.
+	var ev := ShotEvent.new()
+	ev.origin = Vector3(-46, 1.6, 0)
+	ev.dir = Vector3(1, 0, 0)
+	ev.weapon = def.id
+	ev.throw = true
+	var g := Grenade.thrown(ev, Vector3.ZERO, _probe, 1, 0, 0)
+	check(g.fuse == roundi(def.fuse * 60.0) and g.vel.x > 10.0 and g.vel.y > 0.0, "thrown forward and a little up, with the fuse running")
+	var bounces := 0
+	var highest := g.pos.y
+	var lowest := g.pos.y
+	var ticks := 0
+	while g.fuse > 0:
+		g.step(_probe, DT)
+		ticks += 1
+		if g.bounced > 0.0:
+			bounces += 1
+		highest = maxf(highest, g.pos.y)
+		lowest = minf(lowest, g.pos.y)
+	check(ticks == roundi(def.fuse * 60.0), "the fuse runs for %.1f s" % def.fuse)
+	check(bounces >= 2, "it bounces (%d times)" % bounces)
+	check(lowest > 0.0 and g.pos.y < 0.2, "it never goes through the floor and ends up on it (y=%.2f)" % g.pos.y)
+	check(g.pos.x > -40.0 and g.pos.x < -22.0, "it travels a sensible distance (%.1f m)" % (g.pos.x + 46.0))
+	check(g.vel.length() < 3.0, "and has all but stopped by the time it goes off (%.2f m/s)" % g.vel.length())
+	# Against a wall it comes back.
+	ev.origin = Vector3(-49.0, 1.6, 0)
+	ev.dir = Vector3(-1, 0, 0)
+	g = Grenade.thrown(ev, Vector3.ZERO, _probe, 2, 0, 0)
+	var min_x := g.pos.x
+	while g.fuse > 0:
+		g.step(_probe, DT)
+		min_x = minf(min_x, g.pos.x)
+	check(g.pos.x > min_x + 0.5 and min_x > -52.5, "a wall sends it back (turned at x=%.2f, ended at x=%.2f)" % [min_x, g.pos.x])
+	# The same throw twice lands in the same place: clients can draw it themselves.
+	var a := Grenade.thrown(ev, Vector3(2, 0, 1), _probe, 3, 0, 0)
+	var b := Grenade.thrown(ev, Vector3(2, 0, 1), _probe, 3, 0, 0)
+	var w := StreamPeerBuffer.new()
+	b.write(w)
+	var r := StreamPeerBuffer.new()
+	r.data_array = w.data_array
+	b = Grenade.read(r)
+	while a.fuse > 0:
+		a.step(_probe, DT)
+		b.step(_probe, DT)
+	check(a.pos.distance_to(b.pos) < 0.001, "a grenade rebuilt from the wire follows the same path")
+
+	check(Grenade.blast_damage(def, 0.5) >= PlayerState.MAX_HEALTH, "the blast kills at arm's length")
+	check(Grenade.blast_damage(def, def.range_far) == 0.0 and Grenade.blast_damage(def, def.range_far + 5.0) == 0.0, "and does nothing beyond %.1f m" % def.range_far)
+	var mid := Grenade.blast_damage(def, 4.0)
+	check(mid > 20.0 and mid < PlayerState.MAX_HEALTH, "in between it wounds (%.0f at 4 m)" % mid)
+
+
+## The server's own rulings, on a real GameServer driven by hand: knife hits,
+## blasts, cover, team mates, and picking up ammunition.
+func _test_server_rules() -> void:
+	print("server rules")
+	var srv := GameServer.new()
+	srv.port = 27931
+	srv.fill = 0
+	root.add_child(srv)
+	srv.set_physics_process(false)
+	var a := srv._add_player("A", true, 0)
+	var b := srv._add_player("B", true, 0)
+	var mate := srv._add_player("Mate", true, 0)
+	check(a.team != b.team and mate.team == a.team, "three players: two on one team, one on the other")
+	var east := -PI * 0.5 # facing +X
+	var put := func(p: ServerPlayer, pos: Vector3, yaw: float) -> void:
+		PlayerSim.spawn(p.state, pos, yaw, WeaponDB.primaries[0], WeaponDB.sidearms[0])
+		p.state.equip_left = 0.0
+		p.protect_until = 0
+		p.record(srv.tick)
+	var swing := func(p: ServerPlayer) -> void:
+		# Let the last swing finish, then one tick with the trigger down.
+		for i in 45:
+			srv.tick += 1
+			srv._sim(p, make_cmd(p.state))
+		srv.tick += 1
+		for q: ServerPlayer in srv.players.values():
+			q.record(srv.tick)
+		srv._sim(p, make_cmd(p.state, 0, 0, InputCmd.FIRE))
+		srv._step_projectiles()
+		srv._step_projectiles()
+
+	# --- knife
+	var knife := WeaponDB.get_def(WeaponDB.melee_id)
+	put.call(a, Vector3(-46, 0, 0), east)
+	put.call(b, Vector3(-44.5, 0, 0), -east) # facing A
+	put.call(mate, Vector3(-46, 0, 30), east)
+	a.state.slot = PlayerState.SLOT_MELEE
+	swing.call(a)
+	check(b.state.health == PlayerState.MAX_HEALTH - roundi(knife.damage_near), "a knife in the front takes %d (health %d)" % [roundi(knife.damage_near), b.state.health])
+	put.call(b, Vector3(-44.5, 0, 0.45), -east)
+	swing.call(a)
+	check(b.state.health < PlayerState.MAX_HEALTH, "it lands on someone a little off the aim line")
+	put.call(b, Vector3(-42.9, 0, 0), -east)
+	swing.call(a)
+	check(b.state.health == PlayerState.MAX_HEALTH, "but not on someone 3.1 m away")
+	put.call(b, Vector3(-44.5, 0, 0), east) # back turned
+	var kills_before := a.kills
+	swing.call(a)
+	check(not b.state.alive and a.kills == kills_before + 1 and srv.total_deaths_by[1] == 1, "from behind it kills outright, and the kill is credited")
+	put.call(mate, Vector3(-44.5, 0, 0), east)
+	swing.call(a)
+	check(mate.state.health == PlayerState.MAX_HEALTH, "a team mate is never cut")
+
+	# --- ammunition: B's drop is where B fell
+	check(srv.drops.size() == 1, "the dead player left a drop")
+	put.call(mate, Vector3(-46, 0, 30), east)
+	a.state.slot = 0
+	a.state.reserve_a = 0
+	a.state.pos = Vector3(-46, 0, 6)
+	var cmd := make_cmd(a.state, 0, 0, InputCmd.USE)
+	srv._sim(a, cmd)
+	check(a.state.reserve_a == 0, "out of reach, the key does nothing")
+	a.state.pos = Vector3(-44.5, 0, 0.8)
+	srv._sim(a, make_cmd(a.state))
+	srv._sim(a, make_cmd(a.state, 0, 0, InputCmd.USE))
+	check(a.state.reserve_a == WeaponDB.get_def(a.state.wpn_a).reserve and srv.total_looted == 1, "in reach, it refills the reserve (%d)" % a.state.reserve_a)
+
+	# --- grenades
+	var frag := WeaponDB.get_def(WeaponDB.grenade_id)
+	var blast := func(at: Vector3) -> void:
+		var g := Grenade.new()
+		g.id = 99
+		g.owner = a.pid
+		g.team = a.team
+		g.weapon = frag.id
+		g.pos = at
+		g.fuse = 1
+		g.resting = true
+		srv.grenades.append(g)
+		srv._step_grenades()
+	put.call(a, Vector3(-40, 0, 4.5), east)
+	put.call(b, Vector3(-40, 0, -4.0), east)
+	put.call(mate, Vector3(-40, 0, 1.5), east)
+	blast.call(Vector3(-40, 0.07, 0))
+	check(b.state.alive and b.state.health < 80 and b.state.health > 0, "a blast 4 m away wounds an enemy (health %d)" % b.state.health)
+	check(mate.state.health == PlayerState.MAX_HEALTH, "and does not touch a team mate standing closer")
+	check(a.state.health < PlayerState.MAX_HEALTH and a.state.health > b.state.health, "but does hurt whoever threw it, less from further off (health %d)" % a.state.health)
+	check(srv.grenades.is_empty(), "the grenade is gone afterwards")
+	put.call(b, Vector3(-40, 0, 0.3), east)
+	put.call(a, Vector3(-40, 0, 30), east)
+	var deaths_before := b.deaths
+	blast.call(Vector3(-40, 0.07, 0))
+	check(not b.state.alive and b.deaths == deaths_before + 1 and srv.total_deaths_by[2] == 1, "on top of it, it kills")
+	put.call(b, Vector3(-40, 0, 9.0), east)
+	blast.call(Vector3(-40, 0.07, 0))
+	check(b.state.health == PlayerState.MAX_HEALTH, "nine metres off, nothing")
+	put.call(a, Vector3(-40, 0, 0.3), east)
+	blast.call(Vector3(-40, 0.07, 0))
+	check(not a.state.alive and a.kills == kills_before + 2, "your own grenade can kill you, and that scores nothing")
+
+	# Cover: the same distance, with a 2.6 m container in between.
+	var victim_at := Vector3(-22, 0, 9.2)
+	var behind := Vector3.INF
+	var z := 7.0
+	while z > 2.0 and not behind.is_finite():
+		var at := Vector3(-22, 0.07, z)
+		var hidden := true
+		for h: float in [0.15, 1.2, 1.6]:
+			hidden = hidden and not _probe.line_clear(at + Vector3(0, 0.12, 0), victim_at + Vector3(0, h, 0))
+		if hidden and _probe.ray(at + Vector3(0, 1.0, 0), at + Vector3(0, 0.05, 0)).is_empty():
+			behind = at
+		z -= 0.25
+	check(behind.is_finite() and behind.distance_to(victim_at) < frag.range_far, "found a spot behind the container within blast range (%.1f m away)" % behind.distance_to(victim_at))
+	if behind.is_finite():
+		put.call(b, victim_at, east)
+		put.call(a, Vector3(-46, 0, 30), east)
+		blast.call(behind)
+		check(b.state.health == PlayerState.MAX_HEALTH, "solid cover stops the blast completely")
+
+	# --- who may join
+	var hello := func(peer: int, protocol: int, build: String) -> void:
+		var w := Protocol.writer(Protocol.C_HELLO)
+		w.put_u16(protocol)
+		w.put_utf8_string(build)
+		w.put_utf8_string("Guest")
+		Protocol.put_loadout(w, WeaponDB.primaries[0], 0, WeaponDB.sidearms[0], 0)
+		var r := Protocol.reader(w.data_array)
+		r.get_u8()
+		srv._on_hello(peer, r)
+	var guests := func() -> int:
+		var n := 0
+		for p: ServerPlayer in srv.players.values():
+			if not p.is_bot:
+				n += 1
+		return n
+	hello.call(901, NetConfig.PROTOCOL_VERSION, BuildInfo.version() + "-0badc0de")
+	check(guests.call() == 0 and srv.total_refused == 1, "a client running a different build is refused")
+	hello.call(902, NetConfig.PROTOCOL_VERSION, "9.9.9-" + BuildInfo.id().get_slice("-", 1))
+	check(guests.call() == 0 and srv.total_refused == 2, "so is the same files under a different version number")
+	hello.call(903, NetConfig.PROTOCOL_VERSION + 1, BuildInfo.id())
+	check(guests.call() == 0 and srv.total_refused == 3, "and one that speaks a different protocol")
+	hello.call(904, NetConfig.PROTOCOL_VERSION, BuildInfo.id())
+	check(guests.call() == 1 and srv.total_refused == 3, "a client running the same build is let in")
+	srv.transport.queue_free()
+	srv.queue_free()
+
+
+func _test_build_id() -> void:
+	print("build id")
+	var id := BuildInfo.id()
+	var mark := BuildInfo.fingerprint()
+	check(mark.length() == 8 and mark.is_valid_hex_number(), "the fingerprint is eight hex digits (%s)" % mark)
+	check(id == "%s-%s" % [BuildInfo.version(), mark], "the id is the version number and the fingerprint (%s)" % id)
+	check(BuildInfo.fingerprint() == mark, "and comes out the same every time")
+	var files := BuildInfo.files()
+	var has := func(path: String) -> bool: return files.has(path)
+	check(has.call("res://shared/sim/player_motor.gd") and has.call("res://server/game_server.gd")
+			and has.call("res://client/game_client.gd") and has.call("res://content/weapons/10_kestrel_carbine.tres")
+			and has.call("res://main.gd"), "it covers the rules, the server, the client and the weapon files (%d files)" % files.size())
+	var strays := 0
+	for f in files:
+		if f.begins_with("res://tests/") or f.begins_with("res://tools/") or f.begins_with("res://assets/") or f.ends_with(".import"):
+			strays += 1
+	check(strays == 0, "and leaves out tests, tools and sound files")
+	check(BuildInfo.tidy("0.1.0-ab12\n[b]x[/b] \u001b[31m") == "0.1.0-ab12bxb31m", "an id from a stranger is stripped to plain characters")
+	check(BuildInfo.tidy("") == "unknown" and BuildInfo.tidy("x".repeat(500)).length() == 40, "and cut to a sane length")
 
 
 func _test_standing() -> void:
@@ -243,6 +678,10 @@ func _test_walk_and_sprint() -> void:
 	st = make_state(Vector3(-46, 0, 0))
 	run(st, 60, 127, 127)
 	check(near(hspeed(st), PlayerMotor.WALK_SPEED, 0.05), "diagonal movement is not faster (%.2f)" % hspeed(st))
+	for dir: Array in [[-127, 0, "backwards"], [0, 127, "sideways"]]:
+		st = make_state(Vector3(-40, 0, 0))
+		run(st, 60, dir[0], dir[1], InputCmd.SPRINT)
+		check(st.sprinting and near(hspeed(st), PlayerMotor.SPRINT_SPEED, 0.05), "sprints %s at full speed (%.2f)" % [dir[2], hspeed(st)])
 	st = make_state(Vector3(-46, 0, 0))
 	run(st, 60, 127, 0, InputCmd.CROUCH)
 	check(near(hspeed(st), PlayerMotor.CROUCH_SPEED, 0.05) and st.crouched, "crouch-walk speed %.2f m/s" % hspeed(st))
@@ -466,6 +905,22 @@ func _test_serialization() -> void:
 	var back := PlayerState.new()
 	back.read(r)
 	check(not back.mispredicted(st), "player state survives the wire (%d bytes)" % w.data_array.size())
+	st.grenades = 1
+	st.throw_left = 0.25
+	st.slot = PlayerState.SLOT_MELEE
+	st.snap_floats()
+	w = StreamPeerBuffer.new()
+	st.write(w)
+	r = StreamPeerBuffer.new()
+	r.data_array = w.data_array
+	back.read(r)
+	check(back.grenades == 1 and back.throw_left == st.throw_left and back.slot == PlayerState.SLOT_MELEE and not back.mispredicted(st),
+			"grenade count, throw timer and the melee slot survive the wire")
+	w = StreamPeerBuffer.new()
+	Protocol.put_loadout(w, 3, 1234, 8, 77)
+	r = StreamPeerBuffer.new()
+	r.data_array = w.data_array
+	check(w.data_array.size() == Protocol.LOADOUT_SIZE and Protocol.get_loadout(r) == PackedInt32Array([3, 1234, 8, 77]), "a loadout round-trips in %d bytes" % Protocol.LOADOUT_SIZE)
 	check(back.pos == st.pos and back.vel == st.vel, "positions are exact")
 
 	var c := InputCmd.new()

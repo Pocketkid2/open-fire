@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Frag Grenade"
+slot_type = 3
+weapon_class = 8
+summary = "Thrown. Bounces, then goes off a few seconds later."
+ammo_type = ""
+automatic = false
+mag_size = 0
+chambered = false
+reserve = 2
+damage_near = 140.0
+damage_far = 0.0
+range_near = 1.0
+range_far = 7.0
+head_mult = 1.0
+legs_mult = 1.0
+fuse = 2.6
+throw_speed = 17.0
+color_body = Color(0.23, 0.3, 0.2, 1)
+color_accent = Color(0.75, 0.62, 0.2, 1)
+attach_slots = 0

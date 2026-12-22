@@ -1,9 +1,10 @@
 class_name Autopilot
 extends RefCounted
 ## Drives a client with no human attached, for automated tests. It wanders,
-## jumps, slides, and shoots at any enemy it can see, which exercises
-## prediction, reconciliation and lag-compensated hit registration through the
-## real client code path.
+## jumps, slides, shoots at any enemy it can see, throws the odd grenade, gets
+## the knife out now and then and walks over to pick up ammunition, which
+## exercises prediction, reconciliation and lag-compensated hit registration
+## through the real client code path.
 
 var client: GameClient
 var rng := RandomNumberGenerator.new()
@@ -41,12 +42,27 @@ func drive(input: ClientInput, cmd: InputCmd) -> void:
 		buttons |= InputCmd.RELOAD
 	if rng.randf() < 0.002:
 		buttons |= InputCmd.SLOT_B if st.slot == 0 else InputCmd.SLOT_A
+	elif rng.randf() < 0.0007:
+		buttons |= InputCmd.SLOT_C
+	if st.slot == PlayerState.SLOT_MELEE and rng.randf() < 0.01:
+		buttons |= InputCmd.SLOT_A # not for long: this is a shooting test
+	if not stationary and rng.randf() < 0.004:
+		buttons |= InputCmd.GRENADE
+	# Ammunition lying about: go and get it.
+	var drop := _find_drop(st) if not stationary else null
+	if drop != null:
+		var to_drop := drop.pos - st.pos
+		_heading = atan2(-to_drop.x, -to_drop.z)
+		_move = Vector2(0, 1)
+		buttons &= ~InputCmd.CROUCH
+	if client.loot_drop != null and _tick % 8 == 0:
+		buttons |= InputCmd.USE
 
 	var want_yaw := _heading
 	var want_pitch := 0.0
 	var target := _find_target(st)
 	if target != null:
-		var def := WeaponDB.get_def(st.weapon_id())
+		var def := st.def()
 		var eye := st.eye_pos()
 		var aim := target.chest()
 		var tof := eye.distance_to(aim) / def.muzzle_velocity
@@ -85,6 +101,22 @@ func drive(input: ClientInput, cmd: InputCmd) -> void:
 	if cease_fire:
 		buttons &= ~InputCmd.FIRE
 	cmd.buttons = buttons
+
+
+## The nearest drop holding something this player could use, if it is close.
+func _find_drop(st: PlayerState) -> AmmoDrop:
+	if not st.alive:
+		return null
+	var best: AmmoDrop = null
+	var best_d := 30.0 * 30.0
+	for d: AmmoDrop in client.drops.values():
+		var dist := d.pos.distance_squared_to(st.pos)
+		if dist < best_d and absf(d.pos.y - st.pos.y) < 1.0:
+			var offer := d.offer(st)
+			if offer[0] + offer[1] > 0:
+				best = d
+				best_d = dist
+	return best
 
 
 func _find_target(st: PlayerState) -> ClientPlayer:

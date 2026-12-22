@@ -30,8 +30,8 @@ func _ready() -> void:
 	panel.anchor_bottom = 1.0
 	panel.offset_left = 48
 	panel.offset_right = 48 + 450
-	panel.offset_top = 36
-	panel.offset_bottom = -36
+	panel.offset_top = 24
+	panel.offset_bottom = -24
 	panel.add_theme_stylebox_override("panel", UiKit.box(UiKit.PANEL, 10, 26))
 	add_child(panel)
 
@@ -45,7 +45,7 @@ func _ready() -> void:
 
 	var title := UiKit.label("OPEN FIRE", 54)
 	col.add_child(title)
-	var tag := UiKit.label("Open-source movement shooter · v%s" % ProjectSettings.get_setting("application/config/version", "0.1"), 14, UiKit.ACCENT)
+	var tag := UiKit.label("Open-source movement shooter · build %s" % BuildInfo.id(), 14, UiKit.ACCENT)
 	col.add_child(tag)
 	col.add_child(_gap(8))
 
@@ -86,6 +86,8 @@ func _ready() -> void:
 			func(v: float) -> void: Settings.sensitivity = v))
 	col.add_child(UiKit.slider("Field of view", 60.0, 110.0, 1.0, Settings.fov,
 			func(v: float) -> void: Settings.fov = v, "%.0f"))
+	col.add_child(UiKit.slider("View bob", 0.0, 2.0, 0.1, Settings.view_bob,
+			func(v: float) -> void: Settings.view_bob = v, "%.1f"))
 	col.add_child(UiKit.slider("Volume", 0.0, 1.0, 0.05, Settings.volume,
 			func(v: float) -> void:
 				Settings.volume = v
@@ -99,14 +101,32 @@ func _ready() -> void:
 	_buttons.append(UiKit.button("Quit", func() -> void: quit_game.emit(), 380.0))
 	col.add_child(_buttons[2])
 
-	var hint := UiKit.label("WASD move · Shift sprint · C crouch, or slide from a sprint · Space jump, hold at a ledge to climb\nLeft mouse fire · Right mouse aim · R reload · 1 / 2 switch weapon · Tab scores · Esc menu", 13, UiKit.MUTED)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	add_child(hint)
-	hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	hint.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	hint.offset_right = -24
-	hint.offset_bottom = -18
+	var hint := UiKit.label("WASD move · Shift sprint · C crouch, or slide from a sprint · Space jump, hold at a ledge to climb · Left mouse fire · Right mouse aim · R reload · F take ammo from a fallen player · 1 / 2 switch gun · 3 knife · G grenade · Tab scores · Esc menu", 13, UiKit.MUTED)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size = Vector2(380, 0)
+	col.add_child(hint)
+
+	# Weapons and attachments, on the right.
+	var kit := PanelContainer.new()
+	kit.anchor_left = 1.0
+	kit.anchor_right = 1.0
+	kit.offset_left = -48 - 470
+	kit.offset_right = -48
+	kit.offset_top = 24
+	kit.anchor_bottom = 1.0
+	kit.offset_bottom = -24
+	kit.add_theme_stylebox_override("panel", UiKit.box(UiKit.PANEL, 10, 20))
+	add_child(kit)
+	# Scrolls if the window is too short to show it all.
+	var kit_scroll := ScrollContainer.new()
+	kit_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	kit.add_child(kit_scroll)
+	var kit_col := VBoxContainer.new()
+	kit_col.add_theme_constant_override("separation", 6)
+	kit_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	kit_scroll.add_child(kit_col)
+	kit_col.add_child(UiKit.label("LOADOUT", 18))
+	kit_col.add_child(LoadoutPanel.new())
 
 
 func _gap(h: float) -> Control:

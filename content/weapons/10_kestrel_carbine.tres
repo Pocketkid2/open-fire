@@ -6,6 +6,9 @@
 script = ExtResource("1")
 display_name = "Kestrel Carbine"
 slot_type = 0
+weapon_class = 0
+summary = "All-rounder. Steady at any range."
+ammo_type = "5.56 mm"
 automatic = true
 rpm = 690.0
 mag_size = 30
@@ -35,6 +38,7 @@ stock_length = 0.24
 mag_dims = Vector3(0.034, 0.17, 0.075)
 color_body = Color(0.16, 0.17, 0.19, 1)
 color_accent = Color(0.86, 0.48, 0.18, 1)
+sound_set = "carbine"
 sound_pitch = 1.0
 sound_body = 0.55
 sound_tail = 0.26

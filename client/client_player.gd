@@ -16,6 +16,17 @@ var kills := 0
 var deaths := 0
 var ping := 0
 var model: CharacterModel
+## What they spawned with, announced by the server at each spawn.
+var wpn_a := 0
+var mods_a := 0
+var wpn_b := 0
+var mods_b := 0
+## Set when the server announces this player's death, until the body has been
+## dropped: where the shot came from, what fired it, and what they left behind.
+var death_from := Vector3.INF
+var death_weapon := 0
+var death_headshot := false
+var death_drop := 0
 
 
 ## The name as shown on screen. Bots are marked so nobody mistakes one for a
@@ -133,6 +144,25 @@ func _take(i: int) -> void:
 	flags = _flags[i]
 	alive = flags & PlayerState.F_ALIVE != 0
 	spawn_count = _spawn[i]
+
+
+func set_loadout(lo: PackedInt32Array) -> void:
+	wpn_a = lo[0]
+	mods_a = lo[1]
+	wpn_b = lo[2]
+	mods_b = lo[3]
+
+
+## Attachments on whichever of this player's weapons has the id `weapon_id`.
+func mods_for(weapon_id: int) -> int:
+	if weapon_id == wpn_a:
+		return mods_a
+	return mods_b if weapon_id == wpn_b else 0
+
+
+## The weapon in hand as the last snapshot gave it, with its attachments.
+func held_def() -> WeaponDef:
+	return WeaponDB.get_def(weapon, mods_for(weapon))
 
 
 func mark_dead() -> void:

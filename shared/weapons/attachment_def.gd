@@ -1,0 +1,54 @@
+class_name AttachmentDef
+extends Resource
+## One weapon attachment, as data: which slot it goes in, which classes of
+## weapon take it, what it changes and what it looks like. Add one by dropping
+## a .tres file in content/attachments/.
+##
+## Every stat is a multiplier on the weapon's own number, so 1.0 means "no
+## change" and an attachment reads as a short list of trade-offs.
+
+const SLOT_SIGHT := 0
+const SLOT_BARREL := 1
+const SLOT_GRIP := 2
+const SLOT_COUNT := 3
+const SLOT_NAMES: Array[String] = ["Sight", "Barrel", "Grip"]
+## What the empty choice in each slot is called.
+const STANDARD_NAMES: Array[String] = ["Iron sights", "Standard barrel", "No grip"]
+
+@export var display_name := "Attachment"
+@export_enum("Sight", "Barrel", "Grip") var slot := 0
+## One line for the loadout screen.
+@export var summary := ""
+## Weapon classes this fits; the bits follow WeaponDef.weapon_class.
+@export_flags("Assault rifle", "SMG", "Marksman rifle", "Sniper rifle", "Shotgun", "Machine gun", "Pistol") var classes := 127
+
+@export_group("Stats")
+@export var recoil_pitch := 1.0
+@export var recoil_yaw := 1.0
+@export var spread_hip := 1.0
+@export var spread_ads := 1.0
+@export var spread_move := 1.0
+@export var ads_time := 1.0
+@export var equip_time := 1.0
+@export var move := 1.0
+@export var velocity := 1.0
+## Scales both ends of the damage falloff range.
+@export var reach := 1.0
+## Field of view when aiming, in degrees at the default 80 degree view.
+## 0 keeps the weapon's own.
+@export var ads_fov := 0.0
+## Quieter shot, no muzzle flash, and bots hear it from much closer.
+@export var suppressed := false
+
+@export_group("Model")
+## How GunBuilder draws it. Sights: 0 reflex, 1 holo, 2 scope. Barrels: 0
+## suppressor, 1 compensator, 2 brake, 3 long barrel. Grips: 0 vertical,
+## 1 angled, 2 stubby.
+@export var shape := 0
+## Sights: tube length for scopes. Barrels: length added to the gun.
+@export var length := 0.1
+## Scopes black out everything outside the lens while aiming.
+@export var scope_overlay := false
+
+## Position within its slot, assigned by WeaponDB at load. 0 is "none".
+var index := 0

@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="AttachmentDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/attachment_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Ranger Scope"
+slot = 0
+summary = "3x scope. Slower to bring up, looser from the hip."
+classes = 45
+ads_time = 1.18
+spread_hip = 1.1
+ads_fov = 27.0
+shape = 2
+length = 0.17
+scope_overlay = true

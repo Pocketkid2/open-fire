@@ -1,0 +1,50 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Ridgeback Revolver"
+slot_type = 1
+weapon_class = 6
+summary = "Six heavy rounds. A headshot up close is final."
+ammo_type = ".357"
+automatic = false
+rpm = 190.0
+mag_size = 6
+chambered = false
+reserve = 30
+reload_time = 2.3
+equip_time = 0.34
+damage_near = 56.0
+damage_far = 34.0
+range_near = 16.0
+range_far = 55.0
+head_mult = 1.8
+muzzle_velocity = 430.0
+spread_hip = 1.6
+spread_ads = 0.12
+spread_move = 0.8
+spread_air = 2.4
+ads_time = 0.15
+ads_fov = 60.0
+ads_move_mult = 0.88
+move_mult = 1.05
+recoil_pitch = 3.0
+recoil_yaw = 0.6
+recoil_recover = 7.0
+kick_back = 0.09
+kick_up = 8.0
+body_size = Vector3(0.036, 0.058, 0.2)
+barrel_length = 0.08
+barrel_radius = 0.012
+stock_length = 0.0
+mag_dims = Vector3(0.046, 0.046, 0.05)
+mag_style = 4
+color_body = Color(0.32, 0.33, 0.36, 1)
+color_accent = Color(0.45, 0.3, 0.2, 1)
+sound_set = "revolver"
+sound_pitch = 0.9
+sound_body = 0.75
+sound_tail = 0.36
+attach_slots = 1

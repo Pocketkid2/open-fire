@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="AttachmentDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/attachment_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Suppressor"
+slot = 1
+summary = "Quiet, no flash. Bullets fly slower and fall off sooner."
+classes = 111
+velocity = 0.9
+reach = 0.85
+recoil_pitch = 0.95
+ads_time = 1.04
+suppressed = true
+shape = 0
+length = 0.15

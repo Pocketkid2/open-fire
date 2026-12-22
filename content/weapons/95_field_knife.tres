@@ -1,0 +1,48 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Field Knife"
+slot_type = 2
+weapon_class = 7
+summary = "Quiet, quick, and lethal from behind. You run faster with it out."
+ammo_type = ""
+automatic = true
+rpm = 105.0
+mag_size = 0
+chambered = false
+reserve = 0
+reload_time = 0.0
+equip_time = 0.22
+damage_near = 55.0
+damage_far = 55.0
+range_near = 3.0
+range_far = 3.0
+head_mult = 1.0
+legs_mult = 1.0
+muzzle_velocity = 240.0
+bullet_gravity = 0.0
+reach = 2.3
+back_mult = 2.2
+spread_hip = 0.0
+spread_ads = 0.0
+spread_move = 0.0
+spread_air = 0.0
+ads_time = 0.2
+ads_fov = 80.0
+ads_move_mult = 1.0
+move_mult = 1.12
+recoil_pitch = 0.0
+recoil_yaw = 0.0
+kick_back = 0.0
+kick_up = 0.0
+body_size = Vector3(0.022, 0.03, 0.12)
+barrel_length = 0.17
+barrel_radius = 0.0
+stock_length = 0.0
+mag_dims = Vector3(0, 0, 0)
+color_body = Color(0.16, 0.17, 0.18, 1)
+color_accent = Color(0.78, 0.8, 0.82, 1)
+attach_slots = 0

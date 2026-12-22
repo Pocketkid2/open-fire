@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="AttachmentDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/attachment_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Compensator"
+slot = 1
+summary = "Less climb. More side-to-side and a wider hip spread."
+classes = 127
+recoil_pitch = 0.82
+recoil_yaw = 1.1
+spread_hip = 1.08
+shape = 1
+length = 0.045

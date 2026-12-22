@@ -17,7 +17,10 @@ var _death_look := Vector3.ZERO
 var _death_t := 0.0
 var _death_from := Transform3D.IDENTITY
 var _watching := false
+var _bob_phase := 0.0
+var _bob_amount := 0.0
 var _watch_pos := Vector3.ZERO
+var _shake := Spring.new(9.0, 0.3)
 
 
 func _ready() -> void:
@@ -39,6 +42,13 @@ func _ready() -> void:
 func on_land(speed: float) -> void:
 	_land.impulse(Vector3(0.0, -clampf(speed, 0.0, 16.0) * 0.05, 0.0))
 	viewmodel.on_land(speed)
+
+
+## Jolt the view, as a blast nearby does. `strength` of 1 is a close one.
+func shake(strength: float) -> void:
+	var s := clampf(strength, 0.0, 1.5)
+	_shake.impulse(Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0).normalized() * s * 1.6)
+	_land.impulse(Vector3(0.0, -0.5 * s, 0.0))
 
 
 func on_death(look_at_pos: Vector3) -> void:
@@ -74,6 +84,7 @@ func _watch(killer: ClientPlayer, delta: float) -> void:
 
 func on_spawn() -> void:
 	_watching = false
+	_bob_amount = 0.0
 	_land.reset()
 	_roll = 0.0
 	viewmodel.reset_motion()
@@ -84,10 +95,12 @@ func update(delta: float, frac: float) -> void:
 	var prev := client.prev_state
 	var input := client.input
 	_land.step(delta)
+	_shake.step(delta)
 
 	if not st.alive:
 		_death_t += delta
 		viewmodel.visible = false
+		viewmodel.stow()
 		var killer: ClientPlayer = client.players.get(client.killer_pid)
 		if killer != null and killer.has_data:
 			_watch(killer, delta)
@@ -121,11 +134,24 @@ func update(delta: float, frac: float) -> void:
 	var want_roll := deg_to_rad(3.5) if st.sliding else 0.0
 	_roll = lerpf(_roll, want_roll, minf(delta * 8.0, 1.0))
 
+	# View bob: the camera dips a little with each step and drifts from side
+	# to side between them, more at a sprint. It moves; it never tilts.
+	var ground_speed := Vector2(st.vel.x, st.vel.z).length()
+	var moving := st.on_floor and not st.sliding and st.mantle_left <= 0.0
+	var want_bob := clampf(ground_speed / PlayerMotor.WALK_SPEED, 0.0, 1.0) if moving else 0.0
+	want_bob *= lerpf(1.0, 1.7, st.sprint_t) * lerpf(1.0, 0.25, st.aim_t) * (0.6 if st.crouched else 1.0)
+	_bob_amount = lerpf(_bob_amount, want_bob, minf(delta * 8.0, 1.0))
+	# One full sway, two dips, for every two steps taken.
+	_bob_phase = fmod(_bob_phase + ground_speed * delta * TAU / (GameClient.STEP_LENGTH * 2.0), TAU)
+	var bob := _bob_amount * Settings.view_bob
+	eye += basis_y.x * (sin(_bob_phase) * 0.014 * bob)
+	eye.y -= absf(sin(_bob_phase)) * 0.022 * bob
+
 	camera.global_position = eye
-	camera.rotation = Vector3(pitch, yaw, _roll)
+	camera.rotation = Vector3(pitch + _shake.pos.x * 0.05, yaw + _shake.pos.y * 0.05, _roll)
 
 	# Field of view: zoom for aiming, widen slightly at speed.
-	var def := WeaponDB.get_def(st.weapon_id())
+	var def := st.def()
 	var base := Settings.fov
 	var ads := def.ads_fov * base / 80.0
 	var aim := st.aim_t * st.aim_t * (3.0 - 2.0 * st.aim_t)

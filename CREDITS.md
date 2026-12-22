@@ -17,8 +17,9 @@ interface are its own. Nothing in this repository is taken from another game.
 
 ### What is in the repository today
 
-There are no imported asset files yet. Everything you see and hear is built by
-code when the game starts:
+Everything you see is built by code when the game starts. The gunshots and
+most weapon-handling sounds are recordings (listed further down); every other
+sound is synthesized:
 
 | What | Where it comes from |
 | --- | --- |
@@ -26,7 +27,8 @@ code when the game starts:
 | Grid surface look | `shared/maps/blockout.gdshader` |
 | Weapons and first-person arms | Built from the numbers in `content/weapons/*.tres` by `client/player/gun_builder.gd` |
 | Player characters | `client/player/character_model.gd` |
-| All sounds | Synthesized at startup by `client/audio/sfx.gd` |
+| Gunshots, magazine, slide, pump and bolt sounds | Recordings in `assets/audio/sfx/`, cut and mixed by `tools/make_sfx.py` |
+| Every other sound (steps, hits, explosion, knife, interface) | Synthesized at startup by `client/audio/sfx.gd`, which also stands in for any recording that is missing |
 | Interface | Godot's built-in font, laid out in `client/ui/` |
 
 ### Rules for adding third-party assets
@@ -41,7 +43,36 @@ Add a row to the table below for every file or pack that you did not make.
 
 | Asset | Author | Licence | Source |
 | --- | --- | --- | --- |
-| *(none yet)* | | | |
+| `assets/audio/sfx/shot_*.wav` (all gunshots, plain and suppressed) | Still North Media: Ben Jaszczak et al., *The Free Firearm Sound Library* | CC0 1.0 | <https://opengameart.org/content/the-free-firearm-sound-library> |
+| `assets/audio/sfx/mag_out.wav`, `mag_in.wav`, `rack.wav`, `bolt.wav` | zer0_sol, *Handgun Reload Sound Effect* | CC0 1.0 | <https://opengameart.org/content/handgun-reload-sound-effect> |
+| `assets/audio/sfx/pump.wav` | zer0_sol, *Shotgun Reload Sound Effects* | CC0 1.0 | <https://opengameart.org/content/shotgun-reload-sound-effects> |
+| `assets/audio/sfx/bolt_action.wav` | Gary, *Handling Guns* (made for PARPG, submitted by qubodup) | CC BY-SA 3.0, adapted here under CC BY-SA 4.0 | <https://opengameart.org/content/handling-guns> |
+
+All of these were changed: cut to single events, mixed to one channel, faded,
+filtered and levelled. `tools/make_sfx.py` holds every step and the exact
+source file and time of each cut.
+
+Which real firearm each gunshot was recorded from (the weapons in the game are
+fictional and are not models of these):
+
+| Sound set | Recording |
+| --- | --- |
+| `carbine` | AR-15, 5.56 mm |
+| `battle` | SKS, 7.62 mm |
+| `lmg` | AK-47, 7.62 mm |
+| `smg` | Carl Gustav M45, 9 mm |
+| `dmr` | Tikka T3, .30-06 |
+| `bolt` | Mosin Nagant, 7.62 mm |
+| `shotgun` | Benelli Nova, 12 gauge |
+| `pistol` | Walther PPQ, 9 mm |
+| `mpistol` | PPSh, 7.62 mm Tokarev |
+| `revolver` | Smith & Wesson 642, .38 Special |
+
+A note on the firearm library's licence: its own website is no longer online.
+The CC0 terms above are as given on its OpenGameArt page, which was posted by
+that site's administrator and quotes the project describing itself as an
+"open source firearm sound effects library" funded on Kickstarter in 2013. A
+copy on the Internet Archive carries the same CC0 tag.
 
 ## Engine
 

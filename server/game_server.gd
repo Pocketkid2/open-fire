@@ -17,6 +17,12 @@ const REGEN_PER_SECOND := 20.0
 const INTERMISSION_SECONDS := 8
 const MAX_QUEUED_INPUTS := 20
 const HEAR_RANGE := 38.0
+const HEAR_RANGE_SUPPRESSED := 12.0
+const MAX_DROPS := 32
+const MAX_GRENADES := 48
+## A melee swing is tested as a bundle of rays this far to each side of the
+## aim line, so it lands on what is in front of you, not only dead centre.
+const MELEE_WIDTH := 0.28
 
 # --- configuration, set before the node enters the tree
 var port := NetConfig.DEFAULT_PORT
@@ -47,6 +53,9 @@ var probe: MoveProbe
 var tick := 0
 var players: Dictionary = {} # pid -> ServerPlayer
 var projectiles: Array[Projectile] = []
+## Ammunition lying where players fell, oldest first.
+var drops: Array[AmmoDrop] = []
+var grenades: Array[Grenade] = []
 var scores: Array[int] = [0, 0]
 var phase := Protocol.PHASE_PLAYING
 var phase_end_tick := 0
@@ -55,6 +64,8 @@ var rng := RandomNumberGenerator.new()
 var _peer_pid: Dictionary = {} # ENet peer -> pid
 var _shots: Array = []
 var _regen_acc := 0.0
+var _next_drop_id := 1
+var _next_grenade_id := 1
 var _empty_seconds := 0
 var _started := false
 
@@ -62,6 +73,11 @@ var _started := false
 var total_kills := 0
 var total_shots := 0
 var total_hits := 0
+var total_thrown := 0
+var total_refused := 0
+var total_looted := 0
+## Deaths by what caused them: gun, melee, grenade, fall.
+var total_deaths_by := PackedInt32Array([0, 0, 0, 0])
 var _tick_usec_sum := 0
 var _tick_usec_max := 0
 var _tick_count := 0
@@ -93,8 +109,9 @@ func _ready() -> void:
 	phase_end_tick = round_seconds * TICK_RATE
 	_stats_time = Time.get_ticks_msec()
 	_started = true
-	print("Open Fire server: map %s, UDP port %d, %d Hz, bots fill to %d, navmesh %d polygons" % [
-		map.display_name, port, TICK_RATE, fill, map.nav_polygon_count()])
+	print("Open Fire server %s: map %s, UDP port %d, %d Hz, bots fill to %d, navmesh %d polygons" % [
+		BuildInfo.id(), map.display_name, port, TICK_RATE, fill, map.nav_polygon_count()])
+	print("Only clients running build %s can join." % BuildInfo.id())
 	_balance_bots()
 
 
@@ -114,6 +131,7 @@ func _physics_process(_delta: float) -> void:
 		for p: ServerPlayer in players.values():
 			p.record(tick)
 		_step_projectiles()
+		_step_grenades()
 		_upkeep()
 		if tick >= phase_end_tick or scores[0] >= score_limit or scores[1] >= score_limit:
 			_end_round()
@@ -170,9 +188,14 @@ func _run_inputs(p: ServerPlayer) -> void:
 
 func _sim(p: ServerPlayer, cmd: InputCmd) -> void:
 	_shots.clear()
+	var use := (cmd.buttons & ~p.state.prev_buttons & InputCmd.USE) != 0
 	PlayerSim.step(p.state, cmd, probe, DT, p.pid, _shots)
 	p.last_cmd = cmd
-	if not _shots.is_empty():
+	if use and p.state.alive:
+		_loot(p)
+	if not _shots.is_empty() and _shots[0].throw:
+		_throw(p, _shots[0])
+	elif not _shots.is_empty():
 		# How far in the past was this player seeing everyone else?
 		var lag := 0.0
 		if not p.is_bot and lag_compensation:
@@ -187,15 +210,16 @@ func _sim(p: ServerPlayer, cmd: InputCmd) -> void:
 			Protocol.put_dir(w, ev.dir)
 		total_shots += 1
 		_broadcast(w.data_array, false, p.peer)
-		_alert_bots(p)
+		_alert_bots(p, p.state.def().suppressed)
 	if p.state.alive and p.state.pos.y < MapBase.KILL_Y:
 		_kill(p, null, 0, false)
 
 
-func _alert_bots(shooter: ServerPlayer) -> void:
+func _alert_bots(shooter: ServerPlayer, suppressed: bool) -> void:
+	var hear := HEAR_RANGE_SUPPRESSED if suppressed else HEAR_RANGE
 	for q: ServerPlayer in players.values():
 		if q.is_bot and q.team != shooter.team and q.state.alive:
-			if q.state.pos.distance_squared_to(shooter.state.pos) < HEAR_RANGE * HEAR_RANGE and rng.randf() < 0.25:
+			if q.state.pos.distance_squared_to(shooter.state.pos) < hear * hear and rng.randf() < 0.25:
 				q.brain.on_heard(shooter.state.pos, tick)
 
 
@@ -210,17 +234,32 @@ func _upkeep() -> void:
 				st.health = mini(st.health + regen, PlayerState.MAX_HEALTH)
 		elif tick >= p.respawn_tick:
 			_spawn(p)
+	while not drops.is_empty() and drops[0].expired(tick):
+		drops.remove_at(0)
 
 
 func _spawn(p: ServerPlayer) -> void:
 	var primary := p.want_primary
+	var primary_mods := p.want_primary_mods
+	var sidearm := p.want_sidearm
+	var sidearm_mods := p.want_sidearm_mods
 	if p.is_bot:
 		primary = WeaponDB.primaries[rng.randi() % WeaponDB.primaries.size()]
-	elif not WeaponDB.primaries.has(primary):
+		primary_mods = WeaponDB.random_mods(primary, rng)
+		sidearm = WeaponDB.sidearms[rng.randi() % WeaponDB.sidearms.size()]
+		sidearm_mods = WeaponDB.random_mods(sidearm, rng)
+	if primary < 0:
 		primary = WeaponDB.primaries[0]
-	var sidearm := WeaponDB.sidearms[0]
+		primary_mods = WeaponDB.default_mods(primary)
+	if sidearm < 0:
+		sidearm = WeaponDB.sidearms[0]
+		sidearm_mods = WeaponDB.default_mods(sidearm)
 	var spot := _pick_spawn(p.team)
-	PlayerSim.spawn(p.state, spot[0], spot[1], primary, sidearm)
+	PlayerSim.spawn(p.state, spot[0], spot[1], primary, sidearm, primary_mods, sidearm_mods)
+	var lw := Protocol.writer(Protocol.S_LOADOUT)
+	lw.put_u8(p.pid)
+	Protocol.put_loadout(lw, primary, primary_mods, sidearm, sidearm_mods)
+	_broadcast(lw.data_array, true)
 	# Target dummies get no spawn protection, so tests count every hit.
 	p.protect_until = tick + (SPAWN_PROTECT_TICKS if bot_mode == "" else 0)
 	p.last_damage_tick = -100000
@@ -279,6 +318,15 @@ func _collide(b: Projectile) -> void:
 		b.dead = true
 
 	# Test against where each enemy was when the shooter saw them.
+	var def := WeaponDB.get_def(b.weapon, b.mods)
+	var melee := def.is_melee()
+	var side := Vector3.ZERO
+	var up := Vector3.ZERO
+	if melee and seg_len > 0.001:
+		var dir := (c - a) / seg_len
+		side = dir.cross(Vector3.UP)
+		side = side.normalized() * MELEE_WIDTH if side.length_squared() > 0.0001 else Vector3.RIGHT * MELEE_WIDTH
+		up = side.cross(dir)
 	var when := tick - b.lag
 	var victim: ServerPlayer = null
 	var zone := Hitbox.ZONE_TORSO
@@ -289,23 +337,100 @@ func _collide(b: Projectile) -> void:
 		if not q.hist_alive:
 			continue
 		var t := Hitbox.test(q.hist_pos, q.hist_crouch, a, c)
+		var z := Hitbox.hit_zone
+		if melee and t < 0.0:
+			for off: Vector3 in [side, -side, up, -up]:
+				t = Hitbox.test(q.hist_pos, q.hist_crouch, a + off, c + off)
+				if t >= 0.0:
+					z = Hitbox.hit_zone
+					break
 		if t >= 0.0 and t < limit:
 			limit = t
 			victim = q
-			zone = Hitbox.hit_zone
+			zone = z
 	if victim != null:
 		b.dead = true
-		var def := WeaponDB.get_def(b.weapon)
 		var dmg := def.damage_at(b.distance + limit)
 		if zone == Hitbox.ZONE_HEAD:
 			dmg *= def.head_mult
 		elif zone == Hitbox.ZONE_LEGS:
 			dmg *= def.legs_mult
+		if melee and seg_len > 0.001:
+			# From behind: the swing goes the way the victim is facing.
+			var facing := Basis(Vector3.UP, victim.state.yaw) * Vector3.FORWARD
+			var flat := Vector3(c.x - a.x, 0.0, c.z - a.z).normalized()
+			if flat.dot(facing) > 0.5:
+				dmg *= def.back_mult
 		_damage(victim, players.get(b.owner), maxi(1, roundi(dmg)), zone, b.weapon)
 	b.distance += seg_len
 
 
-func _damage(victim: ServerPlayer, attacker: ServerPlayer, amount: int, zone: int, weapon: int) -> void:
+# ------------------------------------------------------------------ grenades
+
+func _throw(p: ServerPlayer, ev: ShotEvent) -> void:
+	var g := Grenade.thrown(ev, p.state.vel, probe, _next_grenade_id, p.pid, p.team)
+	_next_grenade_id = (_next_grenade_id % 65535) + 1
+	grenades.append(g)
+	total_thrown += 1
+	if grenades.size() > MAX_GRENADES:
+		grenades.remove_at(0)
+	var w := Protocol.writer(Protocol.S_GRENADE)
+	g.write(w)
+	_broadcast(w.data_array, true)
+
+
+func _step_grenades() -> void:
+	var i := 0
+	while i < grenades.size():
+		var g := grenades[i]
+		g.step(probe, DT)
+		if g.fuse <= 0:
+			grenades.remove_at(i)
+			_explode(g)
+		else:
+			i += 1
+
+
+func _explode(g: Grenade) -> void:
+	var w := Protocol.writer(Protocol.S_EXPLODE)
+	w.put_u16(g.id)
+	Protocol.put_v3(w, g.pos)
+	_broadcast(w.data_array, true)
+	var def := WeaponDB.get_def(g.weapon)
+	var thrower: ServerPlayer = players.get(g.owner)
+	# Lifted a little so a grenade lying on the floor is not shielded by it.
+	var centre := g.pos + Vector3(0.0, 0.12, 0.0)
+	for q: ServerPlayer in players.values():
+		if not q.state.alive:
+			continue
+		# It hurts enemies and whoever threw it, not their team.
+		if q.team == g.team and q.pid != g.owner:
+			continue
+		var feet := q.state.pos
+		var crouch := q.state.crouch_t
+		var top := Hitbox.head_y(crouch)
+		# The nearest point of the body to the blast.
+		var near := feet + Vector3(0.0, clampf(centre.y - feet.y, 0.15, top), 0.0)
+		var dmg := Grenade.blast_damage(def, near.distance_to(centre))
+		if dmg < 1.0:
+			continue
+		# Cover works: something solid between the blast and all of you stops it.
+		var exposed := false
+		for h: float in [Hitbox.chest_y(crouch), top, 0.15]:
+			if probe.line_clear(centre, feet + Vector3(0.0, h, 0.0)):
+				exposed = true
+				break
+		if exposed:
+			_damage(q, thrower, roundi(dmg), Hitbox.ZONE_TORSO, g.weapon, g.pos)
+	# Everyone nearby heard that.
+	for q: ServerPlayer in players.values():
+		if q.is_bot and q.state.alive and q.team != g.team and rng.randf() < 0.5:
+			if q.state.pos.distance_squared_to(g.pos) < HEAR_RANGE * HEAR_RANGE:
+				q.brain.on_heard(thrower.state.pos if thrower else g.pos, tick)
+
+
+## `from` is where the damage came from when that is not where the attacker stands.
+func _damage(victim: ServerPlayer, attacker: ServerPlayer, amount: int, zone: int, weapon: int, origin := Vector3.INF) -> void:
 	if not victim.state.alive or tick < victim.protect_until:
 		return
 	total_hits += 1
@@ -315,7 +440,9 @@ func _damage(victim: ServerPlayer, attacker: ServerPlayer, amount: int, zone: in
 	victim.last_damage_tick = tick
 	var killed := victim.state.health <= 0
 	var from := attacker.state.pos if attacker else victim.state.pos
-	if attacker and not attacker.is_bot:
+	if origin.is_finite():
+		from = origin
+	if attacker and not attacker.is_bot and attacker != victim:
 		var w := Protocol.writer(Protocol.S_HIT)
 		w.put_u8(victim.pid)
 		w.put_u8(mini(amount, 255))
@@ -339,6 +466,10 @@ func _kill(victim: ServerPlayer, killer: ServerPlayer, weapon: int, headshot: bo
 	victim.state.health = 0
 	victim.deaths += 1
 	victim.respawn_tick = tick + RESPAWN_TICKS
+	var cause := 3
+	if killer != null:
+		cause = clampi(WeaponDB.get_def(weapon).slot_type - 1, 0, 2)
+	total_deaths_by[cause] += 1
 	if killer and killer != victim:
 		killer.kills += 1
 		scores[killer.team] += 1
@@ -348,6 +479,55 @@ func _kill(victim: ServerPlayer, killer: ServerPlayer, weapon: int, headshot: bo
 	w.put_u8(killer.pid if killer else Protocol.NO_PLAYER)
 	w.put_u8(weapon)
 	w.put_u8(1 if headshot else 0)
+	# Whatever they were carrying stays where they fell, unless they fell off the map.
+	var drop: AmmoDrop = null
+	if victim.state.pos.y > MapBase.KILL_Y:
+		drop = AmmoDrop.from_state(victim.state, _next_drop_id, tick)
+		_next_drop_id = (_next_drop_id % 65535) + 1
+		drops.append(drop)
+		while drops.size() > MAX_DROPS:
+			_remove_drop(drops[0])
+	w.put_u8(1 if drop != null else 0)
+	if drop != null:
+		drop.write(w, tick)
+	_broadcast(w.data_array, true)
+
+
+## Give `p` the rounds that fit their weapons from the nearest drop in reach.
+func _loot(p: ServerPlayer) -> void:
+	var best: AmmoDrop = null
+	var best_d := INF
+	for d in drops:
+		if not d.in_reach(p.state.pos):
+			continue
+		var offer := d.offer(p.state)
+		var dist := d.pos.distance_squared_to(p.state.pos)
+		if offer[0] + offer[1] > 0 and dist < best_d:
+			best = d
+			best_d = dist
+	if best == null:
+		return
+	var got := best.take(p.state)
+	total_looted += 1
+	_send_loot(best, p.pid, got[0], got[1])
+	if best.empty():
+		drops.erase(best)
+
+
+func _remove_drop(d: AmmoDrop) -> void:
+	d.rounds = PackedInt32Array([0, 0])
+	drops.erase(d)
+	_send_loot(d, Protocol.NO_PLAYER, 0, 0)
+
+
+func _send_loot(d: AmmoDrop, pid: int, got_a: int, got_b: int) -> void:
+	var w := Protocol.writer(Protocol.S_LOOT)
+	w.put_u16(d.id)
+	w.put_u16(d.rounds[0])
+	w.put_u16(d.rounds[1])
+	w.put_u8(pid)
+	w.put_u16(got_a)
+	w.put_u16(got_b)
 	_broadcast(w.data_array, true)
 
 
@@ -357,6 +537,8 @@ func _end_round() -> void:
 	phase = Protocol.PHASE_INTERMISSION
 	phase_end_tick = tick + INTERMISSION_SECONDS * TICK_RATE
 	projectiles.clear()
+	drops.clear()
+	grenades.clear()
 	var winner := Protocol.NO_PLAYER
 	if scores[0] != scores[1]:
 		winner = 0 if scores[0] > scores[1] else 1
@@ -368,6 +550,8 @@ func _start_round() -> void:
 	phase = Protocol.PHASE_PLAYING
 	phase_end_tick = tick + round_seconds * TICK_RATE
 	scores = [0, 0]
+	drops.clear()
+	grenades.clear()
 	for p: ServerPlayer in players.values():
 		p.kills = 0
 		p.deaths = 0
@@ -423,7 +607,7 @@ func _add_player(pname: String, is_bot: bool, peer: int) -> ServerPlayer:
 		p.brain.mode = bot_mode
 		p.brain.rng.seed = rng.randi()
 	var w := Protocol.writer(Protocol.S_JOIN)
-	Protocol.roster_entry(w, p.pid, p.team, p.is_bot, p.name, 0, 0)
+	Protocol.roster_entry(w, p.pid, p.team, p.is_bot, p.name, 0, 0, p.state)
 	_broadcast(w.data_array, true, peer)
 	return p
 
@@ -490,10 +674,14 @@ func _on_hello(peer: int, r: StreamPeerBuffer) -> void:
 	if _peer_pid.has(peer):
 		return
 	var version := r.get_u16()
-	var pname := r.get_utf8_string().strip_edges().left(20)
-	var primary := r.get_u8()
 	if version != NetConfig.PROTOCOL_VERSION:
-		_reject(peer, "Version mismatch: server speaks protocol %d, you sent %d." % [NetConfig.PROTOCOL_VERSION, version])
+		# The rest of the message may not be laid out the way we expect.
+		_refuse_build(peer, "protocol %d" % version)
+		return
+	var build := BuildInfo.tidy(r.get_utf8_string())
+	var pname := r.get_utf8_string().strip_edges().left(20)
+	if build != BuildInfo.id():
+		_refuse_build(peer, build)
 		return
 	var humans := 0
 	for p: ServerPlayer in players.values():
@@ -514,7 +702,8 @@ func _on_hello(peer: int, r: StreamPeerBuffer) -> void:
 	if me == null:
 		_reject(peer, "Server is full.")
 		return
-	me.want_primary = primary if primary != 255 else -1
+	if r.get_available_bytes() >= Protocol.LOADOUT_SIZE:
+		_read_loadout(me, r)
 	_peer_pid[peer] = me.pid
 	_balance_bots()
 
@@ -525,7 +714,10 @@ func _on_hello(peer: int, r: StreamPeerBuffer) -> void:
 	w.put_utf8_string(map_name)
 	w.put_u8(players.size())
 	for p: ServerPlayer in players.values():
-		Protocol.roster_entry(w, p.pid, p.team, p.is_bot, p.name, p.kills, p.deaths)
+		Protocol.roster_entry(w, p.pid, p.team, p.is_bot, p.name, p.kills, p.deaths, p.state)
+	w.put_u8(drops.size())
+	for d in drops:
+		d.write(w, tick)
 	transport.send(peer, w.data_array, true)
 	print("%s joined team %s" % [me.name, NetConfig.TEAM_NAMES[me.team]])
 
@@ -543,6 +735,14 @@ func _unique_name(base: String) -> String:
 				i += 1
 				break
 	return n
+
+
+## Only an identical copy of the game may join: the client predicts with its
+## own copy of the rules, and a different copy predicts differently.
+func _refuse_build(peer: int, theirs: String) -> void:
+	total_refused += 1
+	print("refused a client running %s (this server is %s)" % [theirs, BuildInfo.id()])
+	_reject(peer, "Different game version. This server runs %s and you have %s. Update both to the same version and try again." % [BuildInfo.id(), theirs])
 
 
 func _reject(peer: int, reason: String) -> void:
@@ -579,8 +779,18 @@ func _on_packet(peer: int, data: PackedByteArray) -> void:
 				w.put_u32(stamp)
 				transport.send(peer, w.data_array, false)
 		Protocol.C_LOADOUT:
-			if data.size() >= 2:
-				p.want_primary = r.get_u8()
+			if data.size() >= 1 + Protocol.LOADOUT_SIZE:
+				_read_loadout(p, r)
+
+
+## Take a loadout from a client, keeping only what exists and fits. Anything
+## else falls back to the server's choice at the next spawn.
+func _read_loadout(p: ServerPlayer, r: StreamPeerBuffer) -> void:
+	var lo := Protocol.get_loadout(r)
+	p.want_primary = lo[0] if WeaponDB.primaries.has(lo[0]) else -1
+	p.want_primary_mods = WeaponDB.clean_mods(lo[0], lo[1]) if p.want_primary >= 0 else 0
+	p.want_sidearm = lo[2] if WeaponDB.sidearms.has(lo[2]) else -1
+	p.want_sidearm_mods = WeaponDB.clean_mods(lo[2], lo[3]) if p.want_sidearm >= 0 else 0
 
 
 func _on_input(p: ServerPlayer, r: StreamPeerBuffer, size: int) -> void:
@@ -670,8 +880,9 @@ func _print_stats() -> void:
 		if p.state.alive:
 			alive += 1
 	var kbps := (transport.bytes_out - _stats_bytes) / secs / 1024.0
-	print("[t=%ds] players %d (%d human, %d alive)  score %d-%d  kills %d  shots %d  hits %d  tick avg %d us, max %d us  out %.1f KB/s" % [
+	print("[t=%ds] players %d (%d human, %d alive)  score %d-%d  kills %d  shots %d  hits %d  deaths by gun %d, knife %d, grenade %d, fall %d  grenades thrown %d  ammo pickups %d  refused %d  tick avg %d us, max %d us  out %.1f KB/s" % [
 		tick / TICK_RATE, players.size(), humans, alive, scores[0], scores[1], total_kills, total_shots, total_hits,
+		total_deaths_by[0], total_deaths_by[1], total_deaths_by[2], total_deaths_by[3], total_thrown, total_looted, total_refused,
 		_tick_usec_sum / maxi(_tick_count, 1), _tick_usec_max, kbps])
 	_tick_usec_sum = 0
 	_tick_usec_max = 0

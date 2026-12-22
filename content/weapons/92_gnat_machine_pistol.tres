@@ -1,0 +1,48 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Gnat Machine Pistol"
+slot_type = 1
+weapon_class = 6
+summary = "Fully automatic. Empties itself in a second."
+ammo_type = "9 mm"
+automatic = true
+rpm = 1000.0
+mag_size = 18
+reserve = 90
+reload_time = 1.6
+equip_time = 0.3
+damage_near = 19.0
+damage_far = 11.0
+range_near = 8.0
+range_far = 30.0
+head_mult = 1.4
+muzzle_velocity = 370.0
+spread_hip = 2.0
+spread_ads = 0.4
+spread_move = 0.8
+spread_air = 2.6
+ads_time = 0.13
+ads_fov = 62.0
+ads_move_mult = 0.9
+move_mult = 1.07
+recoil_pitch = 0.62
+recoil_yaw = 0.5
+recoil_recover = 11.0
+kick_back = 0.035
+kick_up = 2.2
+body_size = Vector3(0.034, 0.055, 0.2)
+barrel_length = 0.03
+barrel_radius = 0.01
+stock_length = 0.0
+mag_dims = Vector3(0.028, 0.17, 0.045)
+color_body = Color(0.18, 0.19, 0.2, 1)
+color_accent = Color(0.9, 0.35, 0.25, 1)
+sound_set = "mpistol"
+sound_pitch = 1.55
+sound_body = 0.25
+sound_tail = 0.12
+attach_slots = 3

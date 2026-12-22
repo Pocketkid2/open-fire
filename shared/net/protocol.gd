@@ -4,10 +4,10 @@ extends RefCounted
 ## are little-endian. See docs/NETCODE.md for the reasoning behind the layout.
 
 # --- client to server
-const C_HELLO := 1 ## u16 protocol, string name, u8 primary (255 = any)
+const C_HELLO := 1 ## u16 protocol, string build id (BuildInfo.id), string name, loadout
 const C_INPUT := 2 ## u32 newest seq, u8 count, then `count` commands, newest first
 const C_PING := 3 ## u32 client msec
-const C_LOADOUT := 4 ## u8 primary, used from the next spawn
+const C_LOADOUT := 4 ## loadout, used from the next spawn
 
 # --- server to client
 const S_WELCOME := 16
@@ -18,10 +18,14 @@ const S_SNAPSHOT := 20
 const S_SHOT := 21 ## u8 pid, u8 weapon, v3 origin, u8 n, n x packed direction
 const S_HIT := 22 ## to the shooter: u8 victim, u8 damage, u8 zone, u8 killed
 const S_HURT := 23 ## to the victim: u8 attacker, u8 damage, v3 from
-const S_DEATH := 24 ## u8 victim, u8 killer (255 = none), u8 weapon, u8 headshot
+const S_DEATH := 24 ## u8 victim, u8 killer (255 = none), u8 weapon, u8 headshot, ammo drop
 const S_PONG := 25 ## u32 client msec, echoed
 const S_SCORES := 26 ## u8 n, n x (u8 pid, u16 kills, u16 deaths, u16 ping)
 const S_ROUND := 27 ## u8 phase, u8 winner (255 = draw), u16 seconds
+const S_LOADOUT := 28 ## u8 pid, loadout: what that player spawned with
+const S_LOOT := 29 ## u16 drop, u16 rounds left x2, u8 pid, u16 rounds taken x2
+const S_GRENADE := 30 ## a grenade leaving a hand (Grenade.write)
+const S_EXPLODE := 31 ## u16 grenade, v3 where
 
 const NO_PLAYER := 255
 
@@ -88,10 +92,31 @@ static func put_entity(w: StreamPeerBuffer, pid: int, st: PlayerState) -> void:
 	w.put_u8(st.spawn_count)
 
 
-static func roster_entry(w: StreamPeerBuffer, pid: int, team: int, is_bot: bool, pname: String, kills: int, deaths: int) -> void:
+static func roster_entry(w: StreamPeerBuffer, pid: int, team: int, is_bot: bool, pname: String, kills: int, deaths: int, st: PlayerState) -> void:
 	w.put_u8(pid)
 	w.put_u8(team)
 	w.put_u8(1 if is_bot else 0)
 	w.put_utf8_string(pname)
 	w.put_u16(kills)
 	w.put_u16(deaths)
+	put_loadout(w, st.wpn_a, st.mods_a, st.wpn_b, st.mods_b)
+
+
+## Two weapons and their attachments: u8 primary, u16 mods, u8 sidearm, u16 mods.
+static func put_loadout(w: StreamPeerBuffer, primary: int, primary_mods: int, sidearm: int, sidearm_mods: int) -> void:
+	w.put_u8(primary)
+	w.put_u16(primary_mods)
+	w.put_u8(sidearm)
+	w.put_u16(sidearm_mods)
+
+
+const LOADOUT_SIZE := 6
+
+
+## Returns [primary, primary mods, sidearm, sidearm mods].
+static func get_loadout(r: StreamPeerBuffer) -> PackedInt32Array:
+	var primary := r.get_u8()
+	var primary_mods := r.get_u16()
+	var sidearm := r.get_u8()
+	var sidearm_mods := r.get_u16()
+	return PackedInt32Array([primary, primary_mods, sidearm, sidearm_mods])

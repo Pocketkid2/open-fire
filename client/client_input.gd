@@ -38,6 +38,9 @@ static func setup_actions() -> void:
 		"reload": [KEY_R],
 		"slot_a": [KEY_1],
 		"slot_b": [KEY_2],
+		"slot_c": [KEY_3],
+		"grenade": [KEY_G],
+		"use": [KEY_F],
 		"scoreboard": [KEY_TAB],
 		"net_stats": [KEY_F3],
 	}
@@ -131,6 +134,12 @@ func sample(seq: int, render_tick: float) -> InputCmd:
 			b |= InputCmd.SLOT_A
 		if Input.is_action_pressed("slot_b"):
 			b |= InputCmd.SLOT_B
+		if Input.is_action_pressed("slot_c"):
+			b |= InputCmd.SLOT_C
+		if Input.is_action_pressed("grenade"):
+			b |= InputCmd.GRENADE
+		if Input.is_action_pressed("use"):
+			b |= InputCmd.USE
 		cmd.buttons = b
 	cmd.yaw = view_yaw()
 	cmd.pitch = view_pitch()

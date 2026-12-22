@@ -22,7 +22,7 @@ The numbers live in `shared/net_config.gd`.
 `PlayerSim.step(state, cmd)` takes a `PlayerState` and one `InputCmd` and
 advances it by one tick. The server runs it for everyone. The client runs the
 same function for its own player. Bots feed it too: a bot's output is an
-`InputCmd`, the same 16 bytes a human sends.
+`InputCmd`, the same 17 bytes a human sends.
 
 Two things make the client and the server agree bit for bit:
 
@@ -77,6 +77,10 @@ keeps about a second of positions for every player. As your bullet flies, the
 server tests each segment of its path against where other players *were* at
 the time you saw them, capped at 500 ms (`GameServer`, `ServerPlayer.history_at`).
 
+A bullet's first step starts at the muzzle and covers the part of the tick
+that was left when the trigger broke plus the whole of the next one, so
+nothing standing right in front of the gun is stepped over.
+
 Hit shapes are maths, not physics objects: three upright capsules, for the
 head, the torso and the legs (`Hitbox`). Rewinding is a lookup, not a physics
 rollback. The player figure is posed to fit them: whatever the lean, crouch
@@ -90,37 +94,70 @@ perfectly and fires; every shot should land):
 
 | One-way lag / jitter / loss | Ping | Shots | Confirmed hits |
 | --- | --- | --- | --- |
-| 0 / 0 / 0 | 14 ms | 57 | 57 |
-| 30 ms / 0 / 0 | 90 ms | 57 | 57 |
-| 75 ms / 10 ms / 2% | 182 ms | 58 | 58 |
-| 150 ms / 20 ms / 5% | 354 ms | 60 | 60 |
-| 75 ms / 10 ms / 2%, lag compensation off | 184 ms | 58 | 20 |
+| 0 / 0 / 0 | 13 ms | 85 | 85 |
+| 30 ms / 0 / 0 | 82 ms | 86 | 86 |
+| 75 ms / 10 ms / 2% | 182 ms | 85 | 85 |
+| 150 ms / 20 ms / 5% | 351 ms | 86 | 86 |
+| 75 ms / 10 ms / 2%, lag compensation off | 185 ms | 86 | 5 |
 
 (`tools/test.sh` on an Apple M4, 15 seconds per row. Ping here includes the
 simulated lag both ways plus tick and snapshot timing.)
 
+### Knife and grenades
+
+A knife swing is a very short-lived bullet: it flies 2.3 m and is tested as a
+small bundle of rays instead of one, with the same rewind, so it lands on what
+was in front of you on your screen. From behind it does more.
+
+A grenade is owned by the server from the moment it leaves the hand
+(`shared/sim/grenade.gd`): it flies, bounces and rolls there, and the server
+decides where it goes off and whom it hurts (distance, and whether anything
+solid is in the way). Clients are told about the throw and run the same code
+to draw the flight, then show the blast where the server says it happened.
+The same goes for ammunition left by fallen players: the server keeps the
+piles and decides who took what.
+
 ## What the server trusts
 
-Only the 16-byte command: move axes, view angles, buttons, the tick the
+Only the 17-byte command: move axes, view angles, buttons, the tick the
 player was looking at. Position, speed, fire rate, ammo, spread and damage are
 all computed by the server.
 
 Known gap: recoil is added to the view angles on the client, so a modified
 client can leave it out. Moving recoil into the shared simulation is planned.
 
+## Same build on both ends
+
+Prediction only works if the client and the server run the same rules, so a
+server admits only clients running exactly its own build. The first message a
+client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
+the layout of the messages) and its build id (`BuildInfo.id()`), for example
+`0.2.0-3fa91c07`: the project version followed by a fingerprint of every
+script, scene, shader, weapon, attachment and map file the game is made of.
+If either differs from the server's, the server answers with a message naming
+both builds and drops the connection; the client shows it on the menu.
+
+Sounds and settings are not part of the fingerprint. `godot --headless
+--path . -- --build-id` prints a copy's id; the server prints its own when it
+starts. Exported builds have no script sources to fingerprint, so run
+`-- --write-build-id` before exporting to save the id into `build_id.txt`.
+
 ## Packets
 
 Every packet starts with a type byte (`shared/net/protocol.gd`).
 
+- **Hello** (client to server, once): protocol number, build id, name, chosen
+  weapons and attachments.
 - **Input** (client to server, unreliable, 60/s): newest command number, a
-  count, then that many 16-byte commands.
+  count, then that many 17-byte commands.
 - **Snapshot** (server to client, unreliable, 30/s): tick, last command
-  processed, round phase, scores, time left, your own full state (103 bytes),
+  processed, round phase, scores, time left, your own full state (113 bytes),
   then 28 bytes for each other player.
-- **Events** (reliable): shots, hits, hurt, deaths, joins, leaves, scores,
-  round changes.
+- **Events** (reliable): shots, hits, hurt, deaths (with the ammunition left
+  behind), ammunition taken, grenades thrown and going off, loadouts, joins,
+  leaves, scores, round changes.
 
-Snapshots are sent whole. With 8 players a client receives about 9.4 KB/s;
+Snapshots are sent whole. With 8 players a client receives about 10 KB/s;
 with 32 it is about 29 KB/s. Delta compression against the last acknowledged
 snapshot and sending only players near you are the next steps here.
 

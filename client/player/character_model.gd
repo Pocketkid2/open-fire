@@ -1,23 +1,27 @@
 class_name CharacterModel
 extends Node3D
-## Third-person player figure: a chunky toy soldier made of rounded blocks,
-## with a round head, a helmet and a jersey in the team colour. Every pose is
-## computed from the player's state each frame (stride from distance travelled,
-## lean from speed, crouch, slide, aim pitch) and the arms are solved to reach
-## the gun, so there are no animation clips to author and nothing that can fall
-## out of sync with the simulation. Heights follow the server's hitboxes.
+## Third-person player figure: a chunky toy soldier made of rounded blocks.
+## A wide torso, a big round head with a helmet, and one stiff block for each
+## arm and leg: no elbows, no knees. Every pose is computed from the player's
+## state each frame (stride from distance travelled, lean from speed, crouch,
+## slide, aim pitch), so there are no animation clips to author and nothing
+## that can fall out of sync with the simulation. Heights follow the server's
+## hitboxes. When the player dies, Ragdoll takes these same pieces over.
 
-const THIGH := 0.39
-const SHIN := 0.39
-const UPPER_ARM := 0.32
-const FOREARM := 0.32
+const LEG := 0.78
+const ARM := 0.6
 const SPINE_Y := 0.06 # above the hips
 const HEAD_Y := 0.76 # above the spine
-const SHOULDER_Y := 0.49 # above the spine
-const SHOULDER_X := 0.325
+const SHOULDER_Y := 0.47 # above the spine
+const SHOULDER_X := 0.345
 const STRIDE := 1.9 # metres per full walk cycle
-## How far the chest turns away from the gun side when shouldering a long gun.
-const LONG_GUN_TWIST := -0.5
+## How far the chest turns away from the gun side when shouldering a long gun,
+## which is what lets a stiff arm reach the fore-end.
+const LONG_GUN_TWIST := -0.7
+## Legs cannot fold, so in a crouch they split front and back this far and
+## are drawn shorter to make up the rest.
+const CROUCH_SPLIT := 0.85
+const HAND_REACH := ARM * 0.96
 
 const SKIN_TONES: Array[Color] = [
 	Color(0.8, 0.59, 0.43), Color(0.71, 0.5, 0.34), Color(0.61, 0.41, 0.27),
@@ -27,6 +31,7 @@ const SKIN_TONES: Array[Color] = [
 var team := 0
 var look := 0
 var weapon_id := -1
+var weapon_mods := 0
 
 var _hips: Node3D
 var _spine: Node3D
@@ -35,23 +40,26 @@ var _head: Node3D
 var _aim_pivot: Node3D
 var _gun_mount: Node3D
 var _gun: Node3D
-var _legs: Array[Node3D] = [] # [left thigh, right thigh]
-var _shins: Array[Node3D] = []
-var _arms: Array[Node3D] = [] # [left, right] upper arms
-var _fores: Array[Node3D] = []
+var _legs: Array[Node3D] = [] # [left, right]
+var _arms: Array[Node3D] = [] # [left, right]
 var _flash: MeshInstance3D
 var _tag: Label3D
 
 var _phase := 0.0
 var _last_pos := Vector3.ZERO
 var _has_last := false
-var _dead_t := -1.0
 var _flash_t := 0.0
 var _lean := Vector2.ZERO
 var _twist := 0.0
+var _suppressed := false
+var _melee := false
+var _swing_t := 0.0
+var _throw_t := 0.0
+const SWING_TIME := 0.32
+const THROW_TIME := 0.5
 # Where the gun sits and where the hands go, set per weapon.
 var _long_gun := true
-var _mount_rest := Vector3(0.12, -0.06, -0.4)
+var _mount_rest := Vector3(0.06, -0.06, -0.4)
 var _grip := Vector3(0.0, -0.05, 0.03)
 var _support := Vector3(-0.01, 0.0, 0.0)
 var _support_want := 0.4 # metres ahead of the grip
@@ -97,37 +105,36 @@ func _ready() -> void:
 	_hips = Node3D.new()
 	_hips.position.y = Hitbox.head_y(0.0) - SPINE_Y - HEAD_Y
 	add_child(_hips)
-	_part(_hips, RoundMesh.box(Vector3(0.48, 0.17, 0.25), 0.05, 1), Vector3(0.0, 0.01, 0.0), dark) # belt
+	_part(_hips, RoundMesh.box(Vector3(0.51, 0.17, 0.28), 0.05, 1), Vector3(0.0, 0.01, 0.0), dark) # belt
 
 	_spine = Node3D.new()
 	_spine.position.y = SPINE_Y
 	_hips.add_child(_spine)
 	_chest = Node3D.new()
 	_spine.add_child(_chest)
-	_part(_chest, RoundMesh.box(Vector3(0.52, 0.63, 0.27), 0.07, 2), Vector3(0.0, 0.295, 0.0), jersey)
-	_part(_spine, RoundMesh.cylinder(0.07, 0.1, 0.0, 0.0, 10, 1), Vector3(0.0, 0.61, 0.0), skin) # neck
+	_part(_chest, RoundMesh.box(Vector3(0.52, 0.6, 0.29), 0.07, 2), Vector3(0.0, 0.285, 0.0), jersey)
 
 	_head = Node3D.new()
 	_head.position.y = HEAD_Y
 	_spine.add_child(_head)
-	_part(_head, RoundMesh.cylinder(0.15, 0.3, 0.075, 0.075, 16, 3), Vector3.ZERO, skin)
-	_part(_head, RoundMesh.cylinder(0.164, 0.145, 0.1, 0.012, 16, 3), Vector3(0.0, 0.108, 0.0), helmet)
-	_part(_head, RoundMesh.cylinder(0.174, 0.032, 0.014, 0.014, 16, 1), Vector3(0.0, 0.048, 0.0), helmet) # rim
+	_part(_head, RoundMesh.cylinder(0.172, 0.345, 0.086, 0.086, 16, 3), Vector3.ZERO, skin)
+	_part(_head, RoundMesh.cylinder(0.188, 0.166, 0.115, 0.014, 16, 3), Vector3(0.0, 0.124, 0.0), helmet)
+	_part(_head, RoundMesh.cylinder(0.2, 0.036, 0.016, 0.016, 16, 1), Vector3(0.0, 0.055, 0.0), helmet) # rim
 	if _eye_mesh == null:
 		_eye_mesh = SphereMesh.new()
-		_eye_mesh.radius = 0.021
-		_eye_mesh.height = 0.05
+		_eye_mesh.radius = 0.024
+		_eye_mesh.height = 0.058
 		_eye_mesh.radial_segments = 8
 		_eye_mesh.rings = 4
 	for side in [-1.0, 1.0]:
-		var around: float = asin(0.052 / 0.15) * side
-		var eye := _part(_head, _eye_mesh, Vector3(sin(around) * 0.148, -0.025, -cos(around) * 0.148), dark)
+		var around: float = asin(0.06 / 0.172) * side
+		var eye := _part(_head, _eye_mesh, Vector3(sin(around) * 0.17, -0.03, -cos(around) * 0.17), dark)
 		eye.rotation.y = -around
 		eye.scale.z = 0.35
 		eye.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		eye.visibility_range_end = 45.0 # too small to see past this
 
-	# The gun turns with aim pitch; the arms hang from the chest and reach for it.
+	# The gun turns with aim pitch; the arms hang from the chest and point at it.
 	_aim_pivot = Node3D.new()
 	_aim_pivot.position.y = SHOULDER_Y
 	_spine.add_child(_aim_pivot)
@@ -137,25 +144,17 @@ func _ready() -> void:
 	for side in 2:
 		var arm := Node3D.new()
 		_spine.add_child(arm)
-		_part(arm, RoundMesh.box(Vector3(0.14, UPPER_ARM + 0.11, 0.145), 0.05, 1), Vector3(0.0, -UPPER_ARM * 0.5 + 0.015, 0.0), jersey)
-		var fore := Node3D.new()
-		_spine.add_child(fore)
-		_part(fore, RoundMesh.box(Vector3(0.125, FOREARM + 0.09, 0.13), 0.05, 1), Vector3(0.0, -FOREARM * 0.5 - 0.005, 0.0), skin)
+		_part(arm, RoundMesh.box(Vector3(0.17, ARM + 0.09, 0.17), 0.05, 1), Vector3(0.0, -ARM * 0.5 + 0.045, 0.0), skin)
+		_part(arm, RoundMesh.box(Vector3(0.19, 0.27, 0.19), 0.055, 1), Vector3(0.0, -0.045, 0.0), jersey) # sleeve
 		_arms.append(arm)
-		_fores.append(fore)
 
 	for side in [-1.0, 1.0]:
-		var thigh := Node3D.new()
-		thigh.position = Vector3(0.125 * side, 0.0, 0.0)
-		_hips.add_child(thigh)
-		_part(thigh, RoundMesh.box(Vector3(0.225, THIGH + 0.1, 0.23), 0.055, 1), Vector3(0.0, -THIGH * 0.5, 0.0), trousers)
-		var shin := Node3D.new()
-		shin.position = Vector3(0.0, -THIGH, 0.0)
-		thigh.add_child(shin)
-		_part(shin, RoundMesh.box(Vector3(0.215, SHIN + 0.04, 0.22), 0.055, 1), Vector3(0.0, -SHIN * 0.5 + 0.03, 0.0), trousers)
-		_part(shin, RoundMesh.box(Vector3(0.23, 0.12, 0.31), 0.05, 1), Vector3(0.0, -SHIN + 0.06, -0.04), dark) # boot
-		_legs.append(thigh)
-		_shins.append(shin)
+		var leg := Node3D.new()
+		leg.position = Vector3(0.128 * side, 0.0, 0.0)
+		_hips.add_child(leg)
+		_part(leg, RoundMesh.box(Vector3(0.245, LEG + 0.06, 0.26), 0.055, 1), Vector3(0.0, -LEG * 0.5 + 0.03, 0.0), trousers)
+		_part(leg, RoundMesh.box(Vector3(0.255, 0.13, 0.33), 0.05, 1), Vector3(0.0, -LEG + 0.065, -0.035), dark) # boot
+		_legs.append(leg)
 
 	_flash = MeshInstance3D.new()
 	var fm := BoxMesh.new()
@@ -174,7 +173,7 @@ func _ready() -> void:
 	_tag.outline_size = 8
 	_tag.modulate = team_col.lightened(0.35)
 	_tag.no_depth_test = true
-	_tag.position.y = 2.05
+	_tag.position.y = 2.1
 	_tag.visible = false
 	add_child(_tag)
 	_pose_arms()
@@ -187,36 +186,51 @@ func set_tag(text: String, shown: bool) -> void:
 		_tag.visible = shown
 
 
-func set_weapon(id: int) -> void:
-	if id == weapon_id or _gun_mount == null:
+func set_weapon(id: int, mods := 0) -> void:
+	if (id == weapon_id and mods == weapon_mods) or _gun_mount == null:
 		return
 	weapon_id = id
+	weapon_mods = mods
 	if _gun:
 		_gun.queue_free()
-	var def := WeaponDB.get_def(id)
+	var def := WeaponDB.get_def(id, mods)
 	_gun = GunBuilder.build(def)
 	_gun_mount.add_child(_gun)
+	_suppressed = def.suppressed
 	var muzzle := _gun.get_node_or_null("Muzzle") as Node3D
 	if muzzle:
 		_flash.position = muzzle.position + Vector3(0.0, 0.0, -0.1)
 
-	# Long guns sit with the butt against the chest and the other hand under
-	# the fore-end; pistols are held out in front with both hands on the grip.
+	# Long guns sit with the butt against the chest, which is turned so the
+	# far arm reaches the fore-end; pistols are held out in front in both hands.
 	_long_gun = def.stock_length > 0.0
+	_melee = def.is_melee()
 	var body_front := def.body_size.z - 0.09
+	_twist = LONG_GUN_TWIST if _long_gun else 0.0
 	if _long_gun:
-		_mount_rest = Vector3(0.12, -0.06, -(0.09 + def.stock_length) - 0.07)
+		_mount_rest = Vector3(0.06, -0.06, 0.0)
 		_support = Vector3(-0.012, def.body_size.y * 0.1 - 0.035, 0.0)
 		var tube := def.mag_dims.z > def.mag_dims.y * 2.0
-		_support_min = 0.12 if tube else body_front * 0.42 + def.mag_dims.z * 0.5 + 0.07
-		_support_want = body_front + (def.barrel_length * 0.22 if def.barrel_length > 0.2 else -0.06)
+		_support_min = 0.12 if tube else body_front * 0.42 + def.mag_dims.z * 0.5 + 0.06
+		_support_want = body_front + def.barrel_length * 0.5
+		if _gun.has_meta("support"):
+			var hold: Vector3 = _gun.get_meta("support")
+			_support = Vector3(hold.x, hold.y, 0.0)
+			_support_want = -hold.z
+			_support_min = minf(_support_min, _support_want)
 	else:
-		_mount_rest = Vector3(0.03, -0.01, -0.54)
-		_support = Vector3(-0.035, -0.075, 0.03)
+		# A knife is held low in the right hand alone.
+		_mount_rest = Vector3(0.2, -0.16, 0.0) if _melee else Vector3(0.0, -0.02, 0.0)
+		_support = Vector3(-0.03, -0.06, 0.03)
 		_support_min = 0.0
 		_support_want = 0.0
+	# Hold the gun at arm's length: far enough out that the hand on the grip
+	# is at the end of a straight arm.
+	var shoulder := Basis(Vector3.UP, _twist) * Vector3(SHOULDER_X, SHOULDER_Y, 0.0)
+	var grip := Vector3(0.0, SHOULDER_Y, 0.0) + _mount_rest + _grip
+	var flat := Vector2(grip.x - shoulder.x, grip.y - shoulder.y).length_squared()
+	_mount_rest.z = shoulder.z - sqrt(maxf(HAND_REACH * HAND_REACH - flat, 0.01)) - _grip.z
 	_gun_mount.position = _mount_rest
-	_twist = LONG_GUN_TWIST if _long_gun else 0.0
 	_pose_arms()
 
 
@@ -228,15 +242,37 @@ func muzzle_position() -> Vector3:
 	return global_position + Vector3(0.0, 1.3, 0.0)
 
 
+## A melee swing: the weapon arm sweeps across the body.
+func swing() -> void:
+	_swing_t = SWING_TIME
+
+
+## A grenade throw: the free arm comes up and over.
+func throw() -> void:
+	_throw_t = THROW_TIME
+
+
 func flash() -> void:
+	if _suppressed or _melee:
+		return
 	_flash_t = 0.05
 	_flash.visible = true
 	_flash.rotation.z = randf() * TAU
 
 
-func play_death() -> void:
-	if _dead_t < 0.0:
-		_dead_t = 0.0
+## True once the figure has been posed alive at least once since it last died.
+func posed() -> bool:
+	return _has_last
+
+
+## The pieces a ragdoll takes over, each holding the meshes drawn for it.
+func segments() -> Dictionary:
+	return {"hips": _hips, "spine": _spine, "chest": _chest, "head": _head, "arms": _arms, "legs": _legs}
+
+
+## The gun in hand, so it can be dropped where it is.
+func gun_transform() -> Transform3D:
+	return _gun.global_transform if _gun else global_transform
 
 
 ## Pose the figure for this frame.
@@ -246,26 +282,13 @@ func apply(delta: float, pos: Vector3, vel: Vector3, yaw: float, pitch: float, f
 		if _flash_t <= 0.0:
 			_flash.visible = false
 
+	_swing_t = maxf(_swing_t - delta, 0.0)
+	_throw_t = maxf(_throw_t - delta, 0.0)
 	if not alive:
-		if not _has_last and _dead_t < 0.0:
-			# Never seen alive (joined mid-death): nothing to show yet.
-			visible = false
-			return
-		if _dead_t < 0.0:
-			_dead_t = 0.0
-		_dead_t += delta
-		# Topple backwards, lie there, then sink away.
-		var fall := clampf(_dead_t / 0.45, 0.0, 1.0)
-		fall = fall * fall
-		rotation = Vector3(deg_to_rad(88.0) * fall, rotation.y, 0.0)
-		position.y = _last_pos.y + 0.12 * fall - maxf(_dead_t - 2.2, 0.0) * 0.6
-		visible = _dead_t < 3.4
-		_tag.visible = false
-		return
-	if _dead_t >= 0.0:
-		_dead_t = -1.0
-		rotation = Vector3.ZERO
+		# The body on the ground is a Ragdoll made by the game client.
+		visible = false
 		_has_last = false
+		return
 	visible = true
 
 	global_position = pos
@@ -305,45 +328,45 @@ func apply(delta: float, pos: Vector3, vel: Vector3, yaw: float, pitch: float, f
 	_hips.position = Vector3(0.0, hip_y - bob, clampf(-back, -0.26, 0.26))
 	_hips.rotation = Vector3(hips_lean, 0.0, -_lean.x)
 
-	# Crouching folds the legs by exactly enough to keep the feet on the
-	# ground: shins slant back, thighs come forward to make up the height.
-	var shin_back := c * 0.9
-	var fold := acos(clampf((hip_y - SHIN * cos(shin_back)) / THIGH, -1.0, 1.0))
+	# Legs swing from the hip as one piece. Positive swings a leg forward.
+	var reach := acos(clampf(hip_y / LEG, -1.0, 1.0)) # the angle at which a full leg touches down
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		var s := sin(_phase + (PI if i == 1 else 0.0))
-		var thigh_x := s * 0.62 * swing * (1.0 - 0.45 * c) + fold
-		var knee := maxf(-s, 0.0) * 0.9 * swing + 0.08 * (1.0 - c) + fold + shin_back
+		var angle := s * 0.62 * swing
 		if mantling:
-			thigh_x = 1.2 if i == 0 else 0.2
-			knee = 1.4 if i == 0 else 0.3
+			angle = 1.2 if i == 0 else 0.2
 		elif not on_floor and not sliding:
-			thigh_x = lerpf(0.35 + 0.2 * side, thigh_x, c)
-			knee = lerpf(0.7, knee, c)
-		# Slide: one leg out along the ground, the other knee up.
-		thigh_x = lerpf(thigh_x, 0.95 if i == 0 else 1.4, slide)
-		knee = lerpf(knee, 0.15 if i == 0 else 1.7, slide)
-		# The thighs hang from the hips, so take the hips' own tilt back out.
-		_legs[i].rotation.x = thigh_x - hips_lean * (1.0 - slide)
-		_shins[i].rotation.x = -knee
+			angle = lerpf(0.3 * side + 0.15, angle, c)
+		# Crouch: one leg forward, one back, still shuffling when moving.
+		angle = lerpf(angle, minf(reach, CROUCH_SPLIT) * -side + s * 0.25 * swing, c * (1.0 - slide))
+		# Slide: both legs out in front along the ground.
+		angle = lerpf(angle, reach if i == 0 else reach - 0.3, slide)
+		# A leg that would go through the floor is drawn shorter instead.
+		var room := hip_y / maxf(cos(angle), 0.2)
+		_legs[i].scale.y = clampf(room / LEG, 0.3, 1.0)
+		# The legs hang from the hips, so take the hips' own tilt back out.
+		_legs[i].rotation.x = angle - hips_lean
 
 	# The gun and the head take the rest of the aim pitch.
 	_spine.rotation = Vector3(spine_lean, 0.0, 0.0)
 	_head.rotation.x = pitch * 0.5 - spine_lean - hips_lean
-	_aim_pivot.rotation.x = pitch - spine_lean - hips_lean
+	# A swing winds up to the right, then cuts across to the left.
+	var sweep := -0.6 * sin((1.0 - _swing_t / SWING_TIME) * TAU) if _swing_t > 0.0 else 0.0
+	_aim_pivot.rotation = Vector3(pitch - spine_lean - hips_lean, sweep, 0.0)
 	var carry := 0.0
 	if sprinting:
-		carry = 0.55 + sin(_phase * 2.0) * 0.06
+		carry = 0.5 + sin(_phase * 2.0) * 0.06
 	elif flags & PlayerState.F_RELOADING != 0:
-		carry = 0.35
+		carry = 0.3
 	_gun_mount.rotation = Vector3(-carry, carry * 0.9, 0.0)
 	_gun_mount.position = _mount_rest + Vector3(-carry * 0.1, -carry * 0.12, carry * 0.08)
-	var twist := LONG_GUN_TWIST * (0.4 if sprinting else 1.0) if _long_gun else 0.0
+	var twist := LONG_GUN_TWIST * (0.5 if sprinting else 1.0) if _long_gun else 0.0
 	_twist = lerpf(_twist, twist, minf(delta * 10.0, 1.0))
 	_pose_arms()
 
 
-## Turn the chest and bend both arms so the hands land on the gun.
+## Turn the chest and point both arms at the gun.
 func _pose_arms() -> void:
 	if _arms.is_empty():
 		return
@@ -352,39 +375,36 @@ func _pose_arms() -> void:
 	var gun := _aim_pivot.transform * _gun_mount.transform
 	var left := turn * Vector3(-SHOULDER_X, SHOULDER_Y, 0.0)
 	var right := turn * Vector3(SHOULDER_X, SHOULDER_Y, 0.0)
-	_reach(1, right, gun * _grip, Vector3(0.3, -1.0, 0.3))
+	_point(1, right, gun * _grip)
+	if _throw_t > 0.0:
+		# Back over the shoulder, then forward and through.
+		var u := 1.0 - _throw_t / THROW_TIME
+		var over := Vector3(-0.1, 0.75, 0.6).lerp(Vector3(0.1, 0.1, -1.0), smoothstep(0.25, 0.7, u))
+		_point(0, left, left + over.normalized() * HAND_REACH)
+		return
+	if _melee:
+		_point(0, left, left + Vector3(-0.07, -1.0, -0.13) * HAND_REACH)
+		return
 
-	# The other hand goes as far forward under the gun as the arm reaches.
+	# The other hand goes on the gun wherever a straight arm ends: as far
+	# forward under it as the arm reaches, within the part there is to hold.
 	var origin := gun * _support
 	var along := gun.basis * Vector3.FORWARD
 	var rel := origin - left
 	var b := along.dot(rel)
-	var limit := (UPPER_ARM + FOREARM) * 0.96
-	var disc := b * b - (rel.length_squared() - limit * limit)
+	var disc := b * b - (rel.length_squared() - HAND_REACH * HAND_REACH)
 	var far := -b + sqrt(disc) if disc > 0.0 else _support_min
-	_reach(0, left, origin + along * clampf(far, _support_min, maxf(_support_want, _support_min)), Vector3(-0.3, -1.0, 0.2))
+	_point(0, left, origin + along * clampf(far, _support_min, maxf(_support_want, _support_min)))
 
 
-## Two-bone reach: put the hand at `target`, bending the elbow towards `pole`.
-func _reach(i: int, shoulder: Vector3, target: Vector3, pole: Vector3) -> void:
+## Aim arm `i` from its shoulder at `target`. The arm is stiff, so the hand
+## lands on the target only when that is an arm's length away.
+func _point(i: int, shoulder: Vector3, target: Vector3) -> void:
 	var to := target - shoulder
-	var dist := clampf(to.length(), 0.05, UPPER_ARM + FOREARM - 0.004)
-	var dir := to.normalized() if to.length_squared() > 0.000001 else Vector3.DOWN
-	var along := (UPPER_ARM * UPPER_ARM - FOREARM * FOREARM + dist * dist) / (2.0 * dist)
-	var out := sqrt(maxf(UPPER_ARM * UPPER_ARM - along * along, 0.0))
-	var bend := pole - dir * pole.dot(dir)
-	bend = bend.normalized() if bend.length_squared() > 0.000001 else Vector3.BACK
-	var elbow := shoulder + dir * along + bend * out
-	var hinge := dir.cross(bend).normalized() # the axis the elbow bends around
-	_arms[i].transform = Transform3D(_limb_basis(elbow - shoulder, hinge), shoulder)
-	_fores[i].transform = Transform3D(_limb_basis(shoulder + dir * dist - elbow, hinge), elbow)
-
-
-## A basis whose -Y runs along `down`, keeping X on the given hinge axis.
-static func _limb_basis(down: Vector3, hinge: Vector3) -> Basis:
-	var y := -down.normalized()
-	var z := hinge.cross(y).normalized()
-	return Basis(y.cross(z), y, z)
+	var y := -to.normalized() if to.length_squared() > 0.000001 else Vector3.UP
+	var x := Vector3.RIGHT - y * y.dot(Vector3.RIGHT)
+	x = x.normalized() if x.length_squared() > 0.0001 else Vector3.FORWARD
+	_arms[i].transform = Transform3D(Basis(x, y, x.cross(y)), shoulder)
 
 
 func _part(parent: Node3D, mesh: Mesh, pos: Vector3, mat: Material) -> MeshInstance3D:

@@ -1,0 +1,47 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Heron Battle Rifle"
+slot_type = 0
+weapon_class = 0
+summary = "Hits hard, kicks hard. Twenty rounds."
+ammo_type = "7.62 mm"
+automatic = true
+rpm = 540.0
+mag_size = 20
+reserve = 80
+reload_time = 2.6
+equip_time = 0.5
+damage_near = 40.0
+damage_far = 29.0
+range_near = 30.0
+range_far = 110.0
+head_mult = 1.6
+muzzle_velocity = 720.0
+spread_hip = 2.6
+spread_ads = 0.07
+spread_move = 1.6
+spread_air = 3.6
+ads_time = 0.25
+ads_fov = 54.0
+ads_move_mult = 0.65
+move_mult = 0.97
+recoil_pitch = 1.05
+recoil_yaw = 0.42
+recoil_recover = 8.0
+kick_back = 0.065
+kick_up = 2.6
+body_size = Vector3(0.06, 0.105, 0.48)
+barrel_length = 0.36
+barrel_radius = 0.015
+stock_length = 0.26
+mag_dims = Vector3(0.036, 0.14, 0.085)
+color_body = Color(0.2, 0.22, 0.17, 1)
+color_accent = Color(0.75, 0.62, 0.3, 1)
+sound_set = "battle"
+sound_pitch = 0.86
+sound_body = 0.7
+sound_tail = 0.34

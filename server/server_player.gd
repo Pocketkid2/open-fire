@@ -20,7 +20,11 @@ var last_cmd: InputCmd
 var kills := 0
 var deaths := 0
 var ping_ms := 0
+## Loadout for the next spawn. -1 lets the server choose.
 var want_primary := -1
+var want_primary_mods := 0
+var want_sidearm := -1
+var want_sidearm_mods := 0
 var respawn_tick := 0
 var protect_until := 0
 var last_damage_tick := -100000

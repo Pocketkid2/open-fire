@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="AttachmentDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/attachment_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Holo Sight"
+slot = 0
+summary = "Boxed window with a little zoom."
+classes = 63
+ads_time = 1.06
+ads_fov = 47.0
+shape = 1

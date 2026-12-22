@@ -10,13 +10,13 @@ const ZONE_HEAD := 0
 const ZONE_TORSO := 1
 const ZONE_LEGS := 2
 
-const HEAD_R := 0.175
-const TORSO_R := 0.3
-const LEGS_R := 0.23
+const HEAD_R := 0.2
+const TORSO_R := 0.32
+const LEGS_R := 0.26
 ## The head capsule's ends, and the bottom of the head, relative to head_y().
-const HEAD_LO := -0.03
+const HEAD_LO := -0.02
 const HEAD_HI := 0.05
-const NECK := -0.15
+const NECK := -0.17
 
 ## Zone of the last successful test().
 static var hit_zone := ZONE_TORSO
@@ -36,7 +36,7 @@ static func torso_lo_y(crouch_t: float) -> float:
 
 
 static func torso_hi_y(crouch_t: float) -> float:
-	return lerpf(1.28, 0.68, crouch_t)
+	return lerpf(1.24, 0.68, crouch_t)
 
 
 static func legs_hi_y(crouch_t: float) -> float:

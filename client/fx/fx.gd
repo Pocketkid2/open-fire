@@ -10,6 +10,8 @@ extends Node3D
 const MAX_TRACERS := 96
 const MAX_PUFFS := 24
 const MAX_MARKS := 64
+const MAX_BLASTS := 4
+const BLAST_FLASH := 0.24 ## seconds the fireball lasts
 
 var client: GameClient
 
@@ -22,6 +24,8 @@ var _marks: Array[MeshInstance3D] = []
 var _mark_i := 0
 var _tracer_mat: StandardMaterial3D
 var _enabled := true
+var _blasts: Array = [] # [fireball, its material, debris, smoke, scorch, age]
+var _blast_i := 0
 
 
 func _ready() -> void:
@@ -80,6 +84,142 @@ func _ready() -> void:
 		m.visible = false
 		add_child(m)
 		_marks.append(m)
+	_build_blasts()
+
+
+func _build_blasts() -> void:
+	var ball := SphereMesh.new()
+	ball.radius = 1.0
+	ball.height = 2.0
+	ball.radial_segments = 14
+	ball.rings = 7
+	var chunk := BoxMesh.new()
+	chunk.size = Vector3(0.07, 0.07, 0.07)
+	var chunk_mat := StandardMaterial3D.new()
+	chunk_mat.albedo_color = Color(0.16, 0.15, 0.14)
+	chunk_mat.roughness = 1.0
+	chunk.material = chunk_mat
+	var cloud := SphereMesh.new()
+	cloud.radius = 0.5
+	cloud.height = 1.0
+	cloud.radial_segments = 8
+	cloud.rings = 4
+	var cloud_mat := StandardMaterial3D.new()
+	cloud_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cloud_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cloud_mat.vertex_color_use_as_albedo = true
+	cloud.material = cloud_mat
+	var fade := Gradient.new()
+	fade.set_color(0, Color(0.32, 0.3, 0.28, 0.55))
+	fade.set_color(1, Color(0.4, 0.39, 0.38, 0.0))
+	var burn := CylinderMesh.new()
+	burn.top_radius = 1.25
+	burn.bottom_radius = 1.25
+	burn.height = 0.012
+	burn.radial_segments = 14
+	burn.rings = 0
+	var burn_mat := StandardMaterial3D.new()
+	burn_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	burn_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	burn_mat.albedo_color = Color(0.05, 0.05, 0.05, 0.5)
+	for i in MAX_BLASTS:
+		var fire_mat := StandardMaterial3D.new()
+		fire_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		fire_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		fire_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		fire_mat.albedo_color = Color(1.0, 0.75, 0.35)
+		var fireball := MeshInstance3D.new()
+		fireball.mesh = ball
+		fireball.material_override = fire_mat
+		fireball.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fireball.visible = false
+		add_child(fireball)
+		var debris := CPUParticles3D.new()
+		debris.mesh = chunk
+		debris.emitting = false
+		debris.one_shot = true
+		debris.amount = 34
+		debris.lifetime = 1.0
+		debris.explosiveness = 1.0
+		debris.direction = Vector3.UP
+		debris.spread = 80.0
+		debris.initial_velocity_min = 4.0
+		debris.initial_velocity_max = 13.0
+		debris.gravity = Vector3(0.0, -16.0, 0.0)
+		debris.scale_amount_min = 0.5
+		debris.scale_amount_max = 1.6
+		debris.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(debris)
+		var smoke := CPUParticles3D.new()
+		smoke.mesh = cloud
+		smoke.emitting = false
+		smoke.one_shot = true
+		smoke.amount = 12
+		smoke.lifetime = 1.7
+		smoke.explosiveness = 0.9
+		smoke.direction = Vector3.UP
+		smoke.spread = 75.0
+		smoke.initial_velocity_min = 0.6
+		smoke.initial_velocity_max = 2.6
+		smoke.damping_min = 1.2
+		smoke.damping_max = 1.2
+		smoke.gravity = Vector3(0.0, 0.7, 0.0)
+		smoke.scale_amount_min = 1.0
+		smoke.scale_amount_max = 2.3
+		smoke.color_ramp = fade
+		smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(smoke)
+		var scorch := MeshInstance3D.new()
+		scorch.mesh = burn
+		scorch.material_override = burn_mat
+		scorch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		scorch.visible = false
+		add_child(scorch)
+		_blasts.append([fireball, fire_mat, debris, smoke, scorch, 99.0])
+
+
+## A grenade going off at `at`: fireball, debris, smoke and a scorch mark on
+## whatever floor is just below.
+func explosion(at: Vector3) -> void:
+	if not _enabled:
+		return
+	var blast: Array = _blasts[_blast_i]
+	_blast_i = (_blast_i + 1) % MAX_BLASTS
+	var centre := at + Vector3(0.0, 0.25, 0.0)
+	var fireball: MeshInstance3D = blast[0]
+	fireball.global_position = centre
+	fireball.scale = Vector3.ONE * 0.4
+	fireball.visible = true
+	blast[5] = 0.0
+	for k in [2, 3]:
+		var parts: CPUParticles3D = blast[k]
+		parts.global_position = centre
+		parts.restart()
+		parts.emitting = true
+	var scorch: MeshInstance3D = blast[4]
+	var floor_hit := client.probe.ray(at + Vector3(0.0, 0.3, 0.0), at + Vector3(0.0, -0.9, 0.0)) if client and client.probe else {}
+	scorch.visible = not floor_hit.is_empty()
+	if scorch.visible:
+		var n: Vector3 = floor_hit.normal
+		var hit_pos: Vector3 = floor_hit.position
+		var side := n.cross(Vector3.RIGHT if absf(n.x) < 0.9 else Vector3.FORWARD).normalized()
+		scorch.global_transform = Transform3D(Basis(side, n, side.cross(n)), hit_pos + n * 0.012)
+
+
+func _step_blasts(delta: float) -> void:
+	for blast: Array in _blasts:
+		var age: float = blast[5]
+		if age > BLAST_FLASH:
+			continue
+		age += delta
+		blast[5] = age
+		var fireball: MeshInstance3D = blast[0]
+		var u := clampf(age / BLAST_FLASH, 0.0, 1.0)
+		fireball.visible = u < 1.0
+		# Out fast, then thinning to nothing.
+		fireball.scale = Vector3.ONE * lerpf(0.4, 3.0, 1.0 - (1.0 - u) * (1.0 - u))
+		var mat: StandardMaterial3D = blast[1]
+		mat.albedo_color = Color(1.0, lerpf(0.85, 0.4, u), lerpf(0.55, 0.1, u), (1.0 - u) * 0.9)
 
 
 ## Show one of each effect at `at` so their shaders are compiled before the
@@ -87,6 +227,10 @@ func _ready() -> void:
 func prewarm(at: Vector3) -> void:
 	if not _enabled:
 		return
+	explosion(at + Vector3(0.0, 0.6, 0.0))
+	_blasts[0][4].global_position = at + Vector3(0.0, -0.4, 0.0)
+	_blasts[0][4].visible = true
+	_blast_i = 0
 	_tracer_nodes[0].global_position = at
 	_tracer_nodes[0].visible = true
 	_marks[0].global_position = at + Vector3(0.4, 0.0, 0.0)
@@ -98,6 +242,7 @@ func end_prewarm() -> void:
 	if not _enabled:
 		return
 	_marks[0].visible = false
+	_blasts[0][4].visible = false
 	# Slot 0 may have gone to a real bullet in the meantime; leave that alone.
 	if _tracer_free.has(0):
 		_tracer_nodes[0].visible = false
@@ -115,7 +260,10 @@ func tracer(ev: ShotEvent, owner_pid: int, team: int, visual_from: Vector3) -> v
 
 
 func _process(delta: float) -> void:
-	if not _enabled or _live.is_empty():
+	if not _enabled:
+		return
+	_step_blasts(delta)
+	if _live.is_empty():
 		return
 	var i := 0
 	while i < _live.size():
