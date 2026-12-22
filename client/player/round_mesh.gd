@@ -10,8 +10,9 @@ static var _cache := {}
 
 
 ## A box with all twelve edges rounded to `radius`. Each rounded edge is made
-## of `2 * segs` strips; 1 is enough for limbs, 2 for anything seen up close.
-static func box(size: Vector3, radius: float, segs := 2) -> ArrayMesh:
+## of `2 * segs` strips. The shading does most of the rounding: 1 (108
+## triangles) looks much like 2 (300), and there are six of these to a player.
+static func box(size: Vector3, radius: float, segs := 1) -> ArrayMesh:
 	radius = clampf(radius, 0.001, minf(size.x, minf(size.y, size.z)) * 0.5)
 	segs = maxi(segs, 1)
 	var key := "b|%.4f|%.4f|%.4f|%.4f|%d" % [size.x, size.y, size.z, radius, segs]

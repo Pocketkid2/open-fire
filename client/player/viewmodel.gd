@@ -150,7 +150,7 @@ func _build_arms() -> void:
 ## a knife is in the middle of it.
 func _arm_mesh(arm: Node3D, cloth: Material, length: float, around := false) -> void:
 	var block := MeshInstance3D.new()
-	block.mesh = RoundMesh.box(Vector3(ARM, ARM, length), ARM * CharacterModel.ARM_ROUNDING, 2)
+	block.mesh = RoundMesh.box(Vector3(ARM, ARM, length), ARM * CharacterModel.ARM_ROUNDING)
 	block.material_override = cloth
 	block.position = Vector3(0.0, 0.0 if around else ARM_TOP - ARM * 0.5, length * 0.5 - 0.055)
 	arm.add_child(block)
