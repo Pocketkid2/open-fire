@@ -57,6 +57,8 @@ const STANDARD_NAMES: Array[String] = ["Iron sights", "Standard barrel", "No gri
 @export var shell_far := 1.0
 ## Multiplier on the weapon's own headshot multiplier.
 @export var head := 1.0
+## Multiplier on how deep the bullets go.
+@export var penetration := 1.0
 
 @export_group("Model")
 ## How GunBuilder draws it. Sights: 0 reflex, 1 holo, 2 scope. Barrels: 0

@@ -6,7 +6,7 @@ extends VBoxContainer
 
 signal changed(loadout: PackedInt32Array)
 
-const STAT_NAMES: Array[String] = ["Damage", "Fire rate", "Range", "Bullet speed", "Hip accuracy", "Recoil control", "Aim speed", "Mobility"]
+const STAT_NAMES: Array[String] = ["Damage", "Fire rate", "Range", "Bullet speed", "Penetration", "Hip accuracy", "Recoil control", "Aim speed", "Mobility"]
 
 var _slot := 0 # 0 primary, 1 sidearm: the one being edited
 var _weapon: Array[int] = [0, 0]
@@ -205,13 +205,14 @@ static func _shell_text(def: WeaponDef) -> String:
 	return " · %s%d dmg" % ["%d × " % def.pellets if def.pellets > 1 else "", roundi(def.damage_near)]
 
 
-## Eight numbers from 0 to 1 for the bars, in the order of STAT_NAMES.
+## Nine numbers from 0 to 1 for the bars, in the order of STAT_NAMES.
 static func stats_of(def: WeaponDef) -> Array[float]:
 	return [
 		clampf(def.damage_near * def.pellets / 100.0, 0.0, 1.0),
 		clampf(def.sustained_rpm() / 1000.0, 0.0, 1.0),
 		clampf(def.range_far / 200.0, 0.0, 1.0),
 		clampf(def.muzzle_velocity / 1000.0, 0.0, 1.0),
+		clampf(def.penetration / 1.6, 0.0, 1.0),
 		clampf(1.0 - def.spread_hip / 5.5, 0.0, 1.0),
 		clampf(1.0 - (def.recoil_pitch + def.recoil_yaw) / 4.4, 0.0, 1.0),
 		clampf(1.0 - (def.ads_time - 0.1) / 0.36, 0.0, 1.0),
@@ -258,7 +259,7 @@ class GunPreview:
 
 	func _init() -> void:
 		stretch = true
-		custom_minimum_size = Vector2(0, 84)
+		custom_minimum_size = Vector2(0, 68)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_viewport = SubViewport.new()
 		_viewport.own_world_3d = true

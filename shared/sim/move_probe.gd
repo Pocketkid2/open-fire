@@ -11,18 +11,23 @@ extends Node3D
 const WORLD_MASK := 1
 const PROBE_LAYER := 2
 const MARGIN := 0.001
+## Solids closer together than this are one to a bullet going through them.
+const JOINT := 0.01
 
 ## Result of the last cast().
 var hit := false
 var travel := Vector3.ZERO
 var remainder := Vector3.ZERO
 var normal := Vector3.UP
+## Which way the surface faces that the last depth_behind() came out of.
+var exit_normal := Vector3.UP
 
 var _stand: CharacterBody3D
 var _crouch: CharacterBody3D
 var _params := PhysicsTestMotionParameters3D.new()
 var _result := PhysicsTestMotionResult3D.new()
 var _ray := PhysicsRayQueryParameters3D.new()
+var _inside_ray := PhysicsRayQueryParameters3D.new()
 var _glass_ray := PhysicsRayQueryParameters3D.new()
 var _glass_body := PhysicsShapeQueryParameters3D.new()
 
@@ -34,6 +39,8 @@ func _init() -> void:
 	_params.max_collisions = 1
 	_ray.collision_mask = WORLD_MASK
 	_ray.hit_from_inside = false
+	_inside_ray.collision_mask = WORLD_MASK
+	_inside_ray.hit_from_inside = true
 	_glass_ray.collision_mask = GlassPane.LAYER
 	_glass_ray.hit_from_inside = false
 	var body := CylinderShape3D.new()
@@ -91,6 +98,48 @@ func line_clear(from: Vector3, to: Vector3) -> bool:
 	_ray.from = from
 	_ray.to = to
 	return get_world_3d().direct_space_state.intersect_ray(_ray).is_empty()
+
+
+## How many metres of solid lie behind the point where ray() met something, going
+## on along `dir`: right through that block and any others touching or
+## overlapping it, to open air. INF if that is more than `limit`, or if the
+## solid is anything but a box, which nothing gets through.
+func depth_behind(met: Dictionary, dir: Vector3, limit: float) -> float:
+	const STEP := 0.002 # past the surface, to look at what comes next
+	var space := get_world_3d().direct_space_state
+	var found := met
+	var depth := 0.0
+	while true:
+		depth += maxf(_box_left(found.rid, found.shape, met.position + dir * depth, dir), 0.0) + STEP
+		if depth > limit:
+			break
+		_inside_ray.from = met.position + dir * depth
+		_inside_ray.to = _inside_ray.from + dir * JOINT
+		found = space.intersect_ray(_inside_ray)
+		if found.is_empty():
+			return depth
+	return INF
+
+
+## Metres from `at` to where a line along `dir` leaves a box.
+func _box_left(body: RID, shape_index: int, at: Vector3, dir: Vector3) -> float:
+	var shape := PhysicsServer3D.body_get_shape(body, shape_index)
+	if PhysicsServer3D.shape_get_type(shape) != PhysicsServer3D.SHAPE_BOX:
+		return INF
+	var half: Vector3 = PhysicsServer3D.shape_get_data(shape)
+	var xform: Transform3D = PhysicsServer3D.body_get_state(body, PhysicsServer3D.BODY_STATE_TRANSFORM)
+	xform *= PhysicsServer3D.body_get_shape_transform(body, shape_index)
+	var from := xform.affine_inverse() * at
+	var along := xform.basis.inverse() * dir
+	var best := INF
+	for axis in 3:
+		if absf(along[axis]) < 0.000001:
+			continue
+		var t := (signf(along[axis]) * half[axis] - from[axis]) / along[axis]
+		if t < best:
+			best = t
+			exit_normal = xform.basis[axis].normalized() * signf(along[axis])
+	return best
 
 
 ## Every whole pane of glass on the straight line between two points, nearest

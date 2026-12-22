@@ -58,6 +58,7 @@ func _run() -> void:
 	_test_determinism()
 	_test_serialization()
 	_test_navigation()
+	await _test_penetration()
 	await _test_maps()
 	await _test_transport()
 	print("\n%d passed, %d failed" % [_passed, _failed])
@@ -942,6 +943,141 @@ func _test_grenades() -> void:
 	check(Grenade.blast_damage(def, def.range_far) == 0.0 and Grenade.blast_damage(def, def.range_far + 5.0) == 0.0, "and does nothing beyond %.1f m" % def.range_far)
 	var mid := Grenade.blast_damage(def, 4.0)
 	check(mid > 20.0 and mid < PlayerState.MAX_HEALTH, "in between it wounds (%.0f at 4 m)" % mid)
+
+
+## Bullets going through walls and people. The walls stand in the air well above
+## the map, out of everything's way.
+func _test_penetration() -> void:
+	print("penetration")
+	var loads := {} # what is in the gun -> metres
+	for id: int in WeaponDB.primaries + WeaponDB.sidearms:
+		var gun := WeaponDB.get_def(id)
+		for att: AttachmentDef in WeaponDB.options(gun, AttachmentDef.SLOT_AMMO):
+			var d := gun if att == null else WeaponDB.get_def(id, WeaponDB.with_mod(0, att.slot, att.index))
+			loads["%s, %s" % [gun.display_name, att.display_name if att != null else "standard"]] = d.penetration
+	var deepest: String = loads.keys().reduce(func(m: String, k: String) -> String: return k if loads[k] > loads[m] else m)
+	var birdshot := 0.0
+	var others := INF
+	for k: String in loads:
+		if k.ends_with("Birdshot"):
+			birdshot = maxf(birdshot, loads[k])
+		else:
+			others = minf(others, loads[k])
+	check(deepest.begins_with("Condor Heavy Rifle"), "of everything that fires, the heavy rifle goes deepest (%s, %.2f m)" % [deepest, loads[deepest]])
+	check(birdshot > 0.0 and birdshot < others, "and birdshot the least: %.3f m at most, against %.2f for the next" % [birdshot, others])
+	check(WeaponDB.get_def(WeaponDB.melee_id).penetration == 0.0, "a knife goes through nothing")
+
+	var srv := GameServer.new()
+	srv.port = 27935
+	srv.fill = 0
+	root.add_child(srv)
+	srv.set_physics_process(false)
+	var map := srv.map as BlockoutMap
+	map.symmetric = false
+	const Y := 50.0
+	map.box(Vector3(0.2, Y, 0), Vector3(0.4, 4, 4), "wall") # one wall, near face at x = 0
+	map.box(Vector3(0.1, Y, 10), Vector3(0.2, 4, 4), "wall") # two that touch
+	map.box(Vector3(0.3, Y, 10), Vector3(0.2, 4, 4), "wall")
+	map.box(Vector3(0.15, Y, 20), Vector3(0.3, 4, 4), "wall") # two that overlap
+	map.box(Vector3(0.25, Y, 20), Vector3(0.3, 4, 4), "wall")
+	map.box(Vector3(0.05, Y, 30), Vector3(0.1, 4, 4), "wall") # two with a gap
+	map.box(Vector3(1.05, Y, 30), Vector3(0.1, 4, 4), "wall")
+	map.box(Vector3(0.025, Y, 40), Vector3(0.05, 4, 4), "wall") # a sheet
+	map.box(Vector3(1.0, Y, 50), Vector3(2.0, 4, 4), "wall") # a block
+	var ball := StaticBody3D.new()
+	ball.collision_layer = MoveProbe.WORLD_MASK
+	ball.position = Vector3(0.1, Y, 60)
+	var round_shape := CollisionShape3D.new()
+	round_shape.shape = SphereShape3D.new()
+	round_shape.shape.radius = 0.1
+	ball.add_child(round_shape)
+	map.add_child(ball)
+	for i in 3:
+		await physics_frame
+
+	# --- how thick things are
+	var behind := func(z: float, dir := Vector3.RIGHT, limit := 5.0) -> float:
+		var from := Vector3(0, Y, z) - dir * 2.0
+		return srv.probe.depth_behind(srv.probe.ray(from, from + dir * 4.0), dir, limit)
+	check(near(behind.call(0.0), 0.4, 0.01) and srv.probe.exit_normal.is_equal_approx(Vector3.RIGHT), "a 40 cm wall measures %.3f m straight through" % behind.call(0.0))
+	var slant := Vector3(1, 0, 1).normalized()
+	check(near(behind.call(0.0, slant), 0.4 * sqrt(2.0), 0.01), "and %.3f m at 45 degrees" % behind.call(0.0, slant))
+	check(near(behind.call(10.0), 0.4, 0.01) and near(behind.call(20.0), 0.4, 0.01), "blocks that touch or overlap are one, and nothing is counted twice (%.3f, %.3f)" % [behind.call(10.0), behind.call(20.0)])
+	check(near(behind.call(30.0), 0.1, 0.01), "a gap ends it")
+	check(behind.call(0.0, Vector3.RIGHT, 0.39) == INF and behind.call(60.0) == INF, "more than the limit, or no box, cannot be gone through")
+	var torso := Hitbox.depth(Vector3.ZERO, 0.0, Vector3(-Hitbox.TORSO_R, 1.1, 0), Vector3.RIGHT)
+	var skull := Hitbox.depth(Vector3.ZERO, 0.0, Vector3(-Hitbox.HEAD_R, 1.63, 0), Vector3.RIGHT)
+	check(near(torso, Hitbox.TORSO_R * 2.0, 0.01) and near(skull, Hitbox.HEAD_R * 2.0, 0.01), "a player is %.2f m through the chest and %.2f through the head" % [torso, skull])
+
+	# --- through the server
+	var a := srv._add_player("A", true, 0)
+	var b := srv._add_player("B", true, 0)
+	var mate := srv._add_player("Mate", true, 0)
+	var c := srv._add_player("C", true, 0)
+	check(a.team == mate.team and b.team == c.team and a.team != b.team, "two on each side")
+	var far := Vector3(-200, Y, 0)
+	# One bullet from 5 m in front of x = 0, chest high on whoever stands at `spots`. Returns [damage to each, the bullet].
+	var shoot := func(weapon: String, mods: int, z: float, spots: Array) -> Array:
+		var id := WeaponDB.find(weapon)
+		var hit := [b, c]
+		for i in 2:
+			PlayerSim.spawn(hit[i].state, Vector3(spots[i], Y - 1.1, z) if i < spots.size() else far, 0.0, WeaponDB.primaries[0], WeaponDB.sidearms[0])
+			hit[i].state.health = 10000
+			hit[i].protect_until = 0
+		for p: ServerPlayer in [a, mate]:
+			PlayerSim.spawn(p.state, far, 0.0, WeaponDB.primaries[0], WeaponDB.sidearms[0])
+		srv.tick += 1
+		for q: ServerPlayer in srv.players.values():
+			q.record(srv.tick)
+		var ev := ShotEvent.new()
+		ev.origin = Vector3(-5, Y, z)
+		ev.dir = Vector3.RIGHT
+		ev.weapon = id
+		ev.mods = mods
+		var shot := Projectile.from_shot(ev, a.pid, a.team, 0.0)
+		shot.gravity = 0.0
+		srv.projectiles.append(shot)
+		for i in 6:
+			srv._step_projectiles()
+		srv.projectiles.clear()
+		return [10000 - b.state.health, 10000 - c.state.health, shot]
+	var carbine := WeaponDB.get_def(WeaponDB.find("Kestrel Carbine"))
+	var condor := WeaponDB.get_def(WeaponDB.find("Condor Heavy Rifle"))
+	var clear: Array = shoot.call("Kestrel Carbine", 0, 80.0, [3.0])
+	check(clear[0] == roundi(carbine.damage_near), "in the open a carbine bullet does %d" % clear[0])
+	var wall: Array = shoot.call("Kestrel Carbine", 0, 0.0, [3.0])
+	var left := 1.0 - (1.0 - Projectile.SPENT_SPEED) * 0.402 / carbine.penetration
+	check(wall[0] == roundi(carbine.damage_near * left), "behind a 40 cm wall %d of that is left" % wall[0])
+	var after: Projectile = shoot.call("Kestrel Carbine", 0, 0.0, [])[2]
+	check(not after.dead and near(after.vel.length(), carbine.muzzle_velocity * left, 1.0), "and the bullet flies on at %.0f m/s, not %.0f" % [after.vel.length(), carbine.muzzle_velocity])
+	var in_open: Projectile = shoot.call("Kestrel Carbine", 0, 80.0, [])[2]
+	check(after.distance < in_open.distance * 0.8 and near(after.distance, after.pos.x + 5.0, 0.01), "so it gets there later (%.0f m in the time of %.0f)" % [after.distance, in_open.distance])
+	var heavy: Array = shoot.call("Condor Heavy Rifle", 0, 0.0, [3.0])
+	check(heavy[0] / condor.damage_near > wall[0] / carbine.damage_near + 0.2, "the heavy rifle keeps more behind the same wall (%d of %d)" % [heavy[0], roundi(condor.damage_near)])
+	check(shoot.call("Condor Heavy Rifle", 0, 50.0, [3.0])[0] == 0 and shoot.call("Pocket Nine", 0, 0.0, [3.0])[0] == 0, "but not even that gets through 2 m, nor a pistol through 40 cm")
+	var bird := WeaponDB.find_attachment("Birdshot")
+	var bird_mods := WeaponDB.with_mod(0, bird.slot, bird.index)
+	var buck_left: float = shoot.call("Bramble Shotgun", 0, 40.0, [])[2].speed_left()
+	var bird_through: Projectile = shoot.call("Bramble Shotgun", bird_mods, 40.0, [])[2]
+	check(not bird_through.dead and bird_through.speed_left() < buck_left * 0.7, "a 5 cm sheet leaves buckshot %d%% of its speed and birdshot %d%%" % [roundi(buck_left * 100.0), roundi(bird_through.speed_left() * 100.0)])
+	check(shoot.call("Bramble Shotgun", bird_mods, 30.0, [3.0])[0] == 0, "and 10 cm stops birdshot")
+	check(shoot.call("Kestrel Carbine", 0, 0.0, [0.4 + PlayerMotor.RADIUS])[0] == wall[0], "someone with their back to the far side of the wall is no safer")
+	var gap: Projectile = shoot.call("Kestrel Carbine", 0, 30.0, [])[2]
+	check(near(gap.used, 0.2, 0.01), "two thin walls cost what they are thick together (%.2f m)" % gap.used)
+
+	# --- people
+	var pair: Array = shoot.call("Condor Heavy Rifle", 0, 80.0, [2.0, 5.0])
+	var body: Projectile = pair[2]
+	check(pair[0] == roundi(condor.damage_near) and pair[1] > 0 and pair[1] < pair[0], "one bullet through two people: %d to the first, %d to the second" % [pair[0], pair[1]])
+	var one: Projectile = shoot.call("Condor Heavy Rifle", 0, 80.0, [2.0])[2]
+	check(near(one.used, torso * 0.75, 0.02), "%.2f m of player counts as %.2f m of wall" % [torso, one.used])
+	check(near(body.used, one.used * 2.0, 0.02) and body.passed.size() == 2, "and each of them is hit and paid for once")
+	var close: Array = shoot.call("Condor Heavy Rifle", 0, 80.0, [2.0, 2.3])
+	check(close[0] == pair[0] and close[1] == pair[1], "the same when they stand inside each other's reach")
+	check(shoot.call("Pocket Nine", 0, 80.0, [2.0, 5.0])[1] == 0, "a pistol bullet stays in the first")
+	var leaning: Projectile = shoot.call("Condor Heavy Rifle", 0, 0.0, [-PlayerMotor.RADIUS])[2]
+	check(near(leaning.used, one.used + 0.4, 0.02), "a wall someone leans on is not skipped (%.2f m in all)" % leaning.used)
+	srv.queue_free()
 
 
 ## The server's own rulings, on a real GameServer driven by hand: knife hits,

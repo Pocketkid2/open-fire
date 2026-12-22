@@ -6,6 +6,13 @@ extends RefCounted
 
 const MAX_LIFE := 3.0
 const MAX_DISTANCE := 900.0
+## Going through things costs a bullet speed, evenly with the depth. This much
+## is left of it when it has gone as deep as it can and only just gets out.
+const SPENT_SPEED := 0.25
+## A metre of player costs a bullet this much of what a metre of wall does.
+const BODY_COST := 0.75
+## Even the thinnest sheet costs something.
+const LEAST_COST := 0.005
 
 var pos := Vector3.ZERO
 var vel := Vector3.ZERO
@@ -26,6 +33,11 @@ var reach := MAX_DISTANCE
 ## The first advance() covers that as well, so the path is swept from the
 ## muzzle on and nothing standing close in front of the gun is skipped.
 var head_start := 0.0
+## Metres of wall it can go through altogether, and how many it has used up.
+var penetration := 0.0
+var used := 0.0
+## Players it has gone through already. It hits nobody twice.
+var passed := PackedInt32Array()
 
 ## Segment covered by the last advance().
 var seg_from := Vector3.ZERO
@@ -43,6 +55,7 @@ static func from_shot(ev: ShotEvent, p_owner: int, p_team: int, p_lag: float) ->
 	p.owner = p_owner
 	p.team = p_team
 	p.lag = p_lag
+	p.penetration = def.penetration
 	if def.reach > 0.0:
 		p.reach = def.reach
 	# A shot fired partway through the tick has already flown a little.
@@ -67,3 +80,36 @@ func advance(dt: float) -> void:
 	life += dt
 	if life > MAX_LIFE or left <= 0.001:
 		dead = true
+
+
+## Share of its speed it still has after what it went through. Its damage goes
+## down with it.
+func speed_left() -> float:
+	return 1.0 if used <= 0.0 else 1.0 - (1.0 - SPENT_SPEED) * used / penetration
+
+
+## Metres of wall it could still go through.
+func depth_left() -> float:
+	return penetration - used
+
+
+## `at` metres along the segment it met something. Going on costs it `cost`
+## metres of its penetration and puts it `skip` metres further along, where the
+## rest of the segment starts, shorter for the speed it lost. Returns false if
+## it cannot: it is stuck there.
+func go_through(at: float, skip: float, cost: float) -> bool:
+	cost = maxf(cost, LEAST_COST)
+	if cost > depth_left():
+		dead = true
+		return false
+	var before := speed_left()
+	used += cost
+	var slower := speed_left() / before
+	vel *= slower
+	var whole := seg_from.distance_to(seg_to)
+	var dir := (seg_to - seg_from) / whole
+	seg_from += dir * (at + skip)
+	seg_to = seg_from + dir * maxf(whole - at - skip, 0.0) * slower
+	pos = seg_to
+	distance += at + skip
+	return true

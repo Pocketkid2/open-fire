@@ -231,6 +231,7 @@ static func _build(base: WeaponDef, mods: int) -> WeaponDef:
 		d.damage_far *= att.shell_far * d.pellets / shell
 		d.pellets = shell
 		d.head_mult *= att.head
+		d.penetration *= att.penetration
 		if att.ads_fov > 0.0:
 			d.ads_fov = att.ads_fov
 		if att.suppressed:

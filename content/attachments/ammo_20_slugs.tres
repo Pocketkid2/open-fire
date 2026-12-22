@@ -15,6 +15,7 @@ head = 1.4
 spread_hip = 0.6
 spread_ads = 0.12
 reach = 2.2
+penetration = 3.0
 velocity = 1.4
 recoil_pitch = 1.2
 recoil_yaw = 1.2

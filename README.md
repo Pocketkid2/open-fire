@@ -8,9 +8,9 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries. See
 `CREDITS.md`.
 
-Status: **0.8, first playable.** One game mode (team deathmatch), five maps,
+Status: **0.9, first playable.** One game mode (team deathmatch), five maps,
 nineteen guns with sights, barrels, grips and shells to fit, a knife, grenades, bots,
-ledges and windows to vault, and glass that breaks.
+ledges and windows to vault, glass that breaks and walls that bullets go through.
 Everything on screen is a placeholder built in code from simple shapes, on
 purpose: the first milestone is the feel of movement and the netcode, not art.
 Gunshots, weapon handling and footsteps are recordings; the rest of the sound
@@ -215,6 +215,44 @@ gravity the carbine drops 13 cm in 100 m, about the longest shot any map but
 Ridgeline has, and nobody would ever need to aim high. Both numbers are per weapon
 (`muzzle_velocity`, `bullet_gravity`), see [Make it yours](#make-it-yours).
 
+### Penetration
+
+Bullets go through things. Each gun has a depth it can manage in all, and
+whatever its bullet goes through uses some of that up and slows it down, to a
+quarter of its speed by the end. Damage falls with the speed, and a slower
+bullet also arrives later and drops more. What is left of it behind one wall
+hit square on, or one player hit in the middle of the chest:
+
+| Weapon | Depth | 15 cm | 40 cm | 60 cm | A player |
+| --- | --- | --- | --- | --- | --- |
+| Condor Heavy Rifle | 160 cm | 93% | 81% | 72% | 74% |
+| Goshawk Bolt Rifle | 110 cm | 90% | 73% | 59% | 62% |
+| Harrier Sniper Rifle | 100 cm | 88% | 70% | 55% | 58% |
+| Longreach DMR | 90 cm | 87% | 67% | 50% | 54% |
+| Heron Battle Rifle | 80 cm | 86% | 62% | 44% | 48% |
+| Merlin Scout Rifle | 75 cm | 85% | 60% | 40% | 44% |
+| Badger LMG | 70 cm | 84% | 57% | 36% | 41% |
+| Shrike Burst Rifle | 62 cm | 81% | 51% | 27% | 33% |
+| Kestrel Carbine | 60 cm | 81% | 50% | – | 31% |
+| Ridgeback Revolver | 50 cm | 77% | 40% | – | – |
+| Locust LMG | 45 cm | 74% | 33% | – | – |
+| Shotgun slugs | 36 to 54 cm | 68 to 79% | up to 44% | – | – |
+| Wasp SMG | 35 cm | 67% | – | – | – |
+| Cicada SMG, Pocket Nine | 30 cm | 62% | – | – | – |
+| Gnat Machine Pistol | 25 cm | 54% | – | – | – |
+| Buckshot | 12 to 18 cm | up to 36% | – | – | – |
+| Birdshot | 5 to 8 cm | – | – | – | – |
+
+Inside walls are 15 to 40 cm thick on Coldstore, walls and parapets 40 on
+Crossdock, 40 to 50 on Ridgeline and mostly 60 on Vespers. Containers are solid
+and stop everything; a crate a metre thick stops all but the Condor and the
+Goshawk. Going in at an angle is a longer way through.
+
+A player counts for three quarters of their thickness, so a bullet loses less
+in them than in as much wall; off centre there is less of them in the way. One
+bullet can hit several people, each of them once. Bots do not shoot at what
+they cannot see.
+
 ### Shotguns and shells
 
 | Shotgun | Works by | Rounds | Buckshot | Birdshot | Slug |
@@ -265,8 +303,8 @@ Shells picked up from other shotguns become the kind you carry.
 Pick your primary, your sidearm and what is fitted to each (sight, barrel,
 grip) in the Esc menu. It applies from your next spawn. The knife is faster
 on your feet than any gun and does more than double damage from behind.
-Grenades hurt you as much as the enemy, never your own team, and nothing gets
-through solid cover. Bots carry them but do not throw them.
+Grenades hurt you as much as the enemy, never your own team, and unlike a
+bullet a blast does not get through walls. Bots carry them but do not throw them.
 
 **Points.** Besides the team score, every player has their own. A kill is
 worth 100. If you hurt someone and another player finishes them, you get an
@@ -325,7 +363,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.8.2-5b0216de`: the version, then a fingerprint of
+build id when it starts (`0.9.0-5b0216de`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then
@@ -352,7 +390,7 @@ core per tick on different days (the budget at 60 ticks per second is 16.7 ms).
 ## Make it yours
 
 - **Weapons** are `.tres` files in `content/weapons/`. Each one holds the
-  numbers for damage, range, fire rate, bullet speed and drop, spread, recoil, handling, the shape and
+  numbers for damage, range, fire rate, bullet speed and drop, penetration, spread, recoil, handling, the shape and
   colours of the model (what kind of stock, fore-end, receiver and magazine it
   has; the magazine also decides how it is reloaded), and which sounds it uses. Copy a file, change the
   numbers, and the weapon shows up in the game. The file name sets the order.
@@ -369,6 +407,7 @@ core per tick on different days (the budget at 60 ticks per second is 16.7 ms).
   Ammunition is an attachment too: `pellets` multiplies how many a shell
   holds (0 makes it one solid slug), and `shell_near` and `shell_far` scale
   the damage of the whole shell, which the pellets share.
+  `penetration` multiplies how deep they go.
 - **Sounds** are files in `assets/audio/sfx/`, named after the sound they
   replace (`mag_in.wav`, or `shot_carbine_1.wav`, `shot_carbine_2.wav` for
   several takes; a weapon picks its shots with `sound_set`). Anything without
@@ -384,7 +423,9 @@ core per tick on different days (the budget at 60 ticks per second is 16.7 ms).
   low enough can be vaulted or climbed. Register a new map in
   `shared/maps/map_db.gd`, with a title for the menu's map picker; the unit
   tests then check its navmesh, spawns and routes. The bot navigation mesh is baked from the map's
-  collision when it loads, so there is nothing else to set up.
+  collision when it loads, so there is nothing else to set up. Bullets go
+  through boxes and ramps by how thick they are; collision of any other shape
+  stops them.
 - **Movement feel** is the block of constants at the top of
   `shared/sim/player_motor.gd`.
 - **Bots** are in `server/bot_brain.gd`. They produce the same input commands
@@ -441,7 +482,7 @@ godot --headless --path . --script tests/sound_dump.gd -- --sound-dump=/tmp/soun
 godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=/tmp/gallery.png   # also --guns, --held, --reloads, --characters, --glass, --ragdoll
 ```
 
-## Known limits in 0.8
+## Known limits in 0.9
 
 - Snapshots are sent whole, not as deltas: about 28 bytes per player, 30 times
   a second (roughly 29 KB/s per client in a 32-player match).

@@ -408,38 +408,10 @@ func _process(delta: float) -> void:
 		var node := _tracer_nodes[entry[1]]
 		var offset: Vector3 = entry[2]
 		b.advance(delta)
-		var from := b.seg_from
-		var to := b.seg_to
-		var seg := from.distance_to(to)
-		var stop := seg
-		var hit_normal := Vector3.ZERO
-		var hit_player := false
 		if not b.dead:
-			var world := client.probe.ray(from, to)
-			if not world.is_empty():
-				stop = from.distance_to(world.position)
-				hit_normal = world.normal
-				b.dead = true
-			for p: ClientPlayer in client.players.values():
-				if p.pid == b.owner or p.team == b.team or not p.alive or p.pid == client.my_pid:
-					continue
-				var t := Hitbox.test(p.pos, p.crouch_t, from, to)
-				if t >= 0.0 and t < stop:
-					stop = t
-					hit_player = true
-					b.dead = true
-		b.distance += stop
-		if seg > 0.0001 and not client.map.panes.is_empty():
-			for found: Array in client.probe.glass_between(from, from + (to - from) * (stop / seg)):
-				client.shatter(found[0].index, found[1], b.vel)
+			while _hit_next(b):
+				pass
 		if b.dead:
-			if seg > 0.0001 and (hit_player or hit_normal != Vector3.ZERO):
-				var at := from + (to - from) / seg * stop
-				if hit_player:
-					puff(at, (from - to).normalized(), Color(1.0, 0.95, 0.8), 1.4)
-				else:
-					puff(at, hit_normal, Color(0.78, 0.74, 0.68), 1.0)
-					mark(at, hit_normal)
 			node.visible = false
 			_tracer_free.append(entry[1])
 			_live[i] = _live[_live.size() - 1]
@@ -447,13 +419,56 @@ func _process(delta: float) -> void:
 			continue
 		# Draw a streak ending at the bullet, sliding from the muzzle onto the true path.
 		var blend := 1.0 - clampf(b.distance / 10.0, 0.0, 1.0)
-		var head := to + offset * blend
+		var head := b.pos + offset * blend
 		var dir := b.vel.normalized()
 		var length := clampf(b.distance, 0.3, clampf(b.vel.length() * 0.011, 1.2, 8.0))
 		node.visible = b.distance > 0.8
 		node.global_position = head - dir * length * 0.5
 		node.global_transform.basis = streak_basis(dir, length)
 		i += 1
+
+
+## The same walk through whatever is in the way as GameServer._hit_next(), for
+## show: chips and a mark where a bullet goes into a wall, and where it comes
+## out. Returns true if it got through and there may be more.
+func _hit_next(b: Projectile) -> bool:
+	var from := b.seg_from
+	var to := b.seg_to
+	var seg := from.distance_to(to)
+	if seg < 0.0001:
+		return false
+	var dir := (to - from) / seg
+	var stop := seg
+	var world := client.probe.ray(from, to)
+	if not world.is_empty():
+		stop = from.distance_to(world.position)
+	var victim: ClientPlayer = null
+	for p: ClientPlayer in client.players.values():
+		if p.pid == b.owner or p.team == b.team or not p.alive or p.pid == client.my_pid or b.passed.has(p.pid):
+			continue
+		var t := Hitbox.test(p.pos, p.crouch_t, from, to)
+		if t >= 0.0 and t < stop:
+			stop = t
+			victim = p
+	var at := from + dir * stop
+	if not client.map.panes.is_empty():
+		for found: Array in client.probe.glass_between(from, at):
+			client.shatter(found[0].index, found[1], b.vel)
+	if victim != null:
+		puff(at, -dir, Color(1.0, 0.95, 0.8), 1.4)
+		b.passed.append(victim.pid)
+		return b.go_through(stop, 0.0, Hitbox.depth(victim.pos, victim.crouch_t, at, dir) * Projectile.BODY_COST)
+	if not world.is_empty():
+		puff(at, world.normal, Color(0.78, 0.74, 0.68), 1.0)
+		mark(at, world.normal)
+		var depth := client.probe.depth_behind(world, dir, b.depth_left())
+		if not b.go_through(stop, depth, depth):
+			return false
+		puff(b.seg_from, client.probe.exit_normal, Color(0.78, 0.74, 0.68), 1.0)
+		mark(b.seg_from, client.probe.exit_normal)
+		return true
+	b.distance += seg
+	return false
 
 
 ## Orientation for a tracer `length` metres long flying along `dir`: the

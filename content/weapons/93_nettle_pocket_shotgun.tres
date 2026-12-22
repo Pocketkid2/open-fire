@@ -24,6 +24,7 @@ range_near = 4.0
 range_far = 16.0
 head_mult = 1.2
 muzzle_velocity = 300.0
+penetration = 0.12
 spread_hip = 7.0
 spread_ads = 5.5
 spread_move = 0.75

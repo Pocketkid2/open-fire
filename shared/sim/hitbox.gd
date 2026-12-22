@@ -86,6 +86,20 @@ static func test(feet: Vector3, crouch_t: float, a: Vector3, b: Vector3) -> floa
 	return best
 
 
+## How many metres of player are in the way of a bullet that enters at `at`
+## going along `dir`: from there to where it leaves the last of the shapes.
+static func depth(feet: Vector3, crouch_t: float, at: Vector3, dir: Vector3) -> float:
+	const BEYOND := 4.0 # further than any way through a player
+	var back := at + dir * BEYOND
+	var head := head_y(crouch_t)
+	var least := BEYOND
+	for part: Vector3 in [Vector3(head + HEAD_LO, head + HEAD_HI, HEAD_R), Vector3(torso_lo_y(crouch_t), torso_hi_y(crouch_t), TORSO_R), Vector3(LEGS_R, legs_hi_y(crouch_t), LEGS_R)]:
+		var t := _ray_capsule(back, -dir, feet + Vector3(0.0, part.x, 0.0), feet + Vector3(0.0, part.y, 0.0), part.z)
+		if t >= 0.0:
+			least = minf(least, t)
+	return BEYOND - least
+
+
 static func _ray_sphere(ro: Vector3, rd: Vector3, c: Vector3, r: float) -> float:
 	var oc := ro - c
 	var b := oc.dot(rd)

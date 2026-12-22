@@ -339,23 +339,33 @@ func _step_projectiles() -> void:
 			i += 1
 
 
+## Follow a bullet along the segment it flew this tick, through whatever it can
+## go through on the way.
 func _collide(b: Projectile) -> void:
+	while _hit_next(b):
+		pass
+
+
+## Find the first thing in the way of a bullet and deal with it. Returns true if
+## it got through and there may be more.
+func _hit_next(b: Projectile) -> bool:
 	var a := b.seg_from
 	var c := b.seg_to
 	var seg_len := a.distance_to(c)
+	if seg_len < 0.0001:
+		return false
 	var limit := seg_len
 	var world := probe.ray(a, c)
 	if not world.is_empty():
 		limit = a.distance_to(world.position)
-		b.dead = true
 
 	# Test against where each enemy was when the shooter saw them.
 	var def := WeaponDB.get_def(b.weapon, b.mods)
 	var melee := def.is_melee()
+	var dir := (c - a) / seg_len
 	var side := Vector3.ZERO
 	var up := Vector3.ZERO
-	if melee and seg_len > 0.001:
-		var dir := (c - a) / seg_len
+	if melee:
 		side = dir.cross(Vector3.UP)
 		side = side.normalized() * MELEE_WIDTH if side.length_squared() > 0.0001 else Vector3.RIGHT * MELEE_WIDTH
 		up = side.cross(dir)
@@ -363,7 +373,7 @@ func _collide(b: Projectile) -> void:
 	var victim: ServerPlayer = null
 	var zone := Hitbox.ZONE_TORSO
 	for q: ServerPlayer in players.values():
-		if q.team == b.team or q.pid == b.owner:
+		if q.team == b.team or q.pid == b.owner or b.passed.has(q.pid):
 			continue
 		q.history_at(when)
 		if not q.hist_alive:
@@ -380,25 +390,35 @@ func _collide(b: Projectile) -> void:
 			limit = t
 			victim = q
 			zone = z
+	# Glass does not stop a bullet. Whatever it crossed on the way comes down.
+	if not map.panes.is_empty():
+		for found: Array in probe.glass_between(a, a + dir * limit):
+			_shatter(found[0], found[1], b.vel)
 	if victim != null:
-		b.dead = true
-		var dmg := def.damage_at(b.distance + limit)
+		var dmg := def.damage_at(b.distance + limit) * b.speed_left()
 		if zone == Hitbox.ZONE_HEAD:
 			dmg *= def.head_mult
 		elif zone == Hitbox.ZONE_LEGS:
 			dmg *= def.legs_mult
-		if melee and seg_len > 0.001:
+		if melee:
 			# From behind: the swing goes the way the victim is facing.
 			var facing := Basis(Vector3.UP, victim.state.yaw) * Vector3.FORWARD
 			var flat := Vector3(c.x - a.x, 0.0, c.z - a.z).normalized()
 			if flat.dot(facing) > 0.5:
 				dmg *= def.back_mult
 		_damage(victim, players.get(b.owner), maxi(1, roundi(dmg)), zone, b.weapon, Vector3.INF, 0.0 if melee else b.distance + limit)
+		if victim.is_bot and bot_mode != "":
+			# Target dummies stop every bullet, so tests count one hit a shot.
+			b.dead = true
+			return false
+		# It carries on from where it went in, so a wall they lean on still counts.
+		b.passed.append(victim.pid)
+		return b.go_through(limit, 0.0, Hitbox.depth(victim.hist_pos, victim.hist_crouch, a + dir * limit, dir) * Projectile.BODY_COST)
+	if not world.is_empty():
+		var depth := probe.depth_behind(world, dir, b.depth_left())
+		return b.go_through(limit, depth, depth)
 	b.distance += seg_len
-	# Glass does not stop a bullet. Whatever it crossed on the way comes down.
-	if not map.panes.is_empty() and seg_len > 0.0001:
-		for found: Array in probe.glass_between(a, a + (c - a) * (limit / seg_len)):
-			_shatter(found[0], found[1], b.vel)
+	return false
 
 
 # ------------------------------------------------------------------ glass
