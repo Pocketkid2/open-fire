@@ -276,6 +276,29 @@ FAR_BLAST_LUFS = -17.0
 BOUNCES = [(2, 0.4), (4, 0.4), (5, 0.3), (6, 0.5)]
 
 
+# The sound of getting somebody. A real piece of metal being struck for the
+# edge, a short low knock for the weight, and two notes ringing a fifth apart,
+# the second a moment after the first. "kill_head" is the same with more shine.
+# (metal hits, first note in Hz, seconds to the second note, brightness)
+KILLS = {
+    "kill": ((4, 6), 932.0, 0.062, 1.0),
+    "kill_head": ((1, 4), 1109.0, 0.055, 1.7),
+}
+KILL_SECONDS = 0.62
+KILL_LUFS = -15.0
+# How a struck bar of steel rings: (times the note, loudness, seconds to die to
+# a third). The first two pairs are a hair apart, so the ring shimmers.
+KILL_RING = [
+    (1.0, 0.80, 0.150),
+    (1.004, 0.18, 0.190),
+    (2.0, 0.34, 0.110),
+    (2.756, 0.38, 0.080),
+    (2.764, 0.10, 0.095),
+    (4.07, 0.14, 0.045),
+    (5.404, 0.12, 0.030),
+]
+
+
 def film(folder, number, start, seconds, filters):
     """A recording from the film library, by its number, from its first hard edge."""
     names = [n for n in sorted(os.listdir(folder)) if n.startswith(number)]
@@ -386,6 +409,37 @@ def build_blasts(films, lib, pack, out_dir):
         print("explosion_far_%d  drive %.2f, %.1f LUFS, peak %.2f" % (i + 1, drive, lufs(a), peak(a)))
 
 
+def build_kills(pack, out_dir):
+    """What plays when you get somebody: kill.wav and kill_head.wav."""
+    n = int(KILL_SECONDS * RATE)
+    for name, (hits, note, gap, shine) in KILLS.items():
+        a = array.array("f", [0.0] * n)
+        for hit, gain in zip(hits, (0.85, 0.45)):
+            metal = close_up(os.path.join(pack, "bfh1_metal_hit_%02d.ogg" % hit), "aresample=%d,highpass=f=300" % RATE)
+            for j in range(min(len(metal), n)):
+                a[j] += metal[j] * gain * math.exp(-j / RATE / 0.035)
+        phase = 0.0
+        for j in range(n):
+            t = j / RATE
+            phase += 2.0 * math.pi * (58.0 + 130.0 * math.exp(-t / 0.022)) / RATE
+            a[j] += math.sin(phase) * min(t / 0.002, 1.0) * math.exp(-t / 0.06) * 0.95
+        for at, base, loud in ((0.004, note, 0.55), (0.004 + gap, note * 1.5, 0.8)):
+            for times, gain, dies in KILL_RING:
+                f = base * times
+                up = gain * loud * (shine if times > 2.5 else 1.0)
+                for j in range(int(at * RATE), n):
+                    t = j / RATE - at
+                    a[j] += math.sin(2.0 * math.pi * f * t) * min(t / 0.0015, 1.0) * math.exp(-t / dies) * up * 0.5
+        # A few faint reflections, so it does not sound glued to the inside of the ear.
+        dry = array.array("f", a)
+        for back, gain in ((0.019, 0.13), (0.031, 0.10), (0.047, 0.08), (0.071, 0.06), (0.103, 0.04)):
+            lay(a, dry, back, gain)
+        fade(a, 0.0005, 0.25)
+        a, drive = to_loudness(a, KILL_LUFS, 2.5)
+        write_wav(os.path.join(out_dir, name + ".wav"), a)
+        print("%s  %.2f s, drive %.2f, %.1f LUFS, peak %.2f" % (name, len(a) / RATE, drive, lufs(a), peak(a)))
+
+
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -404,6 +458,8 @@ def main():
         build_shots(args.firearms, args.out)
     if args.footsteps:
         build_steps(args.footsteps, args.out)
+    if args.pieces:
+        build_kills(args.pieces, args.out)
     if args.film_crashes and args.pieces:
         build_windows(args.film_crashes, args.pieces, args.out)
     if args.film_explosions and args.pieces and args.firearms:

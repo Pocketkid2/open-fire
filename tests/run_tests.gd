@@ -2344,6 +2344,12 @@ func _test_long_sounds() -> void:
 		smooth = smooth and share >= last and share - last < 0.06
 		last = share
 	check(smooth, "and in between one gives way to the other without a step")
+	var kills_ok := true
+	for n in ["kill", "kill_head"]:
+		var stream := load("%s/%s.wav" % [Sfx.AUDIO_DIR, n]) as AudioStreamWAV
+		kills_ok = kills_ok and stream != null and stream.get_length() < 1.0
+	check(kills_ok, "a kill and a kill to the head each have their own short sound")
+	check(Sfx.kill_pitch(0) == 1.0 and Sfx.kill_pitch(1) > 1.0 and Sfx.kill_pitch(2) > Sfx.kill_pitch(1) and Sfx.kill_pitch(3) == 2.0 and Sfx.kill_pitch(9) == 2.0, "quick kills in a row climb to an octave and stay there")
 
 
 ## Which gun takes which sight, and that each can be looked through.

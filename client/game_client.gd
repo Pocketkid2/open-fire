@@ -33,6 +33,8 @@ const FOOTFALL := 1.9
 const MAX_CORPSES := 8
 ## Hit sounds played for shots that land together.
 const HIT_SOUNDS := 5
+## Another kill within this many seconds of the last sounds a step higher.
+const KILL_RUN := 4.0
 ## Somebody shot in mid-jump is still on the space bar: it asks for a spawn only
 ## this many seconds later.
 const SPAWN_KEY_AFTER := 0.7
@@ -92,6 +94,8 @@ var respawn_at := 0.0
 var spawn_asked := true
 var _hits_from := 0
 var _hits_heard := 0
+var _kill_msec := -100000
+var _kills_running := 0
 ## True from changing sides until the next spawn: out of the field, but nobody's kill.
 var switched := false
 ## Ammunition lying where players fell, by id, and the weapon marking each.
@@ -1046,7 +1050,9 @@ func _on_hit(r: StreamPeerBuffer) -> void:
 		_hits_heard = 0
 	_hits_heard += 1
 	if killed:
-		sfx.play("kill", -5.0)
+		_kills_running = _kills_running + 1 if now - _kill_msec < KILL_RUN * 1000.0 else 0
+		_kill_msec = now
+		sfx.play_kill(zone == Hitbox.ZONE_HEAD, _kills_running)
 	elif _hits_heard <= HIT_SOUNDS:
 		sfx.play("headshot" if zone == Hitbox.ZONE_HEAD else "hit", -7.0)
 

@@ -29,7 +29,7 @@ blasts, footsteps, breaking glass and most weapon-handling sounds are recordings
 | Player characters | `client/player/character_model.gd` |
 | Gunshots, blasts, bouncing grenades, footsteps, breaking glass, magazine, slide, pump and bolt sounds | Recordings in `assets/audio/sfx/`, cut and mixed by `tools/make_sfx.py` |
 | The low thump under each gunshot | Synthesized by `client/audio/sfx.gd` and played with the recording |
-| The low note under each blast | Synthesized by `tools/make_sfx.py` and mixed into the recording |
+| The low note under each blast, the notes and the knock in the kill sounds | Synthesized by `tools/make_sfx.py` and mixed with the recordings |
 | Every other sound (hits, knife, throwing, interface) | Synthesized at startup by `client/audio/sfx.gd`, which also stands in for any recording that is missing |
 | Interface | Godot's built-in font, laid out in `client/ui/` |
 
@@ -54,7 +54,7 @@ Add a row to the table below for every file or pack that you did not make.
 | the same files: the crisp first break and the falling pieces | rubberduck, *75 CC0 breaking / falling / hit sfx* | CC0 1.0 | <https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx> |
 | `assets/audio/sfx/explosion_*.wav` (grenades, near and far) | USC Cinema and/or Sunset Editorial Collection, *Red Library: Explosions* (R09-47, R09-50, R30-06, R30-07) | CC0 1.0 | <https://archive.org/details/Red_Library_Explosions> |
 | the same files: the crack at the front of the near ones | Still North Media, *The Free Firearm Sound Library* (as above) | CC0 1.0 | <https://opengameart.org/content/the-free-firearm-sound-library> |
-| the same files (falling stones), and `assets/audio/sfx/bounce_*.wav` (a grenade landing) | rubberduck, *75 CC0 breaking / falling / hit sfx* | CC0 1.0 | <https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx> |
+| the same files (falling stones), `assets/audio/sfx/bounce_*.wav` (a grenade landing), and the struck metal in `kill.wav` and `kill_head.wav` | rubberduck, *75 CC0 breaking / falling / hit sfx* | CC0 1.0 | <https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx> |
 
 All of these were changed: cut to single events, mixed to one channel, faded,
 filtered and levelled. `tools/make_sfx.py` holds every step and the exact

@@ -44,6 +44,9 @@ const BLAST_NEAR := 25.0
 const BLAST_FAR := 65.0
 ## Breaking glass and blasts carry further than anything else.
 const LONG_MAX_DISTANCE := 260.0
+## Kills one after another climb a chord: how many semitones up the first, the
+## second and so on are played. Two with one bullet ring together in tune.
+const KILL_STEPS: Array[int] = [0, 4, 7, 12]
 
 var _streams := {} # name -> Array of AudioStream
 var _recorded := {} # names that came from files
@@ -148,6 +151,15 @@ func play_blast(pos: Vector3, volume_db: float, pitch: float) -> void:
 		play_long_at("explosion", pos, volume_db + linear_to_db(sqrt(1.0 - far)), pitch)
 	if far > 0.0:
 		play_long_at("explosion_far", pos, volume_db + linear_to_db(sqrt(far)), pitch)
+
+
+## You got somebody: the `nth` in a row, counting from 0.
+func play_kill(headshot: bool, nth: int) -> void:
+	play("kill_head" if headshot else "kill", -5.0, kill_pitch(nth))
+
+
+static func kill_pitch(nth: int) -> float:
+	return pow(2.0, KILL_STEPS[clampi(nth, 0, KILL_STEPS.size() - 1)] / 12.0)
 
 
 ## How much of a blast `distance` metres off is the far-away recording, 0 to 1.
@@ -298,6 +310,7 @@ func _build() -> void:
 	_synth("hit", func() -> AudioStream: return _blip([2050.0], 0.05, 0.35))
 	_synth("headshot", func() -> AudioStream: return _blip([2700.0, 3600.0], 0.05, 0.5))
 	_synth("kill", func() -> AudioStream: return _blip([1180.0, 1570.0, 2360.0], 0.075, 0.2))
+	_synth("kill_head", func() -> AudioStream: return _blip([1400.0, 1870.0, 2800.0], 0.075, 0.2))
 	_synth("ui", func() -> AudioStream: return _blip([900.0], 0.04, 0.15))
 	_synth("round", func() -> AudioStream: return _blip([660.0, 880.0, 1320.0], 0.16, 0.08))
 
