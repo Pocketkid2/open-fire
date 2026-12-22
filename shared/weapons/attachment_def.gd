@@ -71,8 +71,31 @@ const STANDARD_NAMES: Array[String] = ["Iron sights", "Standard barrel", "No gri
 @export var length := 0.1
 ## Scopes black out everything outside the lens while aiming.
 @export var scope_overlay := false
+## Lines under the centre of a scope showing where a bullet is after each
+## drop_step metres. They are drawn for a bullet of this speed (m/s) whatever
+## rifle the scope is on. 0 leaves them out.
+@export var drop_speed := 0.0
+@export var drop_step := 100.0
+@export var drop_lines := 4
+## Length of the nearest line and of the furthest, as shares of the radius of
+## the lens. The ones between are evenly spaced from one to the other.
+@export var drop_first := 0.5
+@export var drop_last := 0.1
 ## Ammunition: the colour of the shells.
 @export var color := Color(0.62, 0.12, 0.09)
 
 ## Position within its slot, assigned by WeaponDB at load. 0 is "none".
 var index := 0
+
+
+## The drop lines, nearest first: x is how far below the centre one is, as the
+## tangent of the angle, and y is its length as a share of the lens's radius.
+func drop_marks() -> PackedVector2Array:
+	var marks := PackedVector2Array()
+	if drop_speed <= 0.0:
+		return marks
+	for i in drop_lines:
+		var distance := drop_step * (i + 1)
+		var along := float(i) / maxf(drop_lines - 1, 1.0)
+		marks.append(Vector2(WeaponDef.fall(distance, drop_speed) / distance, lerpf(drop_first, drop_last, along)))
+	return marks

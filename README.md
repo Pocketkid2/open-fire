@@ -8,7 +8,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries. See
 `CREDITS.md`.
 
-Status: **0.14, first playable.** One game mode (team deathmatch), five maps,
+Status: **0.15, first playable.** One game mode (team deathmatch), five maps,
 nineteen guns with sights, barrels, grips and shells to fit, a knife, grenades, bots,
 ledges and windows to vault, and glass that breaks.
 Everything on screen is a placeholder built in code from simple shapes, on
@@ -254,9 +254,23 @@ of them once.
 | Field Scope | 4x | The same | |
 | Long Scope | 6x | Marksman and sniper rifles | |
 | Summit Scope | 10x | Sniper rifles | |
+| Ladder Scope | 10x | Sniper rifles | Lines for the drop at 100, 200, 300 and 400 m |
 
 The more a sight magnifies, the longer it takes to bring up and the wider the
 gun shoots from the hip.
+
+The four lines in the Ladder Scope show where a bullet doing 1000 m/s has
+dropped to at 100, 200, 300 and 400 m; the widest is 100 m. Put the line for
+the distance on the target. They are right for the Condor with a plain barrel.
+The other sniper rifles shoot slower, so on them each line is the mark for a
+shorter distance:
+
+| Rifle | 1st line | 2nd | 3rd | 4th |
+| --- | --- | --- | --- | --- |
+| Condor Heavy Rifle | 100 m | 200 m | 300 m | 400 m |
+| Goshawk Bolt Rifle | 87 m | 176 m | 264 m | 353 m |
+| Harrier Sniper Rifle | 76 m | 153 m | 231 m | 308 m |
+| Merlin Scout Rifle | 61 m | 125 m | 189 m | 253 m |
 
 ### Shotguns and shells
 
@@ -404,7 +418,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.14.1-5b0216de`: the version, then a fingerprint of
+build id when it starts (`0.15.0-5b0216de`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then
@@ -525,7 +539,7 @@ godot --headless --path . --script tests/sound_dump.gd -- --sound-dump=/tmp/soun
 godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=/tmp/gallery.png   # also --guns, --held, --reloads, --characters, --glass, --ragdoll
 ```
 
-## Known limits in 0.14
+## Known limits in 0.15
 
 - Snapshots are sent whole, not as deltas: about 28 bytes per player, 30 times
   a second (roughly 29 KB/s per client in a 32-player match).

@@ -219,8 +219,13 @@ func class_name_text() -> String:
 ## How far below the line of the barrel a bullet is after flying `distance`
 ## metres. Matches what Projectile.advance() adds up tick by tick.
 func drop_at(distance: float) -> float:
-	var t := flight_time(distance)
-	return 0.5 * bullet_gravity * t * (t + 1.0 / NetConfig.TICK_RATE)
+	return fall(distance, maxf(muzzle_velocity, 1.0), bullet_gravity)
+
+
+## The same for any bullet, from its speed.
+static func fall(distance: float, speed: float, gravity := BULLET_GRAVITY) -> float:
+	var t := distance / speed
+	return 0.5 * gravity * t * (t + 1.0 / NetConfig.TICK_RATE)
 
 
 func flight_time(distance: float) -> float:

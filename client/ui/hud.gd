@@ -893,7 +893,7 @@ class Overlay:
 		# Through a scope: black outside the lens, fine cross-hairs inside it.
 		var scope: float = client.view.viewmodel.scope_t if client.view else 0.0
 		if scope > 0.01:
-			_draw_scope(c, scope)
+			_draw_scope(c, scope, st.def().sight, client.view.camera.fov)
 
 		# Crosshair: the gap is the real bullet spread at this moment.
 		var def := st.def()
@@ -944,7 +944,7 @@ class Overlay:
 
 
 	## The view through a scope: everything outside a round lens is black.
-	func _draw_scope(c: Vector2, strength: float) -> void:
+	func _draw_scope(c: Vector2, strength: float, sight: AttachmentDef, fov: float) -> void:
 		var r := minf(size.x, size.y) * 0.46
 		var far := size.length()
 		var black := Color(0, 0, 0, strength)
@@ -959,6 +959,12 @@ class Overlay:
 		for dir: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
 			draw_line(c + dir * gap, c + dir * r * 0.32, line, 1.5)
 			draw_line(c + dir * r * 0.32, c + dir * r, line, 4.0)
+		# Where a bullet will have dropped to, at the view's zoom of this moment.
+		var per_tangent := size.y * 0.5 / tan(deg_to_rad(fov) * 0.5)
+		for mark in sight.drop_marks() if sight != null else PackedVector2Array():
+			var at := c + Vector2(0.0, mark.x * per_tangent)
+			var half := Vector2(mark.y * r * 0.5, 0.0)
+			draw_line(at - half, at + half, line, 1.5, true)
 		draw_circle(c, 0.9, Color(1.0, 0.1, 0.06, strength), true, -1.0, true)
 
 

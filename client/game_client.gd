@@ -1292,7 +1292,7 @@ func _on_loot(r: StreamPeerBuffer) -> void:
 		drop.rounds = PackedInt32Array([left_a, left_b])
 	if pid == my_pid and got_a + got_b > 0:
 		stat_looted += got_a + got_b
-		sfx.play("ammo", -4.0)
+		# Said in writing only: it happens too often to be worth a noise.
 		if hud:
 			hud.note(_ammo_text(got_a, got_b))
 	_loot_timer = 0.0

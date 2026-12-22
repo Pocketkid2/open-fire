@@ -2375,9 +2375,31 @@ func _test_sights() -> void:
 	var zoom := func(n: String) -> float:
 		return tan(deg_to_rad(35.0)) / tan(deg_to_rad(WeaponDB.find_attachment(n).ads_fov * 0.5))
 	var said := true
-	for pair: Array in [["Prism Sight", 2], ["Ranger Scope", 3], ["Field Scope", 4], ["Long Scope", 6], ["Summit Scope", 10]]:
+	for pair: Array in [["Prism Sight", 2], ["Ranger Scope", 3], ["Field Scope", 4], ["Long Scope", 6], ["Summit Scope", 10], ["Ladder Scope", 10]]:
 		said = said and near(zoom.call(pair[0]), pair[1], 0.12) and WeaponDB.find_attachment(pair[0]).summary.contains("%dx" % pair[1])
 	check(said, "each magnifies as much as it says")
+
+	# The Ladder Scope's lines, against bullets really fired.
+	var ladder := WeaponDB.find_attachment("Ladder Scope")
+	var condor := WeaponDB.find("Condor Heavy Rifle")
+	var marks := ladder.drop_marks()
+	var on := marks.size() == 4 and WeaponDB.get_def(condor).muzzle_velocity == ladder.drop_speed
+	var tapers := marks.size() == 4 and near(marks[0].y, 0.5, 0.0001) and near(marks[3].y, 0.1, 0.0001)
+	for i in marks.size():
+		var metres := 100.0 * (i + 1)
+		on = on and near(_fly(condor, metres)[0], marks[i].x * metres, 0.01)
+		on = on and near(_fly(condor, metres, 0, marks[i].x * metres)[0], 0.0, 0.03)
+		if i > 0:
+			tapers = tapers and near(marks[i - 1].y - marks[i].y, 0.4 / 3.0, 0.0001)
+	check(on, "the Ladder Scope's lines are where a 1000 m/s bullet is at 100, 200, 300 and 400 m")
+	check(tapers, "and get evenly shorter, from half the lens's radius to a tenth")
+	check(WeaponDB.find_attachment("Summit Scope").drop_marks().is_empty(), "other scopes have none")
+	var others := 0
+	for id: int in WeaponDB.primaries + WeaponDB.sidearms:
+		var gun := WeaponDB.get_def(id)
+		if WeaponDB.fits(gun, ladder) != (gun.weapon_class == 3):
+			others += 1
+	check(others == 0, "it goes on every sniper rifle and on nothing else")
 
 
 func _test_server_help() -> void:
