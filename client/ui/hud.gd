@@ -12,7 +12,13 @@ signal team_chosen(team: int)
 const FEED_LIFE := 6.5
 const FEED_MAX := 6
 const AWARD_LIFE := 3.2 ## seconds a line of points stays under the crosshair
-const AWARD_MAX := 4
+const AWARD_MAX := 7
+const BONUS_NAMES := {
+	Protocol.AWARD_LONGSHOT: "Longshot",
+	Protocol.AWARD_SNIPE: "Snipe",
+	Protocol.AWARD_HEADSHOT: "Headshot",
+	Protocol.AWARD_MELEE: "Melee",
+}
 ## Text by the crosshair is small and never in a team's colour: what sets one
 ## part of a line off from another is bold and italic.
 const CROSSHAIR_TEXT := 8
@@ -424,7 +430,8 @@ func _show_killer(dead: bool) -> void:
 	_killer_name.text = killer.label()
 	_killer_name.add_theme_color_override("font_color", NetConfig.TEAM_COLORS[killer.team].lightened(0.3))
 	var fitted := WeaponDB.mods_text(killer.mods_for(client.killed_with))
-	_killer_info.text = WeaponDB.get_def(client.killed_with).display_name + (" · headshot" if client.killed_headshot else "") \
+	var used := WeaponDB.get_def(client.killed_with)
+	_killer_info.text = used.display_name + (" · headshot" if client.killed_headshot and not used.is_melee() else "") \
 			+ (" · " + distance_text(client.killed_from) if client.killed_from > 0.0 else "") \
 			+ ("\n" + fitted if fitted != "" else "")
 	var health := killer.health if killer.alive else 0
@@ -441,12 +448,13 @@ func note(text: String, seconds := 2.2) -> void:
 
 ## How far a bullet flew, as text. "" when it was not a bullet.
 static func distance_text(metres: float) -> String:
-	return "%d m" % maxi(roundi(metres), 1) if metres > 0.0 else ""
+	return "%d m" % maxi(Protocol.whole_metres(metres), 1) if metres > 0.0 else ""
 
 
 ## A line under the crosshair for points the server just gave us: who we
 ## eliminated or helped eliminate, with what, from how far and what it was
-## worth, and in small print what it added to the team's score.
+## worth, a line for each bonus it earned, and in small print what it added
+## to the team's score.
 func award(reason: int, points: int, about: ClientPlayer, weapon_id := Protocol.NO_WEAPON, metres := 0.0) -> void:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -455,6 +463,9 @@ func award(reason: int, points: int, about: ClientPlayer, weapon_id := Protocol.
 	if reason == Protocol.AWARD_TEAM:
 		var team_name: String = NetConfig.TEAM_NAMES[client.my_team] if client else "Team"
 		row.add_child(UiKit.styled("%s score +%d" % [team_name, points], CROSSHAIR_SMALL, UiKit.MUTED, false, true))
+	elif BONUS_NAMES.has(reason):
+		row.add_child(UiKit.label(BONUS_NAMES[reason], CROSSHAIR_TEXT))
+		row.add_child(UiKit.styled("+%d" % points, CROSSHAIR_TEXT, UiKit.TEXT, false, true))
 	else:
 		# What happened plain, who and how far in bold, the points in italic.
 		row.add_child(UiKit.label("Eliminated" if reason == Protocol.AWARD_KILL else "Assist", CROSSHAIR_TEXT))
@@ -487,8 +498,9 @@ func feed(killer: ClientPlayer, victim: ClientPlayer, weapon_id: int, headshot: 
 		row.add_child(UiKit.label("own grenade", 13, UiKit.MUTED))
 	elif killer != null:
 		row.add_child(UiKit.label(killer.label(), 15, NetConfig.TEAM_COLORS[killer.team].lightened(0.25)))
-		var how := WeaponDB.get_def(weapon_id).display_name
-		if headshot:
+		var def := WeaponDB.get_def(weapon_id)
+		var how := def.display_name
+		if headshot and not def.is_melee():
 			how += " · headshot"
 		if metres > 0.0:
 			how += " · " + distance_text(metres)

@@ -151,8 +151,9 @@ longer hurt anyone. The answer goes back with the reason if it was refused.
 
 The server remembers who took how much of each player's health and forgets
 it again as that health comes back. When a player dies the killer gets 100
-points and everyone else who still has a share gets an assist worth that
-share (`GameServer._kill`). Each award is sent only to the player who earned
+points, plus whatever the kill earned for distance, a headshot or the knife
+(`GameServer.kill_bonuses`), and everyone else who still has a share gets an
+assist worth that share (`GameServer._kill`). Each award is sent only to the player who earned
 it; the totals travel with the scoreboard. Awards and death notices carry
 how far the bullet flew, in tenths of a metre, measured along its path by the
 server.
@@ -172,7 +173,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.7.0-3fa91c07`: the project version followed by a fingerprint of every
+`0.8.0-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu.

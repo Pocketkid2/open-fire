@@ -1097,6 +1097,41 @@ func _test_server_rules() -> void:
 	hit.call(b, b, 50)
 	check(not b.state.alive and mate.score == 50 and b.score == 0 and a.score == 0, "hurt someone who then kills themselves and the assist is still yours")
 
+	# --- bonuses
+	var bonus := func(metres: float, headshot := false, weapon := gun_id) -> int:
+		var sum := 0
+		for extra: Array in GameServer.kill_bonuses(weapon, headshot, metres):
+			sum += extra[1]
+		return sum
+	var paid: Array = []
+	for metres: float in [0.0, 74.0, 75.0, 99.0, 100.0, 124.0, 125.0, 149.0, 150.0, 199.0, 200.0, 280.0]:
+		paid.append(bonus.call(metres))
+	check(paid == [0, 0, 25, 25, 50, 50, 75, 75, 100, 100, 200, 200], "a longshot pays 25 from 75 m, 25 more every 25 m up to 150, and a snipe 200 from 200 m (%s)" % str(paid))
+	var honest := true
+	for i in 3000:
+		# What the player reads on screen is what decides, to the last decimal.
+		var metres := 70.0 + i * 0.0457
+		var w := StreamPeerBuffer.new()
+		Protocol.put_distance(w, metres)
+		w.seek(0)
+		var shown := Hud.distance_text(Protocol.get_distance(w)).to_int()
+		honest = honest and bonus.call(metres) == bonus.call(float(shown))
+	check(honest, "the bonus always matches the distance shown on screen")
+	check(bonus.call(10.0, true) == 50 and bonus.call(110.0, true) == 100 and bonus.call(230.0, true) == 250, "a headshot adds 50 to whatever the distance pays")
+	check(bonus.call(0.0, false, WeaponDB.melee_id) == 50 and bonus.call(0.0, true, WeaponDB.melee_id) == 50, "a knife kill pays 50, wherever it lands")
+	check(bonus.call(0.0, false, WeaponDB.grenade_id) == 0, "a grenade pays nothing extra")
+	fresh.call()
+	team_before = srv.scores[a.team]
+	hit.call(b, mate, 40)
+	srv._damage(b, a, 60, Hitbox.ZONE_HEAD, gun_id, Vector3.INF, 130.0)
+	check(a.score == 225 and mate.score == 40 and srv.scores[a.team] == team_before + 1, "a headshot from 130 m is worth 225, the assist and the team's point are what they always were (%d)" % a.score)
+	fresh.call()
+	srv._damage(b, a, 100, Hitbox.ZONE_HEAD, WeaponDB.melee_id)
+	check(a.score == 150, "a knife kill is worth 150 (%d)" % a.score)
+	fresh.call()
+	srv._damage(b, b, 100, Hitbox.ZONE_TORSO, WeaponDB.grenade_id)
+	check(a.score == 0 and b.score == 0, "blowing yourself up pays nobody a bonus")
+
 	# --- who may join
 	var hello := func(peer: int, protocol: int, build: String) -> void:
 		var w := Protocol.writer(Protocol.C_HELLO)

@@ -37,6 +37,11 @@ const S_TEAM := 36 ## the answer to C_TEAM, to whoever asked: u8 the side they a
 const AWARD_KILL := 0
 const AWARD_ASSIST := 1 ## hurt someone who then died to something else
 const AWARD_TEAM := 2 ## added to the team's score; `points` is the team's gain, the player's own score does not move
+## Extra points for how a kill was made, each sent on its own right after it.
+const AWARD_LONGSHOT := 3
+const AWARD_SNIPE := 4
+const AWARD_HEADSHOT := 5
+const AWARD_MELEE := 6
 
 const NO_PLAYER := 255
 const NO_WEAPON := 255
@@ -81,6 +86,12 @@ static func put_distance(w: StreamPeerBuffer, metres: float) -> void:
 
 static func get_distance(r: StreamPeerBuffer) -> float:
 	return r.get_u16() / 10.0
+
+
+## A distance as it is shown: rounded for the wire first, so the server and
+## whoever it tells agree on the metre.
+static func whole_metres(metres: float) -> int:
+	return roundi(roundi(metres * 10.0) / 10.0)
 
 
 ## Unit vector in 6 bytes.

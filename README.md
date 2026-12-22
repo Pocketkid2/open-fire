@@ -8,7 +8,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries. See
 `CREDITS.md`.
 
-Status: **0.7, first playable.** One game mode (team deathmatch), five maps,
+Status: **0.8, first playable.** One game mode (team deathmatch), five maps,
 nineteen guns with sights, barrels, grips and shells to fit, a knife, grenades, bots,
 ledges and windows to vault, and glass that breaks.
 Everything on screen is a placeholder built in code from simple shapes, on
@@ -211,8 +211,8 @@ little height. How much depends on the gun:
 A long barrel adds 12% to the speed and a suppressor takes 10% off. The
 loadout screen shows each weapon's speed with the attachments you picked.
 Bullets fall two and a half times as fast as real ones (24.5 m/s²): at real
-gravity the carbine drops 13 cm in 100 m, which is the longest shot these maps
-have, and nobody would ever need to aim high. Both numbers are per weapon
+gravity the carbine drops 13 cm in 100 m, about the longest shot any map but
+Ridgeline has, and nobody would ever need to aim high. Both numbers are per weapon
 (`muzzle_velocity`, `bullet_gravity`), see [Make it yours](#make-it-yours).
 
 ### Shotguns and shells
@@ -272,6 +272,22 @@ for, and in small print what it added to your team's score. For a kill with a
 gun it also names the gun and says how far the bullet flew, and so does the
 list in the top right corner. The scoreboard (Tab) lists players by points.
 
+Some kills are worth more, on top of the 100:
+
+| Bonus | For | Points |
+| --- | --- | --- |
+| Longshot | A bullet that flew 75 m or more | 25 |
+| | 100 m | 50 |
+| | 125 m | 75 |
+| | 150 m | 100 |
+| Snipe | 200 m or more, instead of the longshot | 200 |
+| Headshot | The last hit was to the head | 50 |
+| Melee | The knife, wherever it lands | 50 |
+
+Ridgeline is the only map with clear shots much beyond 115 m, so the longer
+ones are made there. A headshot adds to a longshot or a snipe. Only the player's own points go up:
+the team still gets one for each kill.
+
 **Windows** have glass in them. A bullet, a thrown grenade, a blast close by
 or somebody going through one breaks it. Glass stops nothing: bullets go
 through it at full strength, and bots see through it. Broken windows are put
@@ -305,7 +321,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.7.0-5b0216de`: the version, then a fingerprint of
+build id when it starts (`0.8.0-5b0216de`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then
@@ -421,7 +437,7 @@ godot --headless --path . --script tests/sound_dump.gd -- --sound-dump=/tmp/soun
 godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=/tmp/gallery.png   # also --guns, --held, --reloads, --characters, --glass, --ragdoll
 ```
 
-## Known limits in 0.7
+## Known limits in 0.8
 
 - Snapshots are sent whole, not as deltas: about 28 bytes per player, 30 times
   a second (roughly 29 KB/s per client in a 32-player match).

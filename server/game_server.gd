@@ -32,6 +32,18 @@ const MELEE_WIDTH := 0.28
 const KILL_POINTS := 100
 const ASSIST_MIN := 10
 const ASSIST_MAX := 80
+## Extra points for a kill from far off: LONGSHOT_POINTS from LONGSHOT_FROM
+## metres and as much again for every LONGSHOT_STEP further, up to
+## LONGSHOT_FULL. From SNIPE_FROM on it is a snipe, which pays its own bonus
+## in place of that one.
+const LONGSHOT_FROM := 75
+const LONGSHOT_STEP := 25
+const LONGSHOT_FULL := 150
+const LONGSHOT_POINTS := 25
+const SNIPE_FROM := 200
+const SNIPE_POINTS := 200
+const HEADSHOT_POINTS := 50
+const MELEE_POINTS := 50
 
 # --- configuration, set before the node enters the tree
 var port := NetConfig.DEFAULT_PORT
@@ -529,6 +541,8 @@ func _kill(victim: ServerPlayer, killer: ServerPlayer, weapon: int, headshot: bo
 		scores[credited.team] += 1
 		total_kills += 1
 		_award(credited, Protocol.AWARD_KILL, KILL_POINTS, victim, weapon, flown)
+		for bonus: Array in kill_bonuses(weapon, headshot, flown):
+			_award(credited, bonus[0], bonus[1], victim, weapon, flown)
 		_award(credited, Protocol.AWARD_TEAM, 1, victim)
 	# Everyone else on the other side who had hurt them gets an assist, worth
 	# what they took. That holds when the victim finished the job themselves.
@@ -911,6 +925,24 @@ func _unique_name(base: String) -> String:
 				i += 1
 				break
 	return n
+
+
+## What a kill pays on top of KILL_POINTS: [reason, points] for each bonus.
+## Distances count in whole metres, the way the player reads them on screen.
+static func kill_bonuses(weapon: int, headshot: bool, flown: float) -> Array:
+	# A knife swung at eye height finds the head anyway, so it has one bonus, not two.
+	if WeaponDB.get_def(weapon).is_melee():
+		return [[Protocol.AWARD_MELEE, MELEE_POINTS]]
+	var out: Array = []
+	var metres := Protocol.whole_metres(flown)
+	if metres >= SNIPE_FROM:
+		out.append([Protocol.AWARD_SNIPE, SNIPE_POINTS])
+	elif metres >= LONGSHOT_FROM:
+		var steps := (mini(metres, LONGSHOT_FULL) - LONGSHOT_FROM) / LONGSHOT_STEP
+		out.append([Protocol.AWARD_LONGSHOT, LONGSHOT_POINTS * (steps + 1)])
+	if headshot:
+		out.append([Protocol.AWARD_HEADSHOT, HEADSHOT_POINTS])
+	return out
 
 
 ## Give `p` points and tell them why, with what and from how far. AWARD_TEAM only reports what they added
