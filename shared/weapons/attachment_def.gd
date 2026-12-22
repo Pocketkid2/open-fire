@@ -28,6 +28,10 @@ const STANDARD_NAMES: Array[String] = ["Iron sights", "Standard barrel", "No gri
 @export var spread_hip := 1.0
 @export var spread_ads := 1.0
 @export var spread_move := 1.0
+## Shape of the pattern: how much wider and how much taller the cone is.
+## A duckbill choke flattens it (wide 1.5, tall 0.5).
+@export var spread_wide := 1.0
+@export var spread_tall := 1.0
 @export var ads_time := 1.0
 @export var equip_time := 1.0
 @export var move := 1.0
@@ -42,8 +46,8 @@ const STANDARD_NAMES: Array[String] = ["Iron sights", "Standard barrel", "No gri
 
 @export_group("Model")
 ## How GunBuilder draws it. Sights: 0 reflex, 1 holo, 2 scope. Barrels: 0
-## suppressor, 1 compensator, 2 brake, 3 long barrel. Grips: 0 vertical,
-## 1 angled, 2 stubby.
+## suppressor, 1 compensator, 2 brake, 3 long barrel, 4 choke tube,
+## 5 duckbill. Grips: 0 vertical, 1 angled, 2 stubby.
 @export var shape := 0
 ## Sights: tube length for scopes. Barrels: length added to the gun.
 @export var length := 0.1

@@ -251,7 +251,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.4.0-3fa91c07`: the version, then a fingerprint of
+build id when it starts (`0.4.1-3fa91c07`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then
@@ -284,7 +284,10 @@ tick (the budget at 60 ticks per second is 16.7 ms).
   Server and clients must have the same files (the build id checks this).
 - **Attachments** are `.tres` files in `content/attachments/`: a slot (sight,
   barrel or grip), what it adds to or takes from the weapon's numbers, and
-  which weapon classes it fits.
+  which weapon classes it fits. The shotgun's barrel slot also takes three
+  chokes: a half choke (a quarter less spread) and a full choke (half the
+  spread), which both handle slower and kick harder, and a duckbill, which
+  flattens the pattern to half the height and half again the width.
 - **Sounds** are files in `assets/audio/sfx/`, named after the sound they
   replace (`mag_in.wav`, or `shot_carbine_1.wav`, `shot_carbine_2.wav` for
   several takes; a weapon picks its shots with `sound_set`). Anything without

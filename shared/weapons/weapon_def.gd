@@ -66,6 +66,10 @@ extends Resource
 @export var spread_ads := 0.12
 @export var spread_move := 1.2
 @export var spread_air := 3.0
+## Shape of the cone: 1 and 1 is round. Wider than tall spreads the shots
+## sideways. Attachments set these; the angles above are for the round cone.
+@export var spread_wide := 1.0
+@export var spread_tall := 1.0
 
 @export_group("Handling")
 @export var ads_time := 0.2

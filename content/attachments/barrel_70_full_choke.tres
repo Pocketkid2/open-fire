@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="AttachmentDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/attachment_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Full Choke"
+slot = 1
+summary = "Half the spread. Slower to handle and kicks a good deal harder."
+classes = 16
+spread_hip = 0.5
+spread_ads = 0.5
+spread_move = 0.5
+recoil_pitch = 1.25
+recoil_yaw = 1.25
+ads_time = 1.18
+equip_time = 1.18
+move = 0.97
+shape = 4
+length = 0.08

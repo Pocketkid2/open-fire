@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="AttachmentDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/attachment_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Half Choke"
+slot = 1
+summary = "A quarter tighter. A little slower to handle and harder to hold down."
+classes = 16
+spread_hip = 0.75
+spread_ads = 0.75
+spread_move = 0.75
+recoil_pitch = 1.12
+recoil_yaw = 1.12
+ads_time = 1.08
+equip_time = 1.08
+shape = 4
+length = 0.045

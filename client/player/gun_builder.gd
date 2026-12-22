@@ -208,6 +208,24 @@ static func _muzzle_device(gun: Node3D, def: WeaponDef, at: Vector3, mat: Materi
 			_box(gun, "Brake", at + Vector3(0.0, 0.0, -att.length * 0.5), Vector3(r * 3.6, r * 2.5, att.length), mat)
 			_box(gun, "BrakePort", at + Vector3(0.0, 0.0, -att.length * 0.5), Vector3(r * 3.7, r * 1.1, att.length * 0.4), _mat(Color(0.03, 0.03, 0.035), 0.9))
 			return at.z - att.length
+		4: # choke tube: a collar that steps the muzzle down, longer the tighter it is
+			_cylinder(gun, "ChokeCollar", at + Vector3(0.0, 0.0, -0.009), r * 1.45, 0.018, mat, 10)
+			_cylinder(gun, "Choke", at + Vector3(0.0, 0.0, -att.length * 0.5), r * 1.2, att.length, mat, 10)
+			return at.z - att.length
+		5: # duckbill: two jaws, one above and one below, flaring apart towards the mouth
+			var port_mat := _mat(Color(0.03, 0.03, 0.035), 0.9)
+			_cylinder(gun, "DuckbillCollar", at + Vector3(0.0, 0.0, -0.01), r * 1.4, 0.02, mat, 10)
+			# Built lying on its side, then turned a quarter turn about the barrel.
+			var bill := Node3D.new()
+			bill.name = "Duckbill"
+			bill.position = at
+			bill.rotation.z = PI * 0.5
+			gun.add_child(bill)
+			for side: float in [-1.0, 1.0]:
+				var jaw := _box(bill, "DuckbillJaw", Vector3(side * r * 1.5, 0.0, -att.length * 0.55), Vector3(r * 0.5, r * 1.5, att.length * 0.9), mat)
+				jaw.rotation.y = side * deg_to_rad(-16.0)
+			_box(bill, "DuckbillMouth", Vector3(0.0, 0.0, -att.length * 0.4), Vector3(r * 2.6, r * 0.7, att.length * 0.5), port_mat)
+			return at.z - att.length
 	return at.z
 
 

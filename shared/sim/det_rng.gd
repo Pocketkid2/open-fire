@@ -16,7 +16,7 @@ static func unit(h: int) -> float:
 
 
 ## A direction inside a cone of half-angle `angle` (radians) around the view direction.
-static func cone(yaw: float, pitch: float, angle: float, seed_hash: int) -> Vector3:
+static func cone(yaw: float, pitch: float, angle: float, seed_hash: int, wide := 1.0, tall := 1.0) -> Vector3:
 	var basis := Basis.from_euler(Vector3(pitch, yaw, 0.0))
 	if angle <= 0.0:
 		return -basis.z
@@ -24,4 +24,5 @@ static func cone(yaw: float, pitch: float, angle: float, seed_hash: int) -> Vect
 	var u2 := unit(hash3(seed_hash, 77, 13))
 	var r := tan(angle) * sqrt(u1)
 	var theta := TAU * u2
-	return (basis * Vector3(r * cos(theta), r * sin(theta), -1.0)).normalized()
+	# `wide` and `tall` squash the round cone into an ellipse.
+	return (basis * Vector3(r * cos(theta) * wide, r * sin(theta) * tall, -1.0)).normalized()

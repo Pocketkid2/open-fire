@@ -187,6 +187,12 @@ func _test_chamber(def: WeaponDef) -> void:
 func _test_weapons() -> void:
 	print("weapons")
 	check(WeaponDB.defs.size() >= 2, "weapon definitions loaded (%d)" % WeaponDB.defs.size())
+	# The shotgun hits hard per pellet up close and loses it quickly with distance.
+	var pump := WeaponDB.get_def(WeaponDB.find("Bramble Shotgun"))
+	var close := pump.damage_at(4.0)
+	check(ceili(PlayerState.MAX_HEALTH / close) <= pump.pellets - 2, "up close a shotgun shell kills with two pellets to spare (%d of %d needed)" % [ceili(PlayerState.MAX_HEALTH / close), pump.pellets])
+	check(pump.pellets == 10 and close >= 18.0, "ten pellets a shell, each worth %d up close" % roundi(close))
+	check(pump.damage_at(16.0) < close and pump.damage_at(16.0) > pump.damage_at(26.0) and pump.damage_at(26.0) == 4.0 and pump.damage_at(40.0) == 4.0, "they lose it with distance, down to 4 each from 26 m out")
 	var carbine := WeaponDB.get_def(WeaponDB.primaries[0])
 	var st := make_state(Vector3(-46, 0, 0))
 	run(st, 5)
@@ -279,6 +285,53 @@ func _test_attachments() -> void:
 	check(WeaponDB.mod_index(WeaponDB.clean_mods(carbine, bad), supp.slot) == supp.index, "and what it can take is kept")
 	check(WeaponDB.clean_mods(shotgun, mods) & (WeaponDB.MOD_MASK << (grip.slot * WeaponDB.MOD_BITS)) == 0, "the shotgun has no grip slot")
 	check(WeaponDB.clean_mods(carbine, 32767) == WeaponDB.clean_mods(carbine, WeaponDB.clean_mods(carbine, 32767)), "cleaning nonsense is stable")
+	# --- shotgun chokes
+	var pump := WeaponDB.get_def(shotgun)
+	var half := WeaponDB.find_attachment("Half Choke")
+	var full := WeaponDB.find_attachment("Full Choke")
+	var duck := WeaponDB.find_attachment("Duckbill Choke")
+	check(half != null and full != null and duck != null, "the three chokes exist")
+	if half != null and full != null and duck != null:
+		var only_shotguns := true
+		for id in WeaponDB.defs.size():
+			var d := WeaponDB.get_def(id)
+			for choke: AttachmentDef in [half, full, duck]:
+				if WeaponDB.fits(d, choke) != (d.weapon_class == WeaponDef.CLASS_SHOTGUN):
+					only_shotguns = false
+		check(only_shotguns, "chokes fit shotguns and nothing else")
+		var with_half := WeaponDB.get_def(shotgun, WeaponDB.with_mod(0, half.slot, half.index))
+		var with_full := WeaponDB.get_def(shotgun, WeaponDB.with_mod(0, full.slot, full.index))
+		var with_duck := WeaponDB.get_def(shotgun, WeaponDB.with_mod(0, duck.slot, duck.index))
+		check(near(with_half.spread_hip, pump.spread_hip * 0.75, 0.001) and near(with_half.spread_ads, pump.spread_ads * 0.75, 0.001), "a half choke takes a quarter off the spread (%.2f from %.2f degrees)" % [with_half.spread_hip, pump.spread_hip])
+		check(near(with_full.spread_hip, pump.spread_hip * 0.5, 0.001) and near(with_full.spread_ads, pump.spread_ads * 0.5, 0.001), "a full choke halves it (%.2f degrees)" % with_full.spread_hip)
+		check(with_half.recoil_pitch > pump.recoil_pitch and with_half.recoil_yaw > pump.recoil_yaw and with_half.ads_time > pump.ads_time and with_half.equip_time > pump.equip_time, "a half choke kicks harder and handles slower")
+		check(with_full.recoil_pitch > with_half.recoil_pitch and with_full.recoil_yaw > with_half.recoil_yaw and with_full.ads_time > with_half.ads_time and with_full.equip_time > with_half.equip_time and with_full.move_mult < pump.move_mult, "a full choke more so")
+		check(with_duck.spread_hip == pump.spread_hip and with_duck.recoil_pitch == pump.recoil_pitch and with_duck.ads_time == pump.ads_time, "a duckbill leaves the size of the pattern, the recoil and the handling alone")
+		# Fire real shells and measure the pattern: how far pellets stray sideways and up and down.
+		var extent := func(def: WeaponDef) -> Vector2:
+			var st := make_state(Vector3(-46, 0, 0), 0.0)
+			st.wpn_a = def.id
+			st.mods_a = def.mods
+			st.ammo_a = 200
+			var widest := 0.0
+			var tallest := 0.0
+			for shell in 40:
+				var out: Array = []
+				st.cooldown = 0.0
+				st.prev_buttons = 0
+				PlayerSim.step(st, make_cmd(st, 0, 0, InputCmd.FIRE), _probe, DT, 3, out)
+				for ev: ShotEvent in out:
+					var local: Vector3 = Basis.from_euler(Vector3(st.pitch, st.yaw, 0.0)).inverse() * ev.dir
+					widest = maxf(widest, absf(local.x / -local.z))
+					tallest = maxf(tallest, absf(local.y / -local.z))
+			return Vector2(widest, tallest)
+		var round_pattern: Vector2 = extent.call(pump)
+		var flat: Vector2 = extent.call(with_duck)
+		var tight: Vector2 = extent.call(with_full)
+		check(near(round_pattern.x / round_pattern.y, 1.0, 0.12), "a plain shotgun's pattern is round (%.3f wide, %.3f tall)" % [round_pattern.x, round_pattern.y])
+		check(near(flat.x / round_pattern.x, 1.5, 0.02) and near(flat.y / round_pattern.y, 0.5, 0.02), "a duckbill makes it half again as wide and half as tall (%.3f wide, %.3f tall)" % [flat.x, flat.y])
+		check(near(tight.x / round_pattern.x, 0.5, 0.03) and near(tight.y / round_pattern.y, 0.5, 0.03), "a full choke's pellets land in half the width and height (%.3f, %.3f)" % [tight.x, tight.y])
+		check(DetRng.cone(0.3, 0.1, 0.05, 1234) == DetRng.cone(0.3, 0.1, 0.05, 1234, 1.0, 1.0), "a round cone is exactly what it was before patterns had a shape")
 	for id in WeaponDB.defs.size():
 		var d := WeaponDB.default_mods(id)
 		if d != WeaponDB.clean_mods(id, d):

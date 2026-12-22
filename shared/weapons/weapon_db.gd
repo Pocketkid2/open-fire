@@ -210,6 +210,8 @@ static func _build(base: WeaponDef, mods: int) -> WeaponDef:
 		d.spread_hip *= att.spread_hip
 		d.spread_ads *= att.spread_ads
 		d.spread_move *= att.spread_move
+		d.spread_wide *= att.spread_wide
+		d.spread_tall *= att.spread_tall
 		d.ads_time *= att.ads_time
 		d.equip_time *= att.equip_time
 		d.move_mult *= att.move

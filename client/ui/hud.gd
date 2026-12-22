@@ -668,8 +668,10 @@ class Overlay:
 			var shade := Color(0, 0, 0, 0.5 * cross_a)
 			var len := 9.0
 			for dir: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
-				var a0 := c + dir * _gap
-				var a1 := c + dir * (_gap + len)
+				# A flattened pattern (a duckbill choke) flattens the crosshair with it.
+				var gap := (_gap - 4.0) * (def.spread_wide if dir.y == 0.0 else def.spread_tall) + 4.0
+				var a0 := c + dir * gap
+				var a1 := c + dir * (gap + len)
 				draw_line(a0 - dir, a1 + dir, shade, 4.0)
 				draw_line(a0, a1, col, 2.0)
 		# A centre dot stays on while aiming, so there is always a point of aim.
