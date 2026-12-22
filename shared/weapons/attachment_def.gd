@@ -24,6 +24,8 @@ const STANDARD_NAMES: Array[String] = ["Iron sights", "Standard barrel", "No gri
 @export var summary := ""
 ## Weapon classes this fits; the bits follow WeaponDef.weapon_class.
 @export_flags("Assault rifle", "SMG", "Marksman rifle", "Sniper rifle", "Shotgun", "Machine gun", "Pistol") var classes := 127
+## Only for guns with a stock, whatever their class.
+@export var needs_stock := false
 
 @export_group("Stats")
 @export var recoil_pitch := 1.0
@@ -61,8 +63,8 @@ const STANDARD_NAMES: Array[String] = ["Iron sights", "Standard barrel", "No gri
 @export var penetration := 1.0
 
 @export_group("Model")
-## How GunBuilder draws it. Sights: 0 reflex, 1 holo, 2 scope. Barrels: 0
-## suppressor, 1 compensator, 2 brake, 3 long barrel, 4 choke tube,
+## How GunBuilder draws it. Sights: 0 reflex, 1 holo, 2 scope, 3 micro
+## dot, 4 ring and post, 5 tube, 6 prism. Barrels: 0 suppressor, 1 compensator, 2 brake, 3 long barrel, 4 choke tube,
 ## 5 duckbill. Grips: 0 vertical, 1 angled, 2 stubby.
 @export var shape := 0
 ## Sights: tube length for scopes. Barrels: length added to the gun.

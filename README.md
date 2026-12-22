@@ -8,7 +8,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries. See
 `CREDITS.md`.
 
-Status: **0.12, first playable.** One game mode (team deathmatch), five maps,
+Status: **0.13, first playable.** One game mode (team deathmatch), five maps,
 nineteen guns with sights, barrels, grips and shells to fit, a knife, grenades, bots,
 ledges and windows to vault, and glass that breaks.
 Everything on screen is a placeholder built in code from simple shapes, on
@@ -240,6 +240,24 @@ Everything else stops there, unless it hits off centre, where there is less of
 them in the way. Birdshot always stops. One bullet can hit several people, each
 of them once.
 
+### Sights
+
+| Sight | Zoom | Fits | |
+| --- | --- | --- | --- |
+| Ring Sight | none | Anything with a stock | A ring over a thin post, the quickest to bring up |
+| Reflex Sight | none | Every gun | |
+| Micro Dot | none | Every gun | Small and light: it slows nothing down |
+| Tube Sight | a little | Anything with a stock | Steadier, 8% slower to bring up |
+| Holo Sight | a little | Anything with a stock | The widest window |
+| Prism Sight | 2x | Anything with a stock | Cross-lines as well as a dot |
+| Ranger Scope | 3x | Assault, marksman and sniper rifles, machine guns | |
+| Field Scope | 4x | The same | |
+| Long Scope | 6x | Marksman and sniper rifles | |
+| Summit Scope | 10x | Sniper rifles | |
+
+The more a sight magnifies, the longer it takes to bring up and the wider the
+gun shoots from the hip.
+
 ### Shotguns and shells
 
 | Shotgun | Works by | Rounds | Buckshot | Birdshot | Slug |
@@ -386,7 +404,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.12.0-5b0216de`: the version, then a fingerprint of
+build id when it starts (`0.13.0-5b0216de`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then
@@ -457,7 +475,8 @@ core per tick on different days (the budget at 60 ticks per second is 16.7 ms).
   assault rifle is held down, an SMG fires bursts of three to six rounds, a
   marksman rifle, shotgun or pistol fires single shots (one pull for each
   burst of a burst-fire rifle), a sniper rifle
-  stops, steadies and takes one careful shot with a long wait before the
+  stops, holds the sights on you for one to two seconds (it starts over when you
+  get out of sight) and takes one careful shot with a long wait before the
   next, and other automatics fire long bursts up close and short ones far
   off. Every shot knocks a bot's aim up a little, so long bursts climb off
   distant targets. A bot with a shotgun holds its fire and runs in until
@@ -505,7 +524,7 @@ godot --headless --path . --script tests/sound_dump.gd -- --sound-dump=/tmp/soun
 godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=/tmp/gallery.png   # also --guns, --held, --reloads, --characters, --glass, --ragdoll
 ```
 
-## Known limits in 0.12
+## Known limits in 0.13
 
 - Snapshots are sent whole, not as deltas: about 28 bytes per player, 30 times
   a second (roughly 29 KB/s per client in a 32-player match).

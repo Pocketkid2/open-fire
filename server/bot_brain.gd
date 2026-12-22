@@ -60,17 +60,26 @@ var _burst_until := 0
 var _pause_until := 0
 var _semi_next := 0
 var _shots_seen := 0
+var _aimed := 0 ## ticks a sniper has had this shot lined up
+var _aim_need := 0 ## and how many it wants
 
 ## How a bot works the trigger. It goes by the kind of weapon in its hands.
 const FIRE_HOLD := 0 ## assault rifles: the trigger stays down while the sights are on
 const FIRE_SHORT_BURSTS := 1 ## SMGs: a few rounds, a breath, a few more
 const FIRE_RANGE_BURSTS := 2 ## other automatics: long bursts up close, short ones far off
 const FIRE_SINGLE := 3 ## marksman rifles, shotguns, pistols: one shot at a time, briskly
-const FIRE_SETTLED := 4 ## sniper rifles: stop, steady the sights, one careful shot, a long wait
+const FIRE_SETTLED := 4 ## sniper rifles: stop, hold the sights on them a good while, one careful shot, a long wait
 ## A sniper's aim wanders this much less than anyone else's.
 const SETTLED_STEADINESS := 0.35
-## It stands still for this many ticks before a shot.
+## It stands still from this many ticks before the rifle is ready again.
 const SETTLE_TICKS := 24
+## Then it keeps the sights on the target for this many ticks before it shoots,
+## at no skill and at full skill, and up to AIM_VARIES more. Out of sight that
+## runs back down, this much faster than it went up.
+const AIM_TICKS_EASY := 100.0
+const AIM_TICKS_HARD := 45.0
+const AIM_VARIES := 30
+const AIM_FADES := 3
 ## A shotgun is held until the shell will land: the distance at which its
 ## aimed pattern has spread to a circle of this radius (metres), about a body
 ## across. A choke tightens the pattern, so it reaches further.
@@ -120,6 +129,13 @@ func on_spawn() -> void:
 	_burst_until = 0
 	_pause_until = 0
 	_semi_next = 0
+	_aim_afresh()
+
+
+## A sniper starts lining up a shot from the beginning.
+func _aim_afresh() -> void:
+	_aimed = 0
+	_aim_need = int(lerpf(AIM_TICKS_EASY, AIM_TICKS_HARD, skill)) + rng.randi_range(0, AIM_VARIES)
 
 
 func on_hurt(from: Vector3, tick: int) -> void:
@@ -233,7 +249,9 @@ func think(tick: int) -> InputCmd:
 		if settling:
 			move = Vector2.ZERO
 
-		if visible:
+		if not visible:
+			_aimed = maxi(_aimed - AIM_FADES, 0)
+		else:
 			var aim := dist > 11.0 or style == FIRE_SETTLED
 			if def.weapon_class == WeaponDef.CLASS_SHOTGUN and not def.is_slug():
 				# From the hip up close, sights up for the far half of its range.
@@ -249,6 +267,9 @@ func think(tick: int) -> InputCmd:
 				# Only when the sights are right on, fully up, and nothing is moving.
 				tolerance = atan(0.25 / maxf(dist, 1.0)) + deg_to_rad(0.15)
 				steady = st.aim_t >= 0.95 and Vector2(st.vel.x, st.vel.z).length() < 0.6
+				if steady and tick >= _semi_next:
+					_aimed += 1
+				steady = steady and _aimed >= _aim_need
 			# Bots carry grenades like everyone else but never throw them.
 			if melee:
 				if tick >= _react_tick and dist < def.reach + 0.3 and off < 0.5:
@@ -256,6 +277,7 @@ func think(tick: int) -> InputCmd:
 			elif not closing and tick >= _react_tick and off < tolerance and steady and st.reload_left <= 0.0:
 				if pull_trigger(tick, def, dist):
 					buttons |= InputCmd.FIRE
+					_aim_afresh()
 	else:
 		# ---------------------------------------------------------- roam
 		if not _has_goal or tick >= _repath_tick:
@@ -381,9 +403,7 @@ func _perceive(tick: int, eye: Vector3) -> void:
 			_react_tick = tick + int(delay / DT)
 			_burst_until = 0
 			_pause_until = 0
-			if fire_style(me.state.def()) == FIRE_SETTLED:
-				# A new target takes a moment to line up.
-				_semi_next = maxi(_semi_next, _react_tick + rng.randi_range(18, 40))
+			_aim_afresh()
 		_lost_ticks = 0
 		_last_seen = best.state.pos
 		_has_last_seen = true

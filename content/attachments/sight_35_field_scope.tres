@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="AttachmentDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/attachment_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Field Scope"
+slot = 0
+summary = "4x scope. Reaches further than the Ranger, slower to bring up."
+classes = 45
+ads_time = 1.24
+spread_hip = 1.15
+ads_fov = 20.0
+needs_stock = true
+shape = 2
+length = 0.23
+scope_overlay = true

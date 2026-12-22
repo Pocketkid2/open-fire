@@ -132,7 +132,8 @@ static func find_attachment(display_name: String) -> AttachmentDef:
 
 
 static func fits(def: WeaponDef, att: AttachmentDef) -> bool:
-	return (def.attach_slots & (1 << att.slot)) != 0 and (att.classes & (1 << def.weapon_class)) != 0
+	return (def.attach_slots & (1 << att.slot)) != 0 and (att.classes & (1 << def.weapon_class)) != 0 \
+			and (def.stock_length > 0.0 or not att.needs_stock)
 
 
 ## Every choice for one slot of one weapon, starting with null for none.

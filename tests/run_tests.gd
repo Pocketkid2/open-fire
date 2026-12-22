@@ -29,6 +29,7 @@ func _run() -> void:
 	_test_hitboxes()
 	_test_weapons()
 	_test_attachments()
+	_test_sights()
 	_test_shotguns()
 	_test_ballistics()
 	_test_locust()
@@ -2284,9 +2285,78 @@ func _test_bot_trigger() -> void:
 				slow = false
 			last = tick
 	check(slow, "and waits at least a second beyond working the bolt before the next")
+	# One facing an enemy who stands 40 m off, for `ticks`; between `hide` and
+	# `show` the enemy is out of sight. Returns the ticks it fired on.
+	var snipe := func(with_skill: float, ticks: int, hide := -1, show := -1) -> Array:
+		var bot := ServerPlayer.new()
+		bot.pid = 1
+		PlayerSim.spawn(bot.state, Vector3.ZERO, 0.0, bolt_def.id, WeaponDB.sidearms[0])
+		bot.state.equip_left = 0.0
+		bot.state.aim_t = 1.0
+		var foe := ServerPlayer.new()
+		foe.pid = 2
+		foe.team = 1
+		PlayerSim.spawn(foe.state, Vector3(0.0, 0.0, -40.0), PI, WeaponDB.primaries[0], WeaponDB.sidearms[0])
+		var sniper := BotBrain.new()
+		sniper.me = bot
+		sniper.skill = with_skill
+		sniper.rng.seed = 5
+		sniper.on_spawn()
+		sniper._target = foe
+		var fired := []
+		for i in ticks:
+			sniper._lost_ticks = 1 if i >= hide and i < show else 0
+			# Ticks on which it does not look around (that needs a world).
+			if sniper.think(i * BotBrain.PERCEIVE_EVERY).buttons & InputCmd.FIRE:
+				fired.append(i)
+		return fired
+	var easy: Array = snipe.call(0.0, 900)
+	var hard: Array = snipe.call(1.0, 900)
+	check(hard[0] >= BotBrain.AIM_TICKS_HARD and easy[0] >= BotBrain.AIM_TICKS_EASY and easy[0] > hard[0], "it holds its sights on someone before it shoots: %.1f s at full skill, %.1f at none" % [hard[0] * DT, easy[0] * DT])
+	var gaps_ok := hard.size() >= 3
+	for i in range(1, hard.size()):
+		gaps_ok = gaps_ok and hard[i] - hard[i - 1] >= BotBrain.AIM_TICKS_HARD
+	check(gaps_ok, "and again before every shot after that (%d in %d s)" % [hard.size(), 900 / 60])
+	var back: int = hard[0] - 5 + 40
+	var ducked: Array = snipe.call(1.0, 900, hard[0] - 5, back)
+	check(ducked[0] - back >= BotBrain.AIM_TICKS_HARD, "getting behind something just before the shot makes it start over (%.1f s)" % ((ducked[0] - back) * DT))
 	check(BotBrain.fire_style(WeaponDB.get_def(WeaponDB.find("Badger LMG"))) == BotBrain.FIRE_RANGE_BURSTS and BotBrain.fire_style(WeaponDB.get_def(WeaponDB.find("Bramble Shotgun"))) == BotBrain.FIRE_SINGLE, "other automatics burst by range; other single-shot guns fire singly")
 	var lmg: Array = pattern.call("Badger LMG")
 	check(lmg[0] > 20 and lmg[1] >= 8, "a machine gun at 20 m fires long bursts with pauses (longest burst %d ticks)" % lmg[0])
+
+
+## Which gun takes which sight, and that each can be looked through.
+func _test_sights() -> void:
+	print("sights")
+	var takes := {}
+	var centred := true
+	var smallest := 99
+	for id: int in WeaponDB.primaries + WeaponDB.sidearms:
+		var gun := WeaponDB.get_def(id)
+		var names: PackedStringArray = []
+		for att: AttachmentDef in WeaponDB.options(gun, AttachmentDef.SLOT_SIGHT):
+			if att == null:
+				continue
+			names.append(att.display_name)
+			var fitted := WeaponDB.get_def(id, WeaponDB.with_mod(0, att.slot, att.index))
+			var model := GunBuilder.build(fitted)
+			# The line of sight clears the top of the gun, and not by much.
+			var above: float = model.get_meta("sight_height") - gun.body_size.y
+			centred = centred and above > 0.01 and above < 0.07 and fitted.sight == att
+			model.free()
+		takes[gun.display_name] = names
+		if gun.stock_length > 0.0:
+			smallest = mini(smallest, names.size())
+	check(smallest >= 6, "every gun with a stock has a choice of sights (%d at least)" % smallest)
+	check(centred, "each of them puts the eye just above the gun")
+	check(takes["Nettle Pocket Shotgun"] == PackedStringArray(["Reflex Sight", "Micro Dot"]) and takes["Pocket Nine"] == takes["Nettle Pocket Shotgun"], "what is held in the hand takes only the small ones")
+	check(not takes["Wasp SMG"].has("Ranger Scope") and takes["Wasp SMG"].has("Prism Sight") and takes["Kestrel Carbine"].has("Field Scope") and not takes["Kestrel Carbine"].has("Summit Scope") and takes["Condor Heavy Rifle"].has("Summit Scope"), "and the bigger the scope, the longer the rifle it fits")
+	var zoom := func(n: String) -> float:
+		return tan(deg_to_rad(35.0)) / tan(deg_to_rad(WeaponDB.find_attachment(n).ads_fov * 0.5))
+	var said := true
+	for pair: Array in [["Prism Sight", 2], ["Ranger Scope", 3], ["Field Scope", 4], ["Long Scope", 6], ["Summit Scope", 10]]:
+		said = said and near(zoom.call(pair[0]), pair[1], 0.12) and WeaponDB.find_attachment(pair[0]).summary.contains("%dx" % pair[1])
+	check(said, "each magnifies as much as it says")
 
 
 func _test_server_help() -> void:

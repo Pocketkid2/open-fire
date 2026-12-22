@@ -959,7 +959,7 @@ class Overlay:
 		for dir: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
 			draw_line(c + dir * gap, c + dir * r * 0.32, line, 1.5)
 			draw_line(c + dir * r * 0.32, c + dir * r, line, 4.0)
-		draw_circle(c, 1.5, Color(0.9, 0.15, 0.1, strength))
+		draw_circle(c, 0.9, Color(1.0, 0.1, 0.06, strength), true, -1.0, true)
 
 
 ## Health as a bar, in the colour of the number beside it. What a hit took

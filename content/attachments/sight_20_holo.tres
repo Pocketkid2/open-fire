@@ -10,4 +10,5 @@ summary = "Boxed window with a little zoom."
 classes = 63
 ads_time = 1.06
 ads_fov = 47.0
+needs_stock = true
 shape = 1
