@@ -26,6 +26,7 @@ const HEAD_Y := TORSO.y + 0.16 # above the spine
 const SHOULDER_Y := TORSO.y - 0.13 # above the spine
 const HEAD_WIDTH := 0.2 # radius
 const ARM_WIDTH := 0.29
+const ARM_ROUNDING := 0.0325 / ARM_WIDTH ## of its edges, as a share of the width
 const LEG_WIDTH := Vector2(0.302, 0.33)
 const LEG_X := 0.152
 ## The shoulder hinge is inside the arm, and the arm overlaps the torso.
@@ -155,7 +156,7 @@ func _ready() -> void:
 	for side in 2:
 		var arm := Node3D.new()
 		_spine.add_child(arm)
-		_part(arm, RoundMesh.box(Vector3(ARM_WIDTH, ARM + 0.1, ARM_WIDTH), 0.0325, 2), Vector3(0.0, -ARM * 0.5 + 0.05, 0.0), cloth)
+		_part(arm, RoundMesh.box(Vector3(ARM_WIDTH, ARM + 0.1, ARM_WIDTH), ARM_WIDTH * ARM_ROUNDING, 2), Vector3(0.0, -ARM * 0.5 + 0.05, 0.0), cloth)
 		_arms.append(arm)
 
 	for side in [-1.0, 1.0]:
@@ -185,7 +186,7 @@ func set_weapon(id: int, mods := 0) -> void:
 	if _gun:
 		_gun.queue_free()
 	var def := WeaponDB.get_def(id, mods)
-	_gun = GunBuilder.build(def)
+	_gun = GunBuilder.build(def, true)
 	_gun_mount.add_child(_gun)
 	_suppressed = def.suppressed
 	_reload = null

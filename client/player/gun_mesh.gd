@@ -8,6 +8,10 @@ extends RefCounted
 ## Guns point down -Z with Y up. Most parts are a side view: an outline drawn
 ## in (z, y) and given a width, with its edges bevelled and the bevels a shade
 ## lighter, the way finish wears off an edge.
+##
+## A plain one is for a gun seen from across a room. It takes the same calls and
+## leaves out what cannot be made out from there: bevels, bores, holes, anything
+## the size of a pin, and corners that hardly turn.
 
 ## Finishes: how rough, how metallic.
 const STEEL := Vector2(0.34, 0.45)
@@ -15,6 +19,15 @@ const METAL := Vector2(0.5, 0.25)
 const POLYMER := Vector2(0.8, 0.0)
 const WOOD := Vector2(0.58, 0.0)
 const BRASS := Vector2(0.3, 0.55)
+
+## Dark paint for a hole or a slot. Nothing sticks out, it only looks deep.
+const HOLE := Color(0.02, 0.02, 0.024)
+## What a plain gun does without: parts smaller than this seen from their
+## biggest side, in square metres, and corners that stand out less than this
+## from a straight line, in metres.
+const TINY := 0.0002
+const TINY_ROD := 0.0003
+const BLUNT := 0.0045
 
 ## Turns an outline's own X, Y and depth into Z, Y and width.
 const SIDE := Basis(Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(-1, 0, 0))
@@ -26,8 +39,14 @@ var _u := PackedVector2Array()
 var _color := Color.WHITE
 var _edge := Color.WHITE
 var _uv := Vector2.ZERO
+var _plain := false
+var _hole := false
 
 static var _material: ShaderMaterial
+
+
+func _init(plain := false) -> void:
+	_plain = plain
 
 
 static func material() -> ShaderMaterial:
@@ -47,7 +66,20 @@ func paint(color: Color, finish := METAL, glow := 0.0) -> GunMesh:
 	var worn := color.lerp(Color(0.75, 0.76, 0.78), 0.16)
 	_edge = Color(worn.r, worn.g, worn.b, finish.x * 0.85)
 	_uv = Vector2(finish.y, glow)
+	_hole = color == HOLE
 	return self
+
+
+## Everything `other` has collected, on top of what is here.
+func add(other: GunMesh) -> void:
+	_v.append_array(other._v)
+	_n.append_array(other._n)
+	_c.append_array(other._c)
+	_u.append_array(other._u)
+
+
+func triangles() -> int:
+	return _v.size() / 3
 
 
 ## A side view: `outline` in (z, y), `width` across the gun, centred on `x`.
@@ -72,6 +104,11 @@ func box(at: Vector3, size: Vector3, bevel := 0.0, turned := Vector3.ZERO) -> vo
 ## Any flat outline given a depth.
 func prism(outline: Array, depth: float, bevel: float, xf: Transform3D) -> void:
 	var pts := PackedVector2Array(outline)
+	if _plain:
+		bevel = 0.0
+		if _hole or _is_tiny(pts, depth):
+			return
+		pts = _blunted(pts)
 	var area := 0.0
 	var n := pts.size()
 	for i in n:
@@ -112,6 +149,11 @@ func prism(outline: Array, depth: float, bevel: float, xf: Transform3D) -> void:
 
 ## A round bar from `a` to `b`. With `bore` it is a pipe you can see through.
 func rod(a: Vector3, b: Vector3, r: float, sides := 10, r_end := -1.0, bore := 0.0) -> void:
+	if _plain:
+		if _hole or 2.0 * maxf(r, r_end) * maxf(a.distance_to(b), 2.0 * r) < TINY_ROD:
+			return
+		sides = 4 if sides <= 8 else (6 if sides <= 14 else 8)
+		bore = 0.0
 	var r1 := r if r_end < 0.0 else r_end
 	var axis := (b - a).normalized()
 	var u := axis.cross(Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT).normalized()
@@ -127,9 +169,10 @@ func rod(a: Vector3, b: Vector3, r: float, sides := 10, r_end := -1.0, bore := 0
 			_smooth(a + d0 * bore, a + d1 * bore, b + d1 * bore, b + d0 * bore, -d0, -d1)
 			_quad(a + d0 * bore, a + d1 * bore, a + d1 * r, a + d0 * r, -axis, _edge)
 			_quad(b + d0 * bore, b + d1 * bore, b + d1 * r1, b + d0 * r1, axis, _edge)
-		else:
-			_tri(a, a + d0 * r, a + d1 * r, -axis, _color)
-			_tri(b, b + d0 * r1, b + d1 * r1, axis, _color)
+		elif i > 0 and i < sides - 1:
+			var d := u * cos(TAU * 0.5 / sides) + w * sin(TAU * 0.5 / sides)
+			_tri(a + d * r, a + d0 * r, a + d1 * r, -axis, _color)
+			_tri(b + d * r1, b + d0 * r1, b + d1 * r1, axis, _color)
 
 
 ## A flat bar bent through `points`, in (z, y): trigger guards, wire stocks.
@@ -163,6 +206,39 @@ func commit() -> ArrayMesh:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	mesh.surface_set_material(0, material())
 	return mesh
+
+
+## Whether the biggest side of a part is too small to be worth drawing.
+static func _is_tiny(pts: PackedVector2Array, depth: float) -> bool:
+	var box := Rect2(pts[0], Vector2.ZERO)
+	for p in pts:
+		box = box.expand(p)
+	var sizes := [box.size.x, box.size.y, depth]
+	sizes.sort()
+	return sizes[1] * sizes[2] < TINY
+
+
+## The outline without the corners that hardly stand out, the flattest first.
+static func _blunted(pts: PackedVector2Array) -> PackedVector2Array:
+	var out := pts.duplicate()
+	while out.size() > 4:
+		var least := BLUNT
+		var which := -1
+		for i in out.size():
+			var from := out[(i + out.size() - 1) % out.size()]
+			var to := out[(i + 1) % out.size()]
+			var off := out[i].distance_to(Geometry2D.get_closest_point_to_segment(out[i], from, to))
+			if off < least:
+				least = off
+				which = i
+		if which < 0:
+			break
+		var fewer := out.duplicate()
+		fewer.remove_at(which)
+		if Geometry2D.triangulate_polygon(fewer).is_empty():
+			break
+		out = fewer
+	return out
 
 
 ## The outline with every side moved in by `by`.

@@ -21,6 +21,12 @@ const HIP_POS := Vector3(0.18, -0.19, -0.5)
 ## cannot reach comes up from underneath instead, just ahead of the magazine.
 const SUPPORT_REACH := 0.3
 
+## How thick our own arms are, and how far their top is above the hand's hold.
+## They are the figure's arms (CharacterModel.ARM_WIDTH) at two thirds of the
+## size, because they are held half a metre from the eye, in the way.
+const ARM := 0.2
+const ARM_TOP := 0.051
+
 ## Bolt and pump guns are worked between shots: the cycle starts this far
 ## into the gap before the next shot and takes CYCLE_SECONDS.
 const CYCLE_START := 0.16
@@ -114,7 +120,7 @@ func _build_arms() -> void:
 	_right_arm = Node3D.new()
 	_right_arm.position = RIGHT_REST
 	_right_arm.rotation = RIGHT_TURN
-	_arm_mesh(_right_arm, cloth, 0.75)
+	_arm_mesh(_right_arm, cloth, 0.75, _melee)
 	gun.add_child(_right_arm)
 	if _melee:
 		_left_arm = null # the other hand stays out of it
@@ -140,12 +146,13 @@ func _build_arms() -> void:
 
 
 ## An arm like the figure's: one rounded block, long enough to run off the
-## bottom of the screen. It holds things with its end.
-func _arm_mesh(arm: Node3D, cloth: Material, length: float) -> void:
+## bottom of the screen. It holds things with its end: a gun lies on top of it,
+## a knife is in the middle of it.
+func _arm_mesh(arm: Node3D, cloth: Material, length: float, around := false) -> void:
 	var block := MeshInstance3D.new()
-	block.mesh = RoundMesh.box(Vector3(0.11, 0.11, length), 0.016, 2)
+	block.mesh = RoundMesh.box(Vector3(ARM, ARM, length), ARM * CharacterModel.ARM_ROUNDING, 2)
 	block.material_override = cloth
-	block.position = Vector3(0.0, -0.004, length * 0.5 - 0.055)
+	block.position = Vector3(0.0, 0.0 if around else ARM_TOP - ARM * 0.5, length * 0.5 - 0.055)
 	arm.add_child(block)
 
 

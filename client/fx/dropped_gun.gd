@@ -36,7 +36,7 @@ func build(def: WeaponDef, xf: Transform3D, vel: Vector3) -> void:
 	_holder = Node3D.new()
 	_holder.transform = xf
 	add_child(_holder)
-	var gun := GunBuilder.build(def)
+	var gun := GunBuilder.build(def, true)
 	_holder.add_child(gun)
 
 	_body = RigidBody3D.new()

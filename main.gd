@@ -608,8 +608,19 @@ func _selftest_input() -> void:
 			await get_tree().physics_frame
 		if shots_dir != "":
 			await _screenshot(shots_dir.path_join("team.png"))
-		# Nobody is put back in until they say so, with the button that said Resume.
-		var asked := Settings.auto_respawn or c.hud.resume_text().begins_with("Spawn")
+		# Nobody is put back in until they say so. Whoever closes the menu and
+		# says nothing is back in it after as long as a respawn takes.
+		var asked := Settings.auto_respawn
+		if not asked:
+			c._set_paused(false)
+			var waited := 0
+			while not c.hud.paused and waited < GameServer.RESPAWN_TICKS + 60:
+				await get_tree().physics_frame
+				waited += 1
+			if shots_dir != "":
+				await _screenshot(shots_dir.path_join("back.png"))
+			asked = c.hud.paused and c.sent_back and waited > GameServer.RESPAWN_TICKS - 30 and c.hud.resume_text() == "Spawn"
+			print("SELFTEST back_to_menu=%s after=%d ticks" % [asked, waited])
 		c.hud.resume_button.pressed.emit()
 		asked = asked and not c.hud.paused and not c.waiting_to_spawn()
 		print("SELFTEST spawn_button=", asked)

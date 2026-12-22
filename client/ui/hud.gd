@@ -687,7 +687,7 @@ func update(delta: float) -> void:
 		_banner.text = "Eliminated by %s" % client.killed_by if client.killed_by != "" else "Eliminated"
 		if client.switched:
 			_banner.text = "You play for %s now" % NetConfig.TEAM_NAMES[client.my_team]
-		elif not client.entered:
+		elif client.sent_back or not client.entered:
 			_banner.text = client.map.display_name
 		if client.waiting_to_spawn():
 			_sub_banner.text = "Space to spawn%s  ·  Esc for the menu" % (" in %d" % ceili(wait) if wait > 0.0 else "")

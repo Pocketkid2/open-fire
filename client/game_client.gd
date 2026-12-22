@@ -96,6 +96,9 @@ var spawn_asked := false
 ## and the view is from one of our spawn points: which map and side that was
 ## chosen for, and the ticks until it is (a new map takes one to be solid).
 var entered := false
+## The wait after a death ran out and nobody asked to go in, so it is back to
+## the menu and to that same view.
+var sent_back := false
 var _lookout := Vector2i(-1, -1)
 var _lookout_in := 0
 var _hits_from := 0
@@ -363,14 +366,33 @@ func auto_respawn() -> bool:
 
 
 ## Whether the server should put us in without being asked. Turning that on in
-## the menu we joined to is no reason to be thrown out of it.
+## the menu we joined to, or were sent back to, is no reason to be thrown out of
+## it.
 func _goes_in_alone() -> bool:
-	return auto_respawn() and (entered or hud == null or not hud.paused)
+	return auto_respawn() and (entered and not sent_back or hud == null or not hud.paused)
 
 
 ## Out of the field, and staying there until we say otherwise.
 func waiting_to_spawn() -> bool:
 	return in_game and not state.alive and not spawn_asked and not _goes_in_alone()
+
+
+## Whether we have watched our killer for as long as a respawn takes and still
+## not asked for one. Between rounds the result is on, and then everyone goes in.
+func done_watching() -> bool:
+	return entered and not sent_back and waiting_to_spawn() and phase == Protocol.PHASE_PLAYING \
+			and dead_for() * TICK_RATE >= GameServer.RESPAWN_TICKS
+
+
+## Back to the menu, as on joining. Whoever closes it stays with the view of
+## the map, and is not sent back a second time.
+func _send_back() -> void:
+	sent_back = true
+	killed_by = ""
+	killer_pid = -1
+	_lookout = Vector2i(-1, -1)
+	if hud and not hud.paused:
+		_set_paused(true)
 
 
 ## Go in as soon as the wait is over.
@@ -386,7 +408,8 @@ func _send_spawn(extra := 0) -> void:
 	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
 
 
-## Until we first go in, watch from whichever of our spawn points sees furthest.
+## While in the menu we joined to, or were sent back to, watch from whichever of
+## our spawn points sees furthest.
 func _look_on() -> void:
 	var want := Vector2i(map.get_instance_id() & 0x7FFFFFFF, my_team)
 	if want != _lookout:
@@ -430,7 +453,9 @@ func _physics_process(_delta: float) -> void:
 	stat_ticks += 1
 	if _goes_in_alone() != _auto_told:
 		_send_spawn()
-	if view and not entered:
+	if done_watching():
+		_send_back()
+	if view and not state.alive and (sent_back or not entered):
 		_look_on()
 
 	_seq += 1
@@ -532,6 +557,7 @@ func _reconcile() -> void:
 
 func _on_spawned() -> void:
 	entered = true
+	sent_back = false
 	input.face(state.yaw, 0.0)
 	killed_by = ""
 	killer_pid = -1
@@ -544,6 +570,7 @@ func _on_spawned() -> void:
 
 func _on_died() -> void:
 	spawn_asked = false
+	sent_back = false
 	if not switched:
 		stat_deaths += 1
 	respawn_at = Time.get_ticks_msec() / 1000.0 + float(GameServer.RESPAWN_TICKS) / TICK_RATE
@@ -855,11 +882,12 @@ func _prewarm() -> void:
 	const HOLD := 0.2
 	# The cover outlasts the props by enough for the particle burst to finish.
 	hud.cover(HOLD + 0.3)
-	# Every gun's mesh, about a millisecond each, so that nobody turning up
+	# Every gun's meshes, a millisecond or two each, so that nobody turning up
 	# with a new one costs a frame later.
 	for def: WeaponDef in WeaponDB.defs:
 		if def.slot_type != WeaponDef.SLOT_GRENADE:
 			GunBuilder.build(def).free()
+			GunBuilder.build(def, true).free()
 	var rig := Node3D.new()
 	view.camera.add_child(rig)
 	rig.position = Vector3(0.0, -1.0, -6.0)

@@ -103,6 +103,9 @@ extends Resource
 @export_group("Model")
 ## Parametric placeholder model, in metres. Replace with model_scene later.
 @export var model_scene: PackedScene
+## The same with far fewer triangles, for guns in other players' hands and on
+## the ground. Without one they get model_scene.
+@export var model_scene_plain: PackedScene
 @export var body_size := Vector3(0.06, 0.1, 0.42)
 @export var barrel_length := 0.3
 @export var barrel_radius := 0.014

@@ -6,6 +6,10 @@ extends Node3D
 ## and current tick so 60 Hz simulation looks smooth at any frame rate. View
 ## angles come straight from the mouse, so looking around never waits for a tick.
 
+## How far a step at a walk moves the view, in metres.
+const BOB_ACROSS := 0.04
+const BOB_DOWN := 0.075
+
 var client: GameClient
 var camera: Camera3D
 var viewmodel: Viewmodel
@@ -100,6 +104,12 @@ func on_spawn() -> void:
 	viewmodel.reset_motion()
 
 
+## Where a step `phase` has carried the head at a walk: across and down.
+static func bob_offset(phase: float) -> Vector3:
+	var s := sin(phase)
+	return Vector3(s * BOB_ACROSS, -s * s * BOB_DOWN, 0.0)
+
+
 func update(delta: float, frac: float) -> void:
 	var st := client.state
 	var prev := client.prev_state
@@ -152,7 +162,8 @@ func update(delta: float, frac: float) -> void:
 	_over = lerpf(_over, over * minf(Settings.view_bob, 1.0), minf(delta * 16.0, 1.0))
 
 	# View bob: the camera dips a little with each step and drifts from side
-	# to side between them, more at a sprint. It moves; it never tilts.
+	# to side between them, more at a sprint. It moves; it never tilts or
+	# turns, so what is in the middle of the screen is still what gets hit.
 	var ground_speed := Vector2(st.vel.x, st.vel.z).length()
 	var moving := st.on_floor and not st.sliding and st.mantle_left <= 0.0
 	var want_bob := clampf(ground_speed / PlayerMotor.WALK_SPEED, 0.0, 1.0) if moving else 0.0
@@ -161,8 +172,7 @@ func update(delta: float, frac: float) -> void:
 	# One full sway, two dips, for every two steps taken.
 	_bob_phase = fmod(_bob_phase + ground_speed * delta * TAU / (GameClient.STEP_LENGTH * 2.0), TAU)
 	var bob := _bob_amount * Settings.view_bob
-	eye += basis_y.x * (sin(_bob_phase) * 0.014 * bob)
-	eye.y -= absf(sin(_bob_phase)) * 0.022 * bob
+	eye += basis_y * bob_offset(_bob_phase) * bob
 
 	camera.global_position = eye
 	camera.rotation = Vector3(pitch + _shake.pos.x * 0.05 - deg_to_rad(2.6) * _over, yaw + _shake.pos.y * 0.05, _roll + deg_to_rad(4.2) * _over)

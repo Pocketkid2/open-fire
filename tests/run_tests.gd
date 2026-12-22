@@ -30,6 +30,8 @@ func _run() -> void:
 	_test_weapons()
 	_test_attachments()
 	_test_sights()
+	_test_plain_guns()
+	_test_view_bob()
 	_test_long_sounds()
 	_test_shotguns()
 	_test_ballistics()
@@ -1392,9 +1394,33 @@ func _test_spawning() -> void:
 	check(hud.resume_text() == "Spawn" and near(c.dead_for(), 6.0, 0.1), "and Spawn once the wait is over")
 	c.spawn_asked = true
 	check(hud.resume_text() == "Spawn" and not c.waiting_to_spawn(), "and still after it was pressed, until we are in")
+	check(not c.done_watching(), "whoever asked goes in, not back to the menu")
 	c.spawn_asked = false
 	Settings.auto_respawn = true
 	check(not c.waiting_to_spawn(), "with auto-respawn on there is nothing to press")
+	check(not c.done_watching(), "and the menu stays away")
+	Settings.auto_respawn = false
+	c._on_died()
+	c.killer_pid = 3
+	c.killed_by = "Someone"
+	c.respawn_at -= 4.9
+	var soon := c.done_watching()
+	c.respawn_at -= 0.2
+	check(not soon and c.done_watching(), "with it off the killer is watched for as long as a respawn takes")
+	c.phase = Protocol.PHASE_INTERMISSION
+	check(not c.done_watching(), "but the result of a round is not covered up")
+	c.phase = Protocol.PHASE_PLAYING
+	hud.paused = true
+	c._send_back()
+	check(c.killer_pid == -1 and c.killed_by == "" and c.waiting_to_spawn() and not c.done_watching(), "then it is back to the menu, once")
+	Settings.auto_respawn = true
+	check(c.waiting_to_spawn(), "turning auto-respawn on there does not throw us out of it either")
+	hud.paused = false
+	check(not c.waiting_to_spawn(), "but closing it does")
+	Settings.auto_respawn = false
+	c._on_died()
+	c.respawn_at -= 6.0
+	check(c.done_watching(), "and the next death goes the same way")
 	Settings.auto_respawn = was
 	c.hud = null
 	hud.free()
@@ -2534,6 +2560,84 @@ func _test_sights() -> void:
 		if WeaponDB.fits(gun, ladder) != (gun.weapon_class == 3):
 			others += 1
 	check(others == 0, "it goes on every sniper rifle and on nothing else")
+
+
+## What everybody else's guns are drawn with, next to your own.
+func _test_plain_guns() -> void:
+	print("plain guns")
+	var count := func(gun: Node3D) -> Vector2i:
+		var n := Vector2i.ZERO
+		for mi: MeshInstance3D in gun.find_children("*", "MeshInstance3D", true, false):
+			if mi.mesh is ArrayMesh and mi.mesh.get_surface_count() > 0:
+				n += Vector2i((mi.mesh as ArrayMesh).surface_get_array_len(0) / 3, 1)
+		return n
+	var total := Vector2i.ZERO
+	var most := 0
+	var same := true
+	var draws := true
+	var worst := ""
+	for id: int in WeaponDB.primaries + WeaponDB.sidearms:
+		for mods: int in [0, WeaponDB.default_mods(id), WeaponDB.random_mods(id, rng_of(id))]:
+			var def := WeaponDB.get_def(id, mods)
+			var full := GunBuilder.build(def)
+			var plain := GunBuilder.build(def, true)
+			var a: Vector2i = count.call(full)
+			var b: Vector2i = count.call(plain)
+			total += Vector2i(a.x, b.x)
+			most = maxi(most, b.x)
+			draws = draws and b.y < a.y
+			for node in ["Mag", "Mag/Rounds", "Muzzle", "Handle", "Slide", "Pump", "Bolt", "Cover", "Barrels"]:
+				var x := full.get_node_or_null(node) as Node3D
+				var y := plain.get_node_or_null(node) as Node3D
+				same = same and (x == null) == (y == null) and (x == null or x.transform == y.transform and x.visible == y.visible)
+			for meta in ["sight_height", "support", "slide_travel"]:
+				same = same and full.get_meta(meta) == plain.get_meta(meta)
+			var big := GunBuilder.bounds(full)
+			var small := GunBuilder.bounds(plain)
+			if not big.grow(0.005).encloses(small) or not small.grow(0.03).encloses(big):
+				worst = "%s %s %s" % [def.display_name, big, small]
+			full.free()
+			plain.free()
+	check(total.y * 3.5 < total.x and most < 1000, "other players' guns have about a quarter of the triangles (%d of %d, %d at most)" % [total.y, total.x, most])
+	check(draws, "and take fewer draw calls")
+	check(same, "with the same moving parts, muzzle and hold, so they reload and fire the same")
+	check(worst == "", "and the same outline to within 3 cm %s" % worst)
+	var figure := CharacterModel.new()
+	root.add_child(figure)
+	var hands := Viewmodel.new()
+	root.add_child(hands)
+	var rifle := WeaponDB.primaries[0]
+	figure.set_weapon(rifle)
+	hands.set_weapon(WeaponDB.get_def(rifle))
+	var theirs: Vector2i = count.call(figure._gun)
+	var mine: Vector2i = count.call(hands.gun)
+	check(theirs.x * 3 < mine.x, "a figure holds the plain one and we hold the full one")
+	figure.free()
+	hands.free()
+
+
+static func rng_of(from: int) -> RandomNumberGenerator:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = from
+	return rng
+
+
+## The view's own bob: enough to see, smooth, and level.
+func _test_view_bob() -> void:
+	print("view bob")
+	var low := 0.0
+	var wide := 0.0
+	var jerk := 0.0
+	var n := 240
+	for i in n:
+		var at := ViewRig.bob_offset(TAU * i / n)
+		low = minf(low, at.y)
+		wide = maxf(wide, absf(at.x))
+		var before := ViewRig.bob_offset(TAU * (i - 1) / n)
+		var after := ViewRig.bob_offset(TAU * (i + 1) / n)
+		jerk = maxf(jerk, (after - at * 2.0 + before).length())
+	check(low < -0.05 and low > -0.1 and wide > 0.03 and wide < 0.06, "a step moves the view %.1f cm down and %.1f cm across" % [-low * 100.0, wide * 100.0])
+	check(jerk < 0.0002, "without a jolt anywhere in it")
 
 
 func _test_server_help() -> void:
