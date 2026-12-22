@@ -143,7 +143,7 @@ func _build_arms() -> void:
 ## bottom of the screen. It holds things with its end.
 func _arm_mesh(arm: Node3D, cloth: Material, length: float) -> void:
 	var block := MeshInstance3D.new()
-	block.mesh = RoundMesh.box(Vector3(0.11, 0.11, length), 0.032, 2)
+	block.mesh = RoundMesh.box(Vector3(0.11, 0.11, length), 0.016, 2)
 	block.material_override = cloth
 	block.position = Vector3(0.0, -0.004, length * 0.5 - 0.055)
 	arm.add_child(block)

@@ -120,16 +120,16 @@ func _ready() -> void:
 	_hips.add_child(_spine)
 	_chest = Node3D.new()
 	_spine.add_child(_chest)
-	_part(_chest, RoundMesh.box(TORSO, 0.08, 2), Vector3(0.0, TORSO.y * 0.5 - 0.015, 0.0), jersey)
+	_part(_chest, RoundMesh.box(TORSO, 0.04, 2), Vector3(0.0, TORSO.y * 0.5 - 0.015, 0.0), jersey)
 	# Armour: one plate front and back, standing a little proud of the jersey.
-	_part(_chest, RoundMesh.box(Vector3(TORSO.x - 0.13, TORSO.y * 0.62, TORSO.z + 0.04), 0.055, 1), Vector3(0.0, TORSO.y * 0.55, 0.0), dark)
+	_part(_chest, RoundMesh.box(Vector3(TORSO.x - 0.13, TORSO.y * 0.62, TORSO.z + 0.04), 0.0275, 1), Vector3(0.0, TORSO.y * 0.55, 0.0), dark)
 
 	_head = Node3D.new()
 	_head.position.y = HEAD_Y
 	_spine.add_child(_head)
-	_part(_head, RoundMesh.cylinder(HEAD_WIDTH, 0.35, 0.09, 0.09, 18, 3), Vector3.ZERO, skin)
-	_part(_head, RoundMesh.cylinder(HEAD_WIDTH + 0.017, 0.17, 0.12, 0.014, 18, 3), Vector3(0.0, 0.126, 0.0), helmet)
-	_part(_head, RoundMesh.cylinder(HEAD_WIDTH + 0.03, 0.036, 0.016, 0.016, 18, 1), Vector3(0.0, 0.055, 0.0), helmet) # rim
+	_part(_head, RoundMesh.cylinder(HEAD_WIDTH, 0.35, 0.045, 0.045, 18, 3), Vector3.ZERO, skin)
+	_part(_head, RoundMesh.cylinder(HEAD_WIDTH + 0.017, 0.17, 0.06, 0.007, 18, 3), Vector3(0.0, 0.126, 0.0), helmet)
+	_part(_head, RoundMesh.cylinder(HEAD_WIDTH + 0.03, 0.036, 0.008, 0.008, 18, 1), Vector3(0.0, 0.055, 0.0), helmet) # rim
 	if _eye_mesh == null:
 		_eye_mesh = SphereMesh.new()
 		_eye_mesh.radius = 0.026
@@ -155,14 +155,14 @@ func _ready() -> void:
 	for side in 2:
 		var arm := Node3D.new()
 		_spine.add_child(arm)
-		_part(arm, RoundMesh.box(Vector3(ARM_WIDTH, ARM + 0.1, ARM_WIDTH), 0.065, 2), Vector3(0.0, -ARM * 0.5 + 0.05, 0.0), cloth)
+		_part(arm, RoundMesh.box(Vector3(ARM_WIDTH, ARM + 0.1, ARM_WIDTH), 0.0325, 2), Vector3(0.0, -ARM * 0.5 + 0.05, 0.0), cloth)
 		_arms.append(arm)
 
 	for side in [-1.0, 1.0]:
 		var leg := Node3D.new()
 		leg.position = Vector3(LEG_X * side, 0.0, 0.0)
 		_hips.add_child(leg)
-		_part(leg, RoundMesh.box(Vector3(LEG_WIDTH.x, LEG + LEG_TOP, LEG_WIDTH.y), 0.065, 2), Vector3(0.0, (LEG_TOP - LEG) * 0.5, 0.0), cloth)
+		_part(leg, RoundMesh.box(Vector3(LEG_WIDTH.x, LEG + LEG_TOP, LEG_WIDTH.y), 0.0325, 2), Vector3(0.0, (LEG_TOP - LEG) * 0.5, 0.0), cloth)
 		_legs.append(leg)
 
 	_flash = MeshInstance3D.new()
