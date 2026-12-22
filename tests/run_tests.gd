@@ -121,6 +121,13 @@ func _test_rng() -> void:
 		max_angle = maxf(max_angle, rad_to_deg(d.angle_to(Vector3.FORWARD)))
 	check(max_angle <= 2.001, "spread stays inside the cone (max %.3f deg)" % max_angle)
 	check((sum / 2000.0).normalized().angle_to(Vector3.FORWARD) < deg_to_rad(0.1), "spread is centred")
+	var inner := 0
+	max_angle = 0.0
+	for i in 2000:
+		var off := rad_to_deg(DetRng.cone(0.0, 0.0, deg_to_rad(2.0), DetRng.hash3(7, i, 0), 1.0, 1.0, true).angle_to(Vector3.FORWARD))
+		max_angle = maxf(max_angle, off)
+		inner += 1 if off < 0.4 else 0
+	check(max_angle <= 2.001 and max_angle > 1.95 and absf(inner / 2000.0 - 0.2) < 0.03, "a pattern that favours the middle puts a fifth of its pellets in the inner fifth and still reaches the edge (%d of 2000, max %.3f deg)" % [inner, max_angle])
 
 
 func _test_hitboxes() -> void:
@@ -435,6 +442,26 @@ func _test_shotguns() -> void:
 			PlayerSim.step(st, make_cmd(st, 0, 0, InputCmd.FIRE), _probe, DT, 0, shots)
 			if shots.size() != def.pellets or st.ammo() != loaded - 1:
 				check(false, "%s fires %d projectiles for one shell (%d, %d left)" % [def.display_name, def.pellets, shots.size(), st.ammo()])
+			if def.is_slug():
+				continue
+			# Many shells: most of them send something down the middle, and the pattern is no smaller for it.
+			var middle := 0
+			var widest := 0.0
+			for shell in 300:
+				shots.clear()
+				st.cooldown = 0.0
+				st.prev_buttons = 0
+				st.set_ammo(2)
+				PlayerSim.step(st, make_cmd(st, 0, 0, InputCmd.FIRE), _probe, DT, 0, shots)
+				var edge := tan(deg_to_rad(WeaponSim.spread_degrees(st, def)))
+				var nearest := INF
+				for ev: ShotEvent in shots:
+					var local: Vector3 = Basis.from_euler(Vector3(st.pitch, st.yaw, 0.0)).inverse() * ev.dir
+					var off := Vector2(local.x, local.y).length() / -local.z / edge
+					nearest = minf(nearest, off)
+					widest = maxf(widest, off)
+				middle += 1 if nearest < 0.2 else 0
+			check(middle > 225 and middle <= 300 and widest > 0.97 and widest < 1.001, "%s, %d pellets: %d shells of 300 put one in the inner fifth of the cone, whose edge has not moved (%.3f)" % [def.display_name, def.pellets, middle, widest])
 	var full := WeaponDB.find_attachment("Full Choke")
 	var pump_slug := WeaponDB.get_def(pump.id, WeaponDB.with_mod(0, slug.slot, slug.index))
 	check(pump_slug.damage_at(20.0) >= PlayerState.MAX_HEALTH and pump_slug.damage_at(45.0) < PlayerState.MAX_HEALTH, "a slug from the pump kills with one hit at 20 m and not at 45")

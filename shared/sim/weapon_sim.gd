@@ -94,7 +94,7 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 		for pellet in def.pellets:
 			var ev := ShotEvent.new()
 			ev.origin = eye
-			ev.dir = DetRng.cone(st.yaw, st.pitch, angle, DetRng.hash3(pid, st.shots, pellet), def.spread_wide, def.spread_tall)
+			ev.dir = DetRng.cone(st.yaw, st.pitch, angle, DetRng.hash3(pid, st.shots, pellet), def.spread_wide, def.spread_tall, def.pellets > 1)
 			ev.weapon = def.id
 			ev.mods = def.mods
 			ev.sub_t = sub_t

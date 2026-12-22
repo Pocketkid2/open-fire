@@ -235,6 +235,10 @@ screen:
   dead straight with the sights up, over twice the range and hard on the
   shoulder. A headshot counts for more than with pellets.
 
+Pellets crowd towards the middle of the pattern: a fifth of them land in the
+inner fifth of the cone, so most shells put at least one close to where you
+aim. Where the others go, out to the edge, is chance.
+
 Shells picked up from other shotguns become the kind you carry.
 
 ### Controls
@@ -321,7 +325,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.8.1-5b0216de`: the version, then a fingerprint of
+build id when it starts (`0.8.2-5b0216de`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then

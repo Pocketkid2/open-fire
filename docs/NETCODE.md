@@ -44,6 +44,8 @@ over a wall carries on from the same place as the server.
 
 Random spread comes from an integer hash of the player, the command number and
 the pellet (`DetRng`), so the client draws the same tracer the server fires.
+Single bullets land anywhere in the cone with equal chance. Shells with several
+pellets favour the middle, because an even spread of ten leaves it bare.
 
 ## Client: prediction and reconciliation
 
@@ -173,7 +175,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.8.1-3fa91c07`: the project version followed by a fingerprint of every
+`0.8.2-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu.
