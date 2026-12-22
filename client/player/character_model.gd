@@ -52,7 +52,8 @@ const HAND_HIGHEST := -0.03 ## above the grip, while reloading
 const SKIN := Color(0.93, 0.78, 0.4)
 const UNIFORM := Color(0.2, 0.21, 0.22) # jersey
 const PLATE := Color(0.12, 0.115, 0.11) # chest plate
-const HELMET := Color(0.25, 0.21, 0.17)
+const HELMET := Color(0.265, 0.226, 0.187)
+const STRAP := Color(0.085, 0.08, 0.075)
 const LIMBS := Color(0.24, 0.215, 0.185) # sleeves and trousers alike
 
 var team := 0
@@ -115,7 +116,7 @@ static func sleeve_material() -> StandardMaterial3D:
 
 func _ready() -> void:
 	var jersey := _mat(UNIFORM, 0.8)
-	var helmet := _mat(HELMET, 0.6)
+	var helmet := _mat(HELMET, 0.95) # cloth, not steel
 	var cloth := _mat(LIMBS, 0.85)
 	var dark := _mat(PLATE, 0.7)
 	var skin := _mat(SKIN, 0.9)
@@ -136,9 +137,10 @@ func _ready() -> void:
 	_head = Node3D.new()
 	_head.position.y = HEAD_Y
 	_spine.add_child(_head)
-	_part(_head, RoundMesh.cylinder(HEAD_WIDTH, 0.35, 0.045, 0.045, 18, 3), Vector3.ZERO, skin)
-	_part(_head, RoundMesh.cylinder(HEAD_WIDTH + 0.017, 0.17, 0.06, 0.007, 18, 3), Vector3(0.0, 0.126, 0.0), helmet)
-	_part(_head, RoundMesh.cylinder(HEAD_WIDTH + 0.03, 0.036, 0.008, 0.008, 18, 1), Vector3(0.0, 0.055, 0.0), helmet) # rim
+	# The head ends inside the helmet, which is all there is above it.
+	_part(_head, RoundMesh.cylinder(HEAD_WIDTH, 0.24, 0.007, 0.045, 18, 3), Vector3(0.0, -0.055, 0.0), skin)
+	_part(_head, HelmetMesh.shell(), Vector3.ZERO, helmet)
+	_part(_head, HelmetMesh.strap(), Vector3.ZERO, _mat(STRAP, 0.8)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if _eye_mesh == null:
 		_eye_mesh = SphereMesh.new()
 		_eye_mesh.radius = 0.026

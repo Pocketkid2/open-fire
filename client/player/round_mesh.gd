@@ -2,9 +2,8 @@ class_name RoundMesh
 extends RefCounted
 ## Meshes with rounded edges, built in code: boxes for bodies and limbs, and
 ## turned shapes (a cylinder whose top and bottom edges are rounded off) for
-## heads and helmets. Every shape is built once and shared by everything that
-## asks for the same numbers, so a full server of players costs a handful of
-## meshes.
+## heads. Every shape is built once and shared by everything that asks for the
+## same numbers, so a full server of players costs a handful of meshes.
 
 static var _cache := {}
 

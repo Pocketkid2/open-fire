@@ -1522,6 +1522,11 @@ func _test_figure() -> void:
 		Hitbox.test(Vector3.ZERO, 0.0, Vector3(0.0, y, 5.0), Vector3(0.0, y, -5.0))
 		zones.append(Hitbox.hit_zone)
 	check(zones == [Hitbox.ZONE_LEGS, Hitbox.ZONE_TORSO], "a shot just under the belt hits the legs, one just over it the torso")
+	var helmet := HelmetMesh.shell()
+	var box := helmet.get_aabb()
+	check(box.end.y < Hitbox.HEAD_HI + Hitbox.HEAD_R, "the top of the helmet is inside the head's hit shape")
+	check(HelmetMesh.edge_y(0.0) - HelmetMesh.edge_y(180.0) > 0.1 and box.end.z > -box.position.z, "it is open over the face and deep at the nape")
+	check(helmet.get_faces().size() / 3 < 600, "%d triangles" % (helmet.get_faces().size() / 3))
 	# The arms are thicker than most guns, so they have to run under them.
 	var most := [0.0, 0.0] # of the action, of the barrel
 	var worst := ["", ""]

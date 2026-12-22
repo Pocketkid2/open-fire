@@ -26,7 +26,7 @@ blasts, footsteps, breaking glass and most weapon-handling sounds are recordings
 | Maps (Crossdock, Ridgeline, Coldstore, Vespers, Range) | Boxes and ramps placed by `content/maps/*.gd` |
 | Grid surface look, window glass | `shared/maps/blockout.gdshader`, `shared/maps/glass.gdshader`, `client/fx/shatter.gdshader` |
 | Weapons and first-person arms | Built from the numbers in `content/weapons/*.tres` by `client/player/gun_builder.gd` |
-| Player characters | `client/player/character_model.gd` |
+| Player characters | `client/player/character_model.gd`, `client/player/helmet_mesh.gd` |
 | Gunshots, blasts, bouncing grenades, footsteps, breaking glass, magazine, slide, pump and bolt sounds | Recordings in `assets/audio/sfx/`, cut and mixed by `tools/make_sfx.py` |
 | The low thump under each gunshot | Synthesized by `client/audio/sfx.gd` and played with the recording |
 | The low note and the hiss in each blast, the knock under each window, the notes and the knock in the kill sounds | Synthesized by `tools/make_sfx.py` and mixed with the recordings |
