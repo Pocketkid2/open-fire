@@ -15,6 +15,7 @@ extends Node
 ##     --quit-when-empty      shut down after the last human leaves
 ##   --connect=host[:port]    join a server straight away
 ##   --quickplay              start a private server with bots and join it
+##     --map=crossdock        (the menu's map picker otherwise)
 ##     --name=Player
 ##     --primary="Wasp SMG" --sidearm="Pocket Nine" --attach="Reflex Sight,Suppressor"
 ##   --build-id               print this copy's build id and quit (a server only
@@ -198,7 +199,7 @@ func _quick_play(players: int, skill: float) -> void:
 		# Running from the project folder rather than an exported build.
 		args.append_array(["--path", ProjectSettings.globalize_path("res://")])
 	args.append_array(["--", "--server", "--port=%d" % port, "--bots=%d" % clampi(players, 1, NetConfig.MAX_PLAYERS),
-			"--skill=%.2f" % skill, "--quit-when-empty"])
+			"--skill=%.2f" % skill, "--map=%s" % CmdArgs.get_string("map", Settings.map), "--quit-when-empty"])
 	_server_pid = OS.create_instance(args)
 	if _server_pid <= 0:
 		_server_pid = -1

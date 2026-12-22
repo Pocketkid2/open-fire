@@ -153,7 +153,7 @@ const ALIVE := PlayerState.F_ALIVE | PlayerState.F_ON_FLOOR
 
 ## One figure standing at `pos`, walked into its pose.
 func _figure(team: int, look: int, weapon: int, pos: Vector3, yaw: float, flags: int, crouch: float, pitch: float, speed: float) -> CharacterModel:
-	var m := CharacterModel.new(team, look)
+	var m := CharacterModel.new(team)
 	root.add_child(m)
 	m.set_weapon(weapon, WeaponDB.default_mods(weapon))
 	var dir := Basis(Vector3.UP, yaw) * Vector3.FORWARD
@@ -315,7 +315,7 @@ func _held_sheet() -> void:
 		var models: Array[CharacterModel] = []
 		var yaws := [300.0, 0.0, 180.0]
 		for k in 3:
-			var m := CharacterModel.new(k % 2, id + k)
+			var m := CharacterModel.new(k % 2)
 			root.add_child(m)
 			m.set_weapon(id, mods)
 			var yaw := deg_to_rad(float(yaws[k]))
@@ -355,7 +355,7 @@ func _ragdoll_sheet() -> void:
 	for c in cases:
 		var yaw := deg_to_rad(float(c[2]))
 		var dir := Basis(Vector3.UP, yaw) * Vector3.FORWARD
-		var m := CharacterModel.new(rags.size() % 2, rags.size())
+		var m := CharacterModel.new(rags.size() % 2)
 		root.add_child(m)
 		m.set_weapon(c[0], WeaponDB.default_mods(c[0]))
 		var pos := at + Vector3(0.0, 0.0, c[1])
@@ -369,7 +369,6 @@ func _ragdoll_sheet() -> void:
 		gun.drop_id = 1
 		root.add_child(gun)
 		gun.build(WeaponDB.get_def(c[0], WeaponDB.default_mods(c[0])), m.gun_transform(), dir * float(c[5]))
-		gun.set_marker("AMMO")
 		guns.append(gun)
 		m.free()
 	_cam.fov = 50.0

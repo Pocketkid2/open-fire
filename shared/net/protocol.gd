@@ -18,15 +18,17 @@ const S_SNAPSHOT := 20
 const S_SHOT := 21 ## u8 pid, u8 weapon, v3 origin, u8 n, n x packed direction
 const S_HIT := 22 ## to the shooter: u8 victim, u8 damage, u8 zone, u8 killed
 const S_HURT := 23 ## to the victim: u8 attacker, u8 damage, v3 from
-const S_DEATH := 24 ## u8 victim, u8 killer (255 = none), u8 weapon, u8 headshot, ammo drop
+const S_DEATH := 24 ## u8 victim, u8 killer (255 = none), u8 weapon, u8 headshot, u8 has drop, then the drop (AmmoDrop.write)
 const S_PONG := 25 ## u32 client msec, echoed
 const S_SCORES := 26 ## u8 n, n x (u8 pid, u16 score, u16 kills, u16 deaths, u16 ping)
 const S_ROUND := 27 ## u8 phase, u8 winner (255 = draw), u16 seconds
 const S_LOADOUT := 28 ## u8 pid, loadout: what that player spawned with
-const S_LOOT := 29 ## u16 drop, u16 rounds left x2, u8 pid, u16 rounds taken x2
+const S_LOOT := 29 ## loose rounds picked up: u16 drop, u16 rounds left x2, u8 pid, u16 rounds taken x2
 const S_GRENADE := 30 ## a grenade leaving a hand (Grenade.write)
 const S_EXPLODE := 31 ## u16 grenade, v3 where
 const S_AWARD := 32 ## to the player who earned it: u8 reason, u16 points, u8 pid it was about
+const S_SWAP := 33 ## a gun exchanged with one on the ground: u8 pid, loadout they now carry, the drop as it now is
+const S_DROP_GONE := 34 ## u16 drop: cleared away before its time
 
 ## Why points were given (S_AWARD).
 const AWARD_KILL := 0

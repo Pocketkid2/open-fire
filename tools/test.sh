@@ -5,7 +5,8 @@
 #   tools/test.sh quick     unit tests only
 . "$(dirname "$0")/_common.sh"
 echo "== unit tests"
-"$GODOT" --headless --path . --script tests/run_tests.gd 2>&1 | tail -3
+# A script error stops one test without counting as a failed check, so show those too.
+"$GODOT" --headless --path . --script tests/run_tests.gd 2>&1 | grep -E "FAIL|SCRIPT ERROR|passed, " | tail -20
 [ "$1" = "quick" ] && exit 0
 echo "== hit registration: lag(ms one way) jitter loss -> the CLIENT_STATS line shows shots and hits"
 for case in "0 0 0" "30 0 0" "75 10 0.02" "150 20 0.05"; do

@@ -9,7 +9,8 @@ source libraries unpacked somewhere (see CREDITS.md for where they come from):
         --firearms "/path/to/Prepared SFX Library" \
         --handgun-reload /path/to/reload.wav \
         --shotgun-rack /path/to/Rack.mp3 \
-        --rifle-bolt /path/to/30-06_bolt.wav
+        --rifle-bolt /path/to/30-06_bolt.wav \
+        --footsteps /path/to/Fantozzi-footsteps/flac
 
 Any source left out is skipped, and the game synthesizes whatever has no file.
 The output is plain 16-bit mono .wav: these are short, and uncompressed sound
@@ -218,6 +219,21 @@ def build_handling(sources, out_dir):
         print("%s  %.2f s from %s" % (name, len(a) / RATE, os.path.basename(path)))
 
 
+def build_steps(folder, out_dir):
+    """Single footsteps on a hard floor: step_1.wav and up, one per source file."""
+    names = sorted(f for f in os.listdir(folder) if "Stone" in f and f.lower().endswith((".flac", ".wav", ".ogg")))
+    for i, f in enumerate(names):
+        a = decode(os.path.join(folder, f), 0.0, None, "aresample=%d,highpass=f=50" % RATE)
+        top = peak(a)
+        first = next((k for k, x in enumerate(a) if abs(x) > top * 0.03), 0)
+        a = a[max(first - int(0.003 * RATE), 0) :]
+        fade(a, 0.002, 0.05)
+        top = peak(a)
+        a = array.array("f", (x / top * 0.8 for x in a))
+        write_wav(os.path.join(out_dir, "step_%d.wav" % (i + 1)), a)
+        print("step_%d  %.2f s from %s" % (i + 1, len(a) / RATE, f))
+
+
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -225,11 +241,14 @@ def main():
     ap.add_argument("--handgun-reload", help="reload.wav from zer0_sol's Handgun Reload Sound Effect")
     ap.add_argument("--shotgun-rack", help="Rack.mp3 from zer0_sol's Shotgun Reload Sound Effects")
     ap.add_argument("--rifle-bolt", help="30-06_bolt.wav from Gary's Handling Guns")
+    ap.add_argument("--footsteps", help="the flac folder of Fantozzi's footsteps (the stone ones are used)")
     ap.add_argument("--out", default=os.path.join(here, "..", "assets", "audio", "sfx"))
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     if args.firearms:
         build_shots(args.firearms, args.out)
+    if args.footsteps:
+        build_steps(args.footsteps, args.out)
     build_handling(
         {"handgun_reload": args.handgun_reload, "shotgun_rack": args.shotgun_rack, "rifle_bolt": args.rifle_bolt},
         args.out,

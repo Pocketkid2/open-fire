@@ -324,7 +324,7 @@ func _build_pause() -> void:
 				Settings.apply_volume()))
 	col.add_child(UiKit.button("Leave match", func() -> void: leave_requested.emit(), 360.0))
 	col.add_child(UiKit.button("Quit to desktop", func() -> void: quit_requested.emit(), 360.0))
-	col.add_child(UiKit.label("WASD move · Shift sprint · C crouch / slide\nSpace jump / climb · LMB fire · RMB aim\nR reload · E take ammo · 1 / 2 guns · 3 knife\nG grenade · Tab scores · F3 net", 13, UiKit.MUTED))
+	col.add_child(UiKit.label("WASD move · Shift sprint · C crouch / slide\nSpace jump / climb · LMB fire · RMB aim\nR reload · E swap gun · 1 / 2 guns · 3 knife\nG grenade · Tab scores · F3 net", 13, UiKit.MUTED))
 
 
 func set_paused(p: bool) -> void:
@@ -495,7 +495,7 @@ func update(delta: float) -> void:
 		_sub_banner.text = ""
 
 	var can_loot := st.alive and client.loot_drop != null and not paused
-	_prompt.text = "[E]  Take ammo   %s" % client.loot_text() if can_loot else ""
+	_prompt.text = "[E]  Swap for %s" % client.loot_text() if can_loot else ""
 	_prompt.visible = can_loot
 	_note.visible = _clock < _note_until
 	_note.modulate.a = clampf((_note_until - _clock) / 0.5, 0.0, 1.0)

@@ -19,8 +19,7 @@ extends Node3D
 ## ticks, like everything else, so the fall is smooth at any frame rate.
 
 const LAYER := 4 ## physics layer 3, used by nothing else
-const LIFE := 9.0 ## seconds lying there
-const SINK := 1.3 ## seconds sinking away after that
+const LIFE := 9.0 ## seconds lying there; then it is simply gone
 ## A body that is still twitching after this long is slowed right down, and
 ## after FREEZE it is fixed in place, so no corpse costs anything for long.
 const SETTLE := 2.5
@@ -43,7 +42,6 @@ var _prev: Array[Transform3D] = []
 var _curr: Array[Transform3D] = []
 var _joints: Array[RID] = []
 var _age := 0.0
-var _retired := false
 var _ticks := 0
 var _counted := 0
 
@@ -77,7 +75,7 @@ func build(model: CharacterModel, vel: Vector3, push: Vector3, headshot: bool) -
 	_shape_box(torso, torso_xf.affine_inverse() * chest.global_transform * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.33, 0.0)), Vector3(0.5, 0.48, 0.27))
 	var pelvis := SphereShape3D.new()
 	pelvis.radius = 0.135
-	_shape(torso, torso_xf.affine_inverse() * hips.global_transform * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.03, 0.0)), pelvis)
+	_shape(torso, torso_xf.affine_inverse() * hips.global_transform * Transform3D(Basis.IDENTITY, Vector3(0.0, CharacterModel.SPINE_Y - 0.03, 0.0)), pelvis)
 
 	# --- head
 	var head_body := _body(head.global_transform.orthonormalized(), 5.0, [head])
@@ -95,7 +93,7 @@ func build(model: CharacterModel, vel: Vector3, push: Vector3, headshot: bool) -
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		var arm := _body(seg.arms[i].global_transform.orthonormalized(), 4.5, [seg.arms[i]])
-		_shape_box(arm, Transform3D(Basis.IDENTITY, Vector3(0.0, -ARM * 0.5 + 0.02, 0.0)), Vector3(0.195, ARM + 0.04, 0.195))
+		_shape_box(arm, Transform3D(Basis.IDENTITY, Vector3(0.0, -ARM * 0.5 + 0.02, 0.0)), Vector3(CharacterModel.ARM_WIDTH - 0.01, ARM + 0.04, CharacterModel.ARM_WIDTH - 0.01))
 		# Shoulder: free to twist, free to swing anywhere but up and over. The
 		# cone is centred a little forward and out from straight down.
 		var rest := Basis(Vector3.RIGHT, 0.45) * Basis(Vector3.BACK, 0.35 * side) * down
@@ -108,8 +106,10 @@ func build(model: CharacterModel, vel: Vector3, push: Vector3, headshot: bool) -
 		var leg := _body(leg_node.global_transform.orthonormalized(), 11.0, [leg_node])
 		var rod := CapsuleShape3D.new()
 		rod.radius = 0.118
-		rod.height = maxf(length + 0.02, 0.26)
-		_shape(leg, Transform3D(Basis.IDENTITY, Vector3(0.0, -length * 0.5 + 0.01, 0.0)), rod)
+		# Only the part of the leg that is outside the torso can touch things.
+		var inside := CharacterModel.HIP_INSET + 0.075
+		rod.height = maxf(length - inside + 0.02, 0.26)
+		_shape(leg, Transform3D(Basis.IDENTITY, Vector3(0.0, -(length + inside) * 0.5 + 0.01, 0.0)), rod)
 		# Hip: a hinge in all but name. It swings a long way forward and some
 		# way back, and only a little out to the side or round its length.
 		var hip_rest := hips.global_transform.basis.orthonormalized() * Basis(Vector3.RIGHT, HIP_CENTRE)
@@ -129,13 +129,9 @@ func build(model: CharacterModel, vel: Vector3, push: Vector3, headshot: bool) -
 	awake_bodies += _counted
 
 
-## Start sinking away now, whatever its age. Used when too many are lying about.
+## Gone now, whatever its age. Used when too many are lying about.
 func retire() -> void:
-	if _retired:
-		return
-	_retired = true
-	_age = maxf(_age, LIFE)
-	_release()
+	queue_free()
 
 
 func _physics_process(_delta: float) -> void:
@@ -160,13 +156,7 @@ func _physics_process(_delta: float) -> void:
 func _process(delta: float) -> void:
 	_age += delta
 	if _age >= LIFE:
-		if not _retired:
-			retire()
-		# Sink through the floor, then go.
-		for h in _holders:
-			h.position.y -= delta * 0.45
-		if _age >= LIFE + SINK:
-			queue_free()
+		retire()
 		return
 	if _counted == 0 and _age > 0.5:
 		return # at rest: nothing is moving

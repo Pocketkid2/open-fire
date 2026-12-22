@@ -55,7 +55,8 @@ func drive(input: ClientInput, cmd: InputCmd) -> void:
 		_heading = atan2(-to_drop.x, -to_drop.z)
 		_move = Vector2(0, 1)
 		buttons &= ~InputCmd.CROUCH
-	if client.loot_drop != null and _tick % 8 == 0:
+	# Now and then, try the gun lying there instead of the one in hand.
+	if client.loot_drop != null and not stationary and rng.randf() < 0.004:
 		buttons |= InputCmd.USE
 
 	var want_yaw := _heading

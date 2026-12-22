@@ -194,5 +194,5 @@ tools/play.sh --connect=127.0.0.1 --net-lag=60 --net-jitter=10 --net-loss=0.02
 
 A client started with `--hitch-log` also prints a `MISPREDICT` line for every
 correction, listing what it had predicted beside what the server said
-(`AMMO_TAKEN` instead when the difference is only ammunition picked up, which
-the server alone decides).
+(`AMMO_TAKEN` instead when the difference is only ammunition picked up or a
+gun swapped for one on the ground, which the server alone decides).

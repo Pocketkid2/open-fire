@@ -17,18 +17,19 @@ interface are its own. Nothing in this repository is taken from another game.
 
 ### What is in the repository today
 
-Everything you see is built by code when the game starts. The gunshots and
-most weapon-handling sounds are recordings (listed further down); every other
-sound is synthesized:
+Everything you see is built by code when the game starts. The gunshots,
+footsteps and most weapon-handling sounds are recordings (listed further
+down); every other sound is synthesized:
 
 | What | Where it comes from |
 | --- | --- |
-| Maps (Crossdock, Range) | Boxes and ramps placed by `content/maps/*.gd` |
+| Maps (Crossdock, Ridgeline, Coldstore, Vespers, Range) | Boxes and ramps placed by `content/maps/*.gd` |
 | Grid surface look | `shared/maps/blockout.gdshader` |
 | Weapons and first-person arms | Built from the numbers in `content/weapons/*.tres` by `client/player/gun_builder.gd` |
 | Player characters | `client/player/character_model.gd` |
-| Gunshots, magazine, slide, pump and bolt sounds | Recordings in `assets/audio/sfx/`, cut and mixed by `tools/make_sfx.py` |
-| Every other sound (steps, hits, explosion, knife, interface) | Synthesized at startup by `client/audio/sfx.gd`, which also stands in for any recording that is missing |
+| Gunshots, footsteps, magazine, slide, pump and bolt sounds | Recordings in `assets/audio/sfx/`, cut and mixed by `tools/make_sfx.py` |
+| The low thump under each gunshot | Synthesized by `client/audio/sfx.gd` and played with the recording |
+| Every other sound (hits, explosion, knife, interface) | Synthesized at startup by `client/audio/sfx.gd`, which also stands in for any recording that is missing |
 | Interface | Godot's built-in font, laid out in `client/ui/` |
 
 ### Rules for adding third-party assets
@@ -47,6 +48,7 @@ Add a row to the table below for every file or pack that you did not make.
 | `assets/audio/sfx/mag_out.wav`, `mag_in.wav`, `rack.wav`, `bolt.wav` | zer0_sol, *Handgun Reload Sound Effect* | CC0 1.0 | <https://opengameart.org/content/handgun-reload-sound-effect> |
 | `assets/audio/sfx/pump.wav` | zer0_sol, *Shotgun Reload Sound Effects* | CC0 1.0 | <https://opengameart.org/content/shotgun-reload-sound-effects> |
 | `assets/audio/sfx/bolt_action.wav` | Gary, *Handling Guns* (made for PARPG, submitted by qubodup) | CC BY-SA 3.0, adapted here under CC BY-SA 4.0 | <https://opengameart.org/content/handling-guns> |
+| `assets/audio/sfx/step_*.wav` (footsteps) | Fantozzi, *Fantozzi's Footsteps (Grass/Sand & Stone)*, the stone steps (submitted by qubodup) | CC0 1.0 | <https://opengameart.org/content/fantozzis-footsteps-grasssand-stone> |
 
 All of these were changed: cut to single events, mixed to one channel, faded,
 filtered and levelled. `tools/make_sfx.py` holds every step and the exact

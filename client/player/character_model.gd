@@ -2,21 +2,28 @@ class_name CharacterModel
 extends Node3D
 ## Third-person player figure: a chunky toy soldier made of rounded blocks.
 ## A wide torso, a big round head with a helmet, and one stiff block for each
-## arm and leg: no elbows, no knees, no separate waist. The legs are as wide
-## as the torso between them and each ends in a round hip inside it, so
-## however a leg swings there is no gap under the torso and nothing pokes
-## out of it. Every pose is computed from the player's
+## arm and leg: no elbows, no knees, no separate waist, no joint pieces. A
+## limb is a plain block that runs a little way into the torso and turns
+## about a point inside it, so it simply clips through the body as it
+## swings. Every pose is computed from the player's
 ## state each frame (stride from distance travelled, lean from speed, crouch,
 ## slide, aim pitch), so there are no animation clips to author and nothing
 ## that can fall out of sync with the simulation. Heights follow the server's
 ## hitboxes. When the player dies, Ragdoll takes these same pieces over.
 
-const LEG := 0.78
+## From the hip hinge to the sole. The hinge is HIP_INSET inside the torso.
+const LEG := 0.915
 const ARM := 0.6
-const SPINE_Y := 0.06 # above the hips
+const HIP_INSET := 0.06
+## The legs run this far past their hinge, which keeps the torso closed
+## underneath when they swing.
+const LEG_TOP := 0.05
+const SPINE_Y := -0.015 - HIP_INSET # the torso block starts 0.015 below the spine
 const HEAD_Y := 0.76 # above the spine
 const SHOULDER_Y := 0.47 # above the spine
-const SHOULDER_X := 0.362
+const ARM_WIDTH := 0.24
+## The shoulder hinge is inside the arm, and the arm overlaps the torso.
+const SHOULDER_X := 0.26 + ARM_WIDTH * 0.5 - 0.035
 const STRIDE := 1.9 # metres per full walk cycle
 ## How far the chest turns away from the gun side when shouldering a long gun,
 ## which is what lets a stiff arm reach the fore-end.
@@ -26,13 +33,15 @@ const LONG_GUN_TWIST := -0.7
 const CROUCH_SPLIT := 0.85
 const HAND_REACH := ARM * 0.96
 
-const SKIN_TONES: Array[Color] = [
-	Color(0.8, 0.59, 0.43), Color(0.71, 0.5, 0.34), Color(0.61, 0.41, 0.27),
-	Color(0.47, 0.31, 0.2), Color(0.33, 0.21, 0.14),
-]
+## Everyone looks the same: one skin colour and one dark uniform. What tells
+## a teammate from an enemy is the name over a teammate's head.
+const SKIN := Color(0.93, 0.78, 0.4)
+const UNIFORM := Color(0.2, 0.21, 0.22) # jersey and sleeves
+const PLATE := Color(0.12, 0.115, 0.11) # chest plate and boots
+const HELMET := Color(0.25, 0.21, 0.17)
+const TROUSERS := Color(0.24, 0.215, 0.185)
 
 var team := 0
-var look := 0
 var weapon_id := -1
 var weapon_mods := 0
 
@@ -70,27 +79,20 @@ var _support_min := 0.2
 
 static var _mats := {}
 static var _eye_mesh: SphereMesh
-static var _hip_mesh: CylinderMesh
 
 
-## `p_look` picks the skin tone; pass the player's id so everyone sees the same.
-func _init(p_team := 0, p_look := 0) -> void:
+## The team only decides the colour of the name tag.
+func _init(p_team := 0) -> void:
 	team = p_team
-	look = p_look
 
 
-static func skin_color(p_look: int) -> Color:
-	return SKIN_TONES[posmod(p_look * 7919 + (p_look >> 4), SKIN_TONES.size())]
-
-
-## Shared by the figure and by the first-person arms of the same player.
-static func skin_material(p_look: int) -> StandardMaterial3D:
-	var color := skin_color(p_look)
-	var key := "skin|%s" % color.to_html()
+## Shared by the figure and by the first-person arms.
+static func skin_material() -> StandardMaterial3D:
+	var key := "skin"
 	if _mats.has(key):
 		return _mats[key]
 	var m := StandardMaterial3D.new()
-	m.albedo_color = color
+	m.albedo_color = SKIN
 	m.roughness = 0.9
 	# Skin seen edge-on (a first-person forearm) would otherwise mirror the sky.
 	m.metallic_specular = 0.08
@@ -100,11 +102,11 @@ static func skin_material(p_look: int) -> StandardMaterial3D:
 
 func _ready() -> void:
 	var team_col := NetConfig.TEAM_COLORS[team]
-	var jersey := _mat(team_col.darkened(0.08), 0.75)
-	var helmet := _mat(team_col.darkened(0.42), 0.55)
-	var trousers := _mat(Color(0.25, 0.26, 0.3).lerp(team_col.darkened(0.6), 0.25), 0.85)
-	var dark := _mat(Color(0.13, 0.14, 0.16), 0.8)
-	var skin := skin_material(look)
+	var jersey := _mat(UNIFORM, 0.8)
+	var helmet := _mat(HELMET, 0.6)
+	var trousers := _mat(TROUSERS, 0.85)
+	var dark := _mat(PLATE, 0.7)
+	var skin := skin_material()
 
 	_hips = Node3D.new()
 	_hips.position.y = Hitbox.head_y(0.0) - SPINE_Y - HEAD_Y
@@ -116,6 +118,8 @@ func _ready() -> void:
 	_chest = Node3D.new()
 	_spine.add_child(_chest)
 	_part(_chest, RoundMesh.box(Vector3(0.52, 0.6, 0.29), 0.07, 2), Vector3(0.0, 0.285, 0.0), jersey)
+	# Armour: one plate front and back, standing a little proud of the jersey.
+	_part(_chest, RoundMesh.box(Vector3(0.4, 0.36, 0.33), 0.05, 1), Vector3(0.0, 0.33, 0.0), dark)
 
 	_head = Node3D.new()
 	_head.position.y = HEAD_Y
@@ -147,25 +151,15 @@ func _ready() -> void:
 	for side in 2:
 		var arm := Node3D.new()
 		_spine.add_child(arm)
-		_part(arm, RoundMesh.box(Vector3(0.205, ARM + 0.1, 0.205), 0.06, 1), Vector3(0.0, -ARM * 0.5 + 0.05, 0.0), skin)
-		_part(arm, RoundMesh.box(Vector3(0.225, 0.28, 0.225), 0.065, 1), Vector3(0.0, -0.04, 0.0), jersey) # sleeve
+		_part(arm, RoundMesh.box(Vector3(ARM_WIDTH, ARM + 0.1, ARM_WIDTH), 0.06, 1), Vector3(0.0, -ARM * 0.5 + 0.05, 0.0), skin)
+		_part(arm, RoundMesh.box(Vector3(ARM_WIDTH + 0.014, 0.28, ARM_WIDTH + 0.014), 0.064, 1), Vector3(0.0, -0.04, 0.0), jersey) # sleeve
 		_arms.append(arm)
 
 	for side in [-1.0, 1.0]:
 		var leg := Node3D.new()
 		leg.position = Vector3(0.128 * side, 0.0, 0.0)
 		_hips.add_child(leg)
-		_part(leg, RoundMesh.box(Vector3(0.252, LEG + 0.04, 0.275), 0.06, 1), Vector3(0.0, -LEG * 0.5 + 0.02, 0.0), trousers)
-		# The hip: a drum lying across the top of the leg, centred on the
-		# point the leg turns about, so it looks the same at any swing.
-		if _hip_mesh == null:
-			_hip_mesh = CylinderMesh.new()
-			_hip_mesh.top_radius = 0.1375
-			_hip_mesh.bottom_radius = 0.1375
-			_hip_mesh.height = 0.25
-			_hip_mesh.radial_segments = 12
-			_hip_mesh.rings = 1
-		_part(leg, _hip_mesh, Vector3.ZERO, trousers).rotation.z = PI * 0.5
+		_part(leg, RoundMesh.box(Vector3(0.252, LEG + LEG_TOP, 0.275), 0.06, 1), Vector3(0.0, (LEG_TOP - LEG) * 0.5, 0.0), trousers)
 		_part(leg, RoundMesh.box(Vector3(0.262, 0.13, 0.34), 0.05, 1), Vector3(0.0, -LEG + 0.065, -0.035), dark) # boot
 		_legs.append(leg)
 
@@ -181,7 +175,7 @@ func _ready() -> void:
 	_tag = Label3D.new()
 	_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_tag.fixed_size = true
-	_tag.pixel_size = 0.0011
+	_tag.pixel_size = 0.00055
 	_tag.font_size = 30
 	_tag.outline_size = 8
 	_tag.modulate = team_col.lightened(0.35)

@@ -34,6 +34,7 @@ func _run() -> void:
 	_test_ammo_drops()
 	_test_melee()
 	_test_grenades()
+	_test_bot_trigger()
 	_test_server_rules()
 	_test_build_id()
 	_test_standing()
@@ -48,6 +49,7 @@ func _run() -> void:
 	_test_determinism()
 	_test_serialization()
 	_test_navigation()
+	await _test_maps()
 	await _test_transport()
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(_failed)
@@ -476,7 +478,8 @@ func _test_ammo_drops() -> void:
 	PlayerSim.spawn(dead, Vector3(-40, 0, 0), 0.0, lmg, pistol)
 	var drop := AmmoDrop.from_state(dead, 7, 100)
 	var total: int = drop.rounds[0]
-	check(total == WeaponDB.get_def(lmg).max_rounds() and drop.rounds[1] == WeaponDB.get_def(pistol).max_rounds(), "a drop holds everything its owner carried")
+	check(total + drop.mag == WeaponDB.get_def(lmg).max_rounds() and drop.rounds[1] == WeaponDB.get_def(pistol).max_rounds(), "a drop holds everything its owner carried")
+	check(drop.mag == dead.ammo_a and total == dead.reserve_a, "the rounds in the gun on the ground stay in it; the spare ones lie loose")
 
 	var me := PlayerState.new()
 	PlayerSim.spawn(me, Vector3(-40, 0, 1), 0.0, carbine, pistol)
@@ -509,10 +512,48 @@ func _test_ammo_drops() -> void:
 	var r := StreamPeerBuffer.new()
 	r.data_array = w.data_array
 	var back := AmmoDrop.read(r, 5000)
-	check(back.id == 7 and back.pos == drop.pos and back.rounds == drop.rounds and back.weapons == drop.weapons and back.born_tick == 5000 - 300, "a drop survives the wire, age included")
+	check(back.id == 7 and back.pos == drop.pos and back.rounds == drop.rounds and back.weapons == drop.weapons and back.mag == drop.mag and back.born_tick == 5000 - 300, "a drop survives the wire, age included")
 	# With the knife out, the gun left on the ground is the primary.
 	dead.slot = PlayerState.SLOT_MELEE
 	check(AmmoDrop.from_state(dead, 8, 0).held_weapon() == lmg, "dying with the knife out drops the primary")
+
+	# --- swapping the gun in hand for the one on the ground
+	dead.slot = 0
+	dead.ammo_a = 17
+	dead.reserve_a = 60
+	var gun := AmmoDrop.from_state(dead, 9, 100)
+	var hand := PlayerState.new()
+	PlayerSim.spawn(hand, Vector3(-39, 0, 0), 0.0, dmr, pistol)
+	hand.equip_left = 0.0
+	hand.ammo_a = 4
+	hand.reserve_a = 33
+	hand.reload_left = 1.0
+	check(gun.can_swap(hand) and gun.swap_slot(hand) == 0, "a different gun on the ground can be swapped for")
+	gun.swap(hand, 500)
+	check(hand.wpn_a == lmg and hand.ammo_a == 17 and hand.reserve_a == 60, "the gun comes with its magazine and its spare rounds (%d + %d)" % [hand.ammo_a, hand.reserve_a])
+	check(hand.wpn_b == pistol and hand.slot == 0, "the other weapon is untouched")
+	check(hand.equip_left > 0.0 and hand.reload_left == 0.0, "it is drawn like any weapon, and a reload under way is dropped")
+	check(gun.held_weapon() == dmr and gun.mag == 4 and gun.rounds[gun.held] == 33, "the gun put down lies there with its own rounds")
+	check(gun.pos == hand.pos and gun.born_tick == 500 and not gun.expired(500 + AmmoDrop.LIFE_TICKS), "where it was put down, with its time starting again")
+	gun.swap(hand, 600)
+	check(hand.wpn_a == dmr and hand.ammo_a == 4 and hand.reserve_a == 33 and gun.held_weapon() == lmg and gun.mag == 17 and gun.rounds[gun.held] == 60, "swapping back undoes it exactly")
+	var same := PlayerState.new()
+	PlayerSim.spawn(same, Vector3(-39, 0, 0), 0.0, lmg, pistol)
+	check(not gun.can_swap(same), "there is no swapping for the very same gun")
+	same.mods_a = WeaponDB.clean_mods(lmg, 1)
+	if same.mods_a != 0:
+		check(gun.can_swap(same), "the same gun with other attachments is a different gun")
+	hand.slot = 1
+	check(gun.swap_slot(hand) == 1, "with the sidearm out, it is the sidearm that is put down")
+	hand.slot = PlayerState.SLOT_MELEE
+	check(gun.swap_slot(hand) == 0, "with the knife out, a primary on the ground replaces the primary")
+	gun.swap(hand, 700)
+	check(hand.slot == 0 and hand.wpn_a == lmg, "and the new gun ends up in hand")
+	hand.throw_left = 0.2
+	check(not gun.can_swap(hand), "not in the middle of a throw")
+	hand.throw_left = 0.0
+	hand.alive = false
+	check(not gun.can_swap(hand), "and not when dead")
 
 
 func _test_melee() -> void:
@@ -702,16 +743,30 @@ func _test_server_rules() -> void:
 	# --- ammunition: B's drop is where B fell
 	check(srv.drops.size() == 1, "the dead player left a drop")
 	put.call(mate, Vector3(-46, 0, 30), east)
+	var fallen: AmmoDrop = srv.drops[0]
+	var ground_gun := fallen.held_weapon()
+	var ground_mag := fallen.mag
 	a.state.slot = 0
 	a.state.reserve_a = 0
 	a.state.pos = Vector3(-46, 0, 6)
-	var cmd := make_cmd(a.state, 0, 0, InputCmd.USE)
-	srv._sim(a, cmd)
-	check(a.state.reserve_a == 0, "out of reach, the key does nothing")
+	var mine := a.state.wpn_a
+	srv._sim(a, make_cmd(a.state, 0, 0, InputCmd.USE))
+	check(a.state.reserve_a == 0 and a.state.wpn_a == mine, "out of reach, nothing is picked up and the key does nothing")
+	# Give the drop loose rounds that fit, so walking over it has something to take.
+	fallen.weapons[1 - fallen.held] = mine
+	fallen.rounds[1 - fallen.held] = 500
 	a.state.pos = Vector3(-44.5, 0, 0.8)
 	srv._sim(a, make_cmd(a.state))
-	srv._sim(a, make_cmd(a.state, 0, 0, InputCmd.USE))
-	check(a.state.reserve_a == WeaponDB.get_def(a.state.wpn_a).reserve and srv.total_looted == 1, "in reach, it refills the reserve (%d)" % a.state.reserve_a)
+	check(a.state.reserve_a == WeaponDB.get_def(a.state.wpn_a).max_rounds() - a.state.ammo_a and srv.total_looted == 1, "walking over it fills up on rounds that fit, no key needed (%d)" % a.state.reserve_a)
+	check(srv.drops.size() == 1 and srv.total_swapped == 0, "and the gun stays on the ground")
+	if ground_gun != mine:
+		var my_mag := a.state.ammo_a
+		srv._sim(a, make_cmd(a.state, 0, 0, InputCmd.USE))
+		check(a.state.wpn_a == ground_gun and a.state.ammo_a == ground_mag and srv.total_swapped == 1, "the key swaps the gun in hand for the one on the ground")
+		check(srv.drops.size() == 1 and srv.drops[0].held_weapon() == mine and srv.drops[0].mag == my_mag, "and the old one lies there instead")
+		srv._sim(a, make_cmd(a.state))
+		srv._sim(a, make_cmd(a.state, 0, 0, InputCmd.USE))
+		check(a.state.wpn_a == mine and srv.total_swapped == 2, "pressing it again takes the old gun back")
 
 	# --- grenades
 	var frag := WeaponDB.get_def(WeaponDB.grenade_id)
@@ -1174,6 +1229,123 @@ func _test_navigation() -> void:
 		var q := _map.closest_nav_point(h)
 		if q.distance_to(h) > 1.2:
 			check(false, "hotspot %s is off the navmesh (nearest %s)" % [h, q])
+
+
+## Bots work the trigger to suit the weapon: held down for an assault rifle,
+## short bursts for an SMG, single shots for a marksman rifle, and one slow
+## careful shot at a time for a sniper rifle.
+func _test_bot_trigger() -> void:
+	print("bot trigger")
+	# For ten seconds with the sights on a target 20 m off: the ticks the
+	# trigger was down, as [longest run down, longest run up, times pressed].
+	var pattern := func(weapon: String) -> Array:
+		var def := WeaponDB.get_def(WeaponDB.find(weapon))
+		var brain := BotBrain.new()
+		brain.rng.seed = 7
+		var longest_down := 0
+		var longest_up := 0
+		var run := 0
+		var presses := 0
+		var was := false
+		var first := -1
+		for tick in range(1, 601):
+			var down := brain.pull_trigger(tick, def, 20.0)
+			if down and first < 0:
+				first = tick
+			if first < 0:
+				continue
+			if down != was:
+				run = 0
+				if down:
+					presses += 1
+			run += 1
+			was = down
+			if down:
+				longest_down = maxi(longest_down, run)
+			else:
+				longest_up = maxi(longest_up, run)
+		return [longest_down, longest_up, presses]
+	var rifle: Array = pattern.call("Kestrel Carbine")
+	check(rifle[1] == 0 and rifle[0] == 600, "an assault rifle is held down for as long as the sights are on")
+	var smg_def := WeaponDB.get_def(WeaponDB.find("Wasp SMG"))
+	var smg: Array = pattern.call("Wasp SMG")
+	var six := ceili(6.0 * smg_def.shot_interval() / DT)
+	check(smg[0] <= six and smg[0] >= ceili(3.0 * smg_def.shot_interval() / DT), "an SMG fires bursts of three to six rounds (longest %d ticks)" % smg[0])
+	check(smg[1] >= 10 and smg[1] <= 22 and smg[2] >= 12, "with a short pause between them (%d bursts in ten seconds, longest pause %d ticks)" % [smg[2], smg[1]])
+	var dmr_def := WeaponDB.get_def(WeaponDB.find("Longreach DMR"))
+	var dmr: Array = pattern.call("Longreach DMR")
+	var dmr_gap := int(dmr_def.shot_interval() / DT)
+	check(dmr[0] == 1 and dmr[1] >= dmr_gap and dmr[1] <= dmr_gap + 14, "a marksman rifle fires single shots as fast as it comfortably can (%d shots)" % dmr[2])
+	var bolt_def := WeaponDB.get_def(WeaponDB.find("Goshawk Bolt Rifle"))
+	var bolt: Array = pattern.call("Goshawk Bolt Rifle")
+	var cycle := int(bolt_def.shot_interval() / DT)
+	check(bolt[0] == 1 and bolt[2] <= 5, "a sniper rifle fires one shot at a time, and few of them (%d in ten seconds)" % bolt[2])
+	var slow := true
+	var brain := BotBrain.new()
+	brain.rng.seed = 11
+	var last := -1
+	for tick in range(1, 3001):
+		if brain.pull_trigger(tick, bolt_def, 40.0):
+			if last > 0 and tick - last < cycle + 60:
+				slow = false
+			last = tick
+	check(slow, "and waits at least a second beyond working the bolt before the next")
+	check(BotBrain.fire_style(WeaponDB.get_def(WeaponDB.find("Badger LMG"))) == BotBrain.FIRE_RANGE_BURSTS and BotBrain.fire_style(WeaponDB.get_def(WeaponDB.find("Bramble Shotgun"))) == BotBrain.FIRE_SINGLE, "other automatics burst by range; other single-shot guns fire singly")
+	var lmg: Array = pattern.call("Badger LMG")
+	check(lmg[0] > 20 and lmg[1] >= 8, "a machine gun at 20 m fires long bursts with pauses (longest burst %d ticks)" % lmg[0])
+
+
+## Every registered map, each in a world of its own: it must bake a navmesh,
+## give both teams spawns that stand on it, and let a bot walk from one base
+## to the other and to every hotspot.
+func _test_maps() -> void:
+	print("maps")
+	for map_name: String in MapDB.MAPS.keys():
+		var world := SubViewport.new()
+		world.own_world_3d = true
+		world.size = Vector2i(16, 16)
+		root.add_child(world)
+		var map := MapDB.instantiate(map_name)
+		world.add_child(map)
+		for i in 4:
+			await physics_frame
+		check(MapDB.TITLES.has(map_name), "%s: has a title for the map picker" % map_name)
+		check(map.nav_polygon_count() > 20, "%s: navmesh baked (%d polygons)" % [map_name, map.nav_polygon_count()])
+		check(map.spawns[0].size() >= 4 and map.spawns[1].size() >= 4, "%s: both teams have spawns (%d and %d)" % [map_name, map.spawns[0].size(), map.spawns[1].size()])
+		var off := 0
+		var buried := 0
+		var space := map.get_world_3d().direct_space_state
+		var body := CapsuleShape3D.new()
+		body.radius = PlayerMotor.RADIUS
+		body.height = PlayerMotor.STAND_HEIGHT
+		var query := PhysicsShapeQueryParameters3D.new()
+		query.shape = body
+		query.collision_mask = MoveProbe.WORLD_MASK
+		for team in 2:
+			for sp in map.spawns[team]:
+				var at: Vector3 = sp[0]
+				if map.closest_nav_point(at).distance_to(at) > 1.0:
+					off += 1
+				query.transform = Transform3D(Basis.IDENTITY, at + Vector3(0.0, PlayerMotor.STAND_HEIGHT * 0.5 + 0.05, 0.0))
+				if not space.intersect_shape(query, 1).is_empty():
+					buried += 1
+		check(off == 0, "%s: every spawn sits on the navmesh (%d off it)" % [map_name, off])
+		check(buried == 0, "%s: no spawn is inside something solid (%d are)" % [map_name, buried])
+		if map.spawns[0].is_empty() or map.spawns[1].is_empty():
+			world.queue_free()
+			continue
+		var from: Vector3 = map.spawns[0][0][0]
+		var to: Vector3 = map.spawns[1][0][0]
+		var path := map.find_path(from, to)
+		check(path.size() >= 2 and path[path.size() - 1].distance_to(to) < 1.5, "%s: a path runs from base to base (%d points)" % [map_name, path.size()])
+		var unreachable := 0
+		for h in map.hotspots:
+			var route := map.find_path(from, h)
+			if route.size() < 2 or route[route.size() - 1].distance_to(h) > 2.0:
+				unreachable += 1
+		check(unreachable == 0, "%s: every hotspot can be walked to (%d of %d cannot)" % [map_name, unreachable, map.hotspots.size()])
+		world.queue_free()
+		await physics_frame
 
 
 # ---------------------------------------------------------------- transport

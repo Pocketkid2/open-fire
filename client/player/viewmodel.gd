@@ -15,6 +15,11 @@ extends Node3D
 ## always exactly in step with what the game rules say is happening.
 
 const HIP_POS := Vector3(0.18, -0.19, -0.5)
+## The support hand goes this far ahead of the grip and no further. On a long
+## gun that leaves it well short of the fore-end, which looks better than an
+## arm that stretches the length of the screen to get there. A hand that
+## cannot reach comes up from underneath instead, just ahead of the magazine.
+const SUPPORT_REACH := 0.3
 
 ## Points on the reload timeline, as fractions of the reload time. The game
 ## client plays the sounds at the same points.
@@ -60,17 +65,11 @@ var _slide := 0.0
 var _flash_t := 0.0
 var _last_reload_p := 0.0
 var _rng := RandomNumberGenerator.new()
-var _look := 0
 var _melee := false
 var _swing_t := 0.0
 var _throw_arm: Node3D
 var _throw_grenade: Node3D
 const SWING_TIME := 0.3
-
-
-## `look` is the player's id, which picks the same skin tone as their figure.
-func set_look(look: int) -> void:
-	_look = look
 
 
 func set_weapon(p_def: WeaponDef) -> void:
@@ -104,7 +103,7 @@ func set_weapon(p_def: WeaponDef) -> void:
 
 
 func _build_arms() -> void:
-	var skin := CharacterModel.skin_material(_look)
+	var skin := CharacterModel.skin_material()
 	# Right arm: from the grip back towards the shoulder.
 	var right := Node3D.new()
 	right.position = Vector3(0.0, -0.055, 0.035)
@@ -130,6 +129,12 @@ func _build_arms() -> void:
 	else:
 		_left_rest = Vector3(-0.03, -0.07, 0.03)
 		_left_arm.rotation = Vector3(deg_to_rad(30.0), deg_to_rad(-30.0), 0.0)
+	if _left_rest.z < -SUPPORT_REACH:
+		var ahead := -0.2
+		if _mag != null and def.mag_style != 2 and def.mag_style != 4:
+			ahead = minf(ahead, _mag_rest.z - def.mag_dims.z * 0.5 - 0.065)
+		_left_rest = Vector3(-0.008, -0.045, maxf(ahead, -SUPPORT_REACH))
+		_left_arm.rotation = Vector3(deg_to_rad(48.0), deg_to_rad(-30.0), 0.0)
 	_left_arm.position = _left_rest
 	if def.stock_length > 0.0:
 		_handle = Vector3(-0.045, def.body_size.y * 0.7, front * 0.35)
@@ -143,11 +148,11 @@ func _build_arms() -> void:
 ## long enough to run off the bottom of the screen.
 func _arm_meshes(arm: Node3D, skin: Material, length: float) -> void:
 	var hand := MeshInstance3D.new()
-	hand.mesh = RoundMesh.box(Vector3(0.074, 0.078, 0.1), 0.028, 2)
+	hand.mesh = RoundMesh.box(Vector3(0.1, 0.1, 0.11), 0.034, 2)
 	hand.material_override = skin
 	arm.add_child(hand)
 	var fore := MeshInstance3D.new()
-	fore.mesh = RoundMesh.box(Vector3(0.07, 0.07, length), 0.028, 2)
+	fore.mesh = RoundMesh.box(Vector3(0.096, 0.096, length), 0.034, 2)
 	fore.material_override = skin
 	fore.position = Vector3(0.0, -0.004, 0.035 + length * 0.5)
 	arm.add_child(fore)
@@ -343,7 +348,7 @@ func stow() -> void:
 func _pose_throw(u: float, holding: bool) -> void:
 	if _throw_arm == null:
 		_throw_arm = Node3D.new()
-		_arm_meshes(_throw_arm, CharacterModel.skin_material(_look), 0.6)
+		_arm_meshes(_throw_arm, CharacterModel.skin_material(), 0.6)
 		get_parent().add_child(_throw_arm)
 		if WeaponDB.grenade_id >= 0:
 			_throw_grenade = GunBuilder.grenade(WeaponDB.get_def(WeaponDB.grenade_id))

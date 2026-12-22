@@ -8,12 +8,22 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries. See
 `CREDITS.md`.
 
-Status: **0.3, first playable.** One game mode (team deathmatch), two maps,
+Status: **0.4, first playable.** One game mode (team deathmatch), five maps,
 eleven guns with sights, barrels and grips to fit, a knife, grenades, bots.
 Everything on screen is a placeholder built in code from simple shapes, on
 purpose: the first milestone is the feel of movement and the netcode, not art.
-Gunshots and weapon handling are recordings of real firearms; the rest of the
-sound is synthesized.
+Gunshots, weapon handling and footsteps are recordings; the rest of the sound
+is synthesized.
+
+| Map | `--map` | What it is | Size |
+| --- | --- | --- | --- |
+| Crossdock | `crossdock` | A freight yard: containers, a covered dock, an office floor. The default | 104 × 68 m |
+| Ridgeline | `ridgeline` | Open country: a hamlet, a farm, a dry river and a ridge between two bases. Sized for 24 to 32 players | 280 × 190 m |
+| Coldstore | `coldstore` | One big warehouse: racking, cold rooms, mezzanines, catwalks and a service tunnel | 130 × 90 m |
+| Vespers | `vespers` | A cathedral with galleries, a tower room, a crypt, cloisters and back rooms | 120 × 77 m |
+| Range | `range` | Flat test ground used by the automated tests | 90 × 60 m |
+
+Quick play has a map picker on the main menu; a server takes `--map`.
 
 ## Install
 
@@ -199,7 +209,8 @@ have, and nobody would ever need to aim high. Both numbers are per weapon
 | Reload | R. With a round still in the chamber, a reload leaves you one over the magazine size |
 | Primary / sidearm / knife | 1 / 2 / 3 |
 | Grenade | G. Two per life; it goes off 2.6 seconds after it leaves your hand |
-| Take ammo | E, standing over a weapon somebody dropped. You get what fits the guns you carry |
+| Ammo | Walk over a fallen player or their gun. You get the rounds that fit the guns you carry, no key needed |
+| Swap gun | E, standing by a gun on the ground: it trades places with the one in your hands, each with its own rounds. The gun lies there for 30 seconds |
 | Scoreboard | Tab |
 | Network stats | F3 |
 | Fullscreen | F11 |
@@ -240,7 +251,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.3.1-3fa91c07`: the version, then a fingerprint of
+build id when it starts (`0.4.0-3fa91c07`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then
@@ -255,7 +266,7 @@ anything.
 | `--bots` | 0 (10 in `server.sh`) | Bots fill the match up to this many players and make room as people join |
 | `--skill` | 0.5 | Bot difficulty, 0 to 1 |
 | `--max-players` | 16 | Up to 32 |
-| `--map` | crossdock | `crossdock` or `range` |
+| `--map` | crossdock | `crossdock`, `ridgeline`, `coldstore`, `vespers` or `range` |
 | `--score-limit` | 50 | Team kills to win a round |
 | `--round-time` | 600 | Seconds |
 | `--stats` | off | Print tick time and traffic every 5 seconds |
@@ -278,15 +289,27 @@ tick (the budget at 60 ticks per second is 16.7 ms).
   replace (`mag_in.wav`, or `shot_carbine_1.wav`, `shot_carbine_2.wav` for
   several takes; a weapon picks its shots with `sound_set`). Anything without
   a file is synthesized by `client/audio/sfx.gd`. `tools/make_sfx.py` is how
-  the recordings that ship were cut from their source libraries.
+  the recordings that ship were cut from their source libraries. Under every
+  recorded gunshot the game plays a short synthesized low thump (the
+  recordings have little below 90 Hz); `PUNCH_DB_LIGHT` and `PUNCH_DB_HEAVY`
+  in `sfx.gd` set how loud it is, and a weapon's `sound_body` picks between
+  them.
 - **Maps** are scripts in `content/maps/` that place boxes, ramps, spawns and
   hotspots (see `range.gd` for a short one). Register a new map in
-  `shared/maps/map_db.gd`. The bot navigation mesh is baked from the map's
+  `shared/maps/map_db.gd`, with a title for the menu's map picker; the unit
+  tests then check its navmesh, spawns and routes. The bot navigation mesh is baked from the map's
   collision when it loads, so there is nothing else to set up.
 - **Movement feel** is the block of constants at the top of
   `shared/sim/player_motor.gd`.
 - **Bots** are in `server/bot_brain.gd`. They produce the same input commands
-  as a player, so they obey the same movement and weapon rules.
+  as a player, so they obey the same movement and weapon rules. How they
+  work the trigger depends on the weapon's class (`fire_style()`): an
+  assault rifle is held down, an SMG fires bursts of three to six rounds, a
+  marksman rifle, shotgun or pistol fires single shots, a sniper rifle
+  stops, steadies and takes one careful shot with a long wait before the
+  next, and other automatics fire long bursts up close and short ones far
+  off. Every shot knocks a bot's aim up a little, so long bursts climb off
+  distant targets.
 - **First-person animation** is procedural (springs, not keyframes) and lives
   in `client/player/viewmodel.gd`.
 
@@ -325,7 +348,7 @@ godot --headless --path . --script tests/sound_dump.gd -- --sound-dump=/tmp/soun
 godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=/tmp/gallery.png   # also --guns, --held, --characters, --ragdoll
 ```
 
-## Known limits in 0.3
+## Known limits in 0.4
 
 - Snapshots are sent whole, not as deltas: about 28 bytes per player, 30 times
   a second (roughly 29 KB/s per client in a 32-player match).
@@ -333,13 +356,17 @@ godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=
   Movement, fire rate, spread, ammo and damage are enforced by the server.
 - The first-person weapon is drawn in the world, so it can poke into a wall
   you are pressed against.
-- Bots do not climb onto container tops, do not pick up ammunition and do
-  not throw grenades.
+- Bots do not climb onto container tops, do not swap guns and do not throw
+  grenades. They do pick up ammunition they walk over.
+- Ridgeline, Coldstore and Vespers are new and have only been played by
+  bots and test scripts, so their sightlines and balance are untested by
+  people. Ridgeline is slow with fewer than about 24 players.
 - Grenades cannot be held to shorten the fuse, and there is no quick-knife
   key: the knife is a weapon you switch to.
 - Fallen bodies and dropped weapons are drawn by each client on its own, so
-  two players see a body land in slightly different poses. The ammunition
-  itself is kept by the server.
+  two players see a body land in slightly different poses, and the gun may
+  come to rest a step or two from the spot the server uses for picking it
+  up. The ammunition and the gun itself are kept by the server.
 - Sound files are stored with Git LFS. Without `git lfs` (or from GitHub's
   "Download ZIP") the game still runs and synthesizes the missing sounds.
 - Only tested on macOS (Apple silicon) so far. Windows, Linux and old GPUs are

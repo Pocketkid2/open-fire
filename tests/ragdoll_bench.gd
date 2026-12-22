@@ -73,7 +73,7 @@ func _run() -> void:
 			var dir := Basis(Vector3.UP, yaw) * Vector3.FORWARD
 			var speed := [0.0, 5.0, 8.0, 0.0][i % 4] as float
 			var weapon := i % WeaponDB.defs.size()
-			var m := CharacterModel.new(i % 2, i)
+			var m := CharacterModel.new(i % 2)
 			root.add_child(m)
 			m.set_weapon(weapon, WeaponDB.default_mods(weapon))
 			for step in 10:

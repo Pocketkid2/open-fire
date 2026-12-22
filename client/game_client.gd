@@ -26,6 +26,9 @@ const TICK_RATE := NetConfig.TICK_RATE
 const CONNECT_TIMEOUT := 8.0
 const MAX_PENDING := 90
 const STEP_LENGTH := 2.3
+## Metres between footstep sounds: the same as one turn of the figure's legs,
+## about two and a half steps a second at a run.
+const FOOTFALL := 1.9
 ## Bodies lying about at once. The oldest sinks away when another falls.
 const MAX_CORPSES := 8
 
@@ -77,7 +80,6 @@ var guns: Dictionary = {} # id -> DroppedGun
 var loot_drop: AmmoDrop
 ## Grenades in the air or on the ground: id -> [Grenade, its node, where it was a tick ago].
 var grenades: Dictionary = {}
-var loot_offer := PackedInt32Array([0, 0])
 
 # --- prediction
 var state := PlayerState.new()
@@ -110,6 +112,7 @@ var stat_frames := 0
 var stat_frame_time := 0.0
 var stat_frame_max := 0.0
 var stat_looted := 0
+var stat_swaps := 0
 var stat_blasts := 0
 
 var _seq := 0
@@ -245,7 +248,7 @@ func _process(delta: float) -> void:
 				p.death_drop = 0
 			p.model.set_weapon(p.weapon, p.mods_for(p.weapon))
 			p.model.apply(delta, p.pos, p.vel, p.yaw, p.pitch, p.flags, p.crouch_t, p.alive)
-			if p.alive and p.step_distance > STEP_LENGTH:
+			if p.alive and p.step_distance > FOOTFALL:
 				p.step_distance = 0.0
 				if p.flags & PlayerState.F_CROUCHED == 0:
 					sfx.play_at(sfx.step_name(), p.pos, -9.0, randf_range(0.9, 1.1))
@@ -368,9 +371,11 @@ func _reconcile() -> void:
 		# Prediction was right. Only take the things the server alone decides.
 		state.health = _srv.health
 		return
-	# Picked-up ammunition is also the server's decision: the replay below
-	# brings it in, and it is not a prediction error.
-	var gift := was != null and (_srv.reserve_a > was.reserve_a or _srv.reserve_b > was.reserve_b)
+	# Picked-up ammunition and a gun swapped for one on the ground are also
+	# the server's decisions: the replay below brings them in, and they are
+	# not prediction errors.
+	var gift := was != null and (_srv.reserve_a > was.reserve_a or _srv.reserve_b > was.reserve_b
+			or _srv.wpn_a != was.wpn_a or _srv.wpn_b != was.wpn_b or _srv.mods_a != was.mods_a or _srv.mods_b != was.mods_b)
 	if was != null and not respawned and CmdArgs.has("hitch-log"):
 		print("%s ack=%d pending=%d  pos %.3f  vel %.3f  ammo %d/%d  shots %d/%d  cooldown %.4f/%.4f  reload %.3f/%.3f  equip %.3f/%.3f  slot %d/%d  nades %d/%d  throw %.3f/%.3f  (ours/server)" % [
 				"AMMO_TAKEN" if gift else "MISPREDICT", _srv_ack, _pending.size(), was.pos.distance_to(_srv.pos), was.vel.distance_to(_srv.vel), was.ammo(), _srv.ammo(), was.shots, _srv.shots,
@@ -412,7 +417,6 @@ func _on_spawned() -> void:
 	_step_acc = 0.0
 	if view:
 		view.on_spawn()
-		view.viewmodel.set_look(my_pid)
 	sfx.play("equip", -6.0)
 
 
@@ -449,7 +453,7 @@ func _after_tick(cmd: InputCmd) -> void:
 			muzzle = view.viewmodel.muzzle_position()
 		for ev: ShotEvent in _shots:
 			fx.tracer(ev, my_pid, my_team, muzzle)
-		sfx.play(sfx.shot_name(def), -3.0 + sfx.shot_gain(def), randf_range(0.97, 1.03))
+		sfx.play_shot(def, -3.0, randf_range(0.97, 1.03))
 	elif (cmd.buttons & InputCmd.FIRE) != 0 and (prev.prev_buttons & InputCmd.FIRE) == 0 \
 			and st.ammo() == 0 and st.reload_left <= 0.0:
 		sfx.play("dry", -8.0)
@@ -493,7 +497,7 @@ func _after_tick(cmd: InputCmd) -> void:
 
 	if st.on_floor and not st.sliding:
 		_step_acc += Vector2(st.pos.x - prev.pos.x, st.pos.z - prev.pos.z).length()
-		var stride := STEP_LENGTH * (1.2 if st.sprinting else 1.0)
+		var stride := FOOTFALL * (1.2 if st.sprinting else 1.0)
 		if _step_acc >= stride:
 			_step_acc = 0.0
 			sfx.play(sfx.step_name(), -22.0 if st.crouched else -14.0, randf_range(0.92, 1.08))
@@ -572,6 +576,12 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 		Protocol.S_LOOT:
 			if in_game:
 				_on_loot(r)
+		Protocol.S_SWAP:
+			if in_game:
+				_on_swap(r)
+		Protocol.S_DROP_GONE:
+			if in_game:
+				_forget_drop(r.get_u16())
 		Protocol.S_GRENADE:
 			if in_game:
 				_on_grenade(r)
@@ -626,7 +636,6 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 		view = ViewRig.new()
 		view.client = self
 		add_child(view)
-		view.viewmodel.set_look(my_pid)
 		hud = Hud.new()
 		hud.client = self
 		add_child(hud)
@@ -721,7 +730,7 @@ func _make_model(p: ClientPlayer) -> void:
 		p.model = null
 	if p.pid == my_pid or map == null or not MapBase.is_visual():
 		return
-	p.model = CharacterModel.new(p.team, p.pid)
+	p.model = CharacterModel.new(p.team)
 	p.model.visible = false
 	add_child(p.model)
 
@@ -815,7 +824,7 @@ func _on_shot(r: StreamPeerBuffer) -> void:
 		ev.weapon = weapon
 		ev.mods = def.mods
 		fx.tracer(ev, pid, p.team, from)
-	sfx.play_at(sfx.shot_name(def), from, (-6.0 if def.suppressed else 2.0) + sfx.shot_gain(def), randf_range(0.96, 1.04))
+	sfx.play_shot_at(def, from, -6.0 if def.suppressed else 2.0, randf_range(0.96, 1.04))
 
 
 func _on_hit(r: StreamPeerBuffer) -> void:
@@ -881,7 +890,7 @@ func _on_death(r: StreamPeerBuffer) -> void:
 		if view:
 			# Leave our own body behind too: stand a figure where we were for
 			# an instant, just long enough to hand its pose to the ragdoll.
-			var body := CharacterModel.new(my_team, my_pid)
+			var body := CharacterModel.new(my_team)
 			add_child(body)
 			body.set_weapon(state.weapon_id(), state.weapon_mods())
 			body.apply(0.0, state.pos, state.vel, state.yaw, state.pitch, state.flags(), state.crouch_t, true)
@@ -1053,14 +1062,51 @@ func _on_loot(r: StreamPeerBuffer) -> void:
 	var got_b := r.get_u16()
 	var drop: AmmoDrop = drops.get(id)
 	if drop != null:
+		# The gun stays on the ground with nothing loose beside it.
 		drop.rounds = PackedInt32Array([left_a, left_b])
-		if drop.empty():
-			_forget_drop(id)
 	if pid == my_pid and got_a + got_b > 0:
 		stat_looted += got_a + got_b
 		sfx.play("ammo", -4.0)
 		if hud:
 			hud.note(_ammo_text(got_a, got_b))
+	_loot_timer = 0.0
+
+
+## Somebody exchanged the gun in their hands for one on the ground.
+func _on_swap(r: StreamPeerBuffer) -> void:
+	_note("on_swap")
+	var pid := r.get_u8()
+	var lo := Protocol.get_loadout(r)
+	var drop := AmmoDrop.read(r, _last_snap_tick)
+	var p: ClientPlayer = players.get(pid)
+	# Which of the two they carry is the new one.
+	var taken := WeaponDB.get_def(lo[0], lo[1])
+	if p != null:
+		if lo[0] == p.wpn_a and lo[1] == p.mods_a:
+			taken = WeaponDB.get_def(lo[2], lo[3])
+		p.set_loadout(lo)
+	# The gun that was lying there is in their hands now; theirs takes its place.
+	var old: DroppedGun = guns.get(drop.id)
+	if old != null and is_instance_valid(old):
+		old.remove()
+	guns.erase(drop.id)
+	drops[drop.id] = drop
+	var put_down := WeaponDB.get_def(drop.held_weapon(), drop.held_mods)
+	var at := Transform3D(Basis(Vector3.UP, randf() * TAU), drop.pos + Vector3(0.0, 0.9, 0.0))
+	var vel := Vector3.ZERO
+	if pid == my_pid:
+		# Let go of it just ahead of where we stand.
+		var ahead := Basis(Vector3.UP, state.yaw) * Vector3(0.0, 0.0, -1.0)
+		at = Transform3D(Basis(Vector3.UP, state.yaw), state.pos + Vector3(0.0, 1.0, 0.0) + ahead * 0.5)
+		vel = state.vel + ahead * 1.5
+		stat_swaps += 1
+		sfx.play("ammo", -4.0)
+		if hud:
+			hud.note("Picked up %s" % taken.display_name)
+	elif p != null and p.model != null and p.model.visible and p.model.posed():
+		at = p.model.gun_transform()
+		vel = p.vel
+	_drop_gun(put_down, at, vel, drop.id)
 	_loot_timer = 0.0
 
 
@@ -1074,12 +1120,16 @@ func _ammo_text(for_a: int, for_b: int) -> String:
 	return "  ".join(parts)
 
 
+## The gun on the ground the "use" key would swap for.
 func loot_text() -> String:
-	return _ammo_text(loot_offer[0], loot_offer[1])
+	if loot_drop == null:
+		return ""
+	return WeaponDB.get_def(loot_drop.held_weapon(), loot_drop.held_mods).display_name
 
 
-## Work out which drops hold anything the local player can use and find the
-## one in reach.
+## Forget drops whose time is up and find the gun in reach that the local
+## player could swap for. Loose rounds need no prompt: walking over them is
+## enough.
 func _update_loot() -> void:
 	loot_drop = null
 	var now := int(server_tick)
@@ -1089,14 +1139,11 @@ func _update_loot() -> void:
 		if drop.expired(now):
 			_forget_drop(id)
 			continue
-		var offer := drop.offer(state) if state.alive else PackedInt32Array([0, 0])
-		var useful := offer[0] + offer[1] > 0
-		if useful and drop.in_reach(state.pos):
+		if drop.in_reach(state.pos) and drop.can_swap(state):
 			var d := drop.pos.distance_squared_to(state.pos)
 			if d < best:
 				best = d
 				loot_drop = drop
-				loot_offer = offer
 
 
 func debug_text() -> String:
@@ -1110,8 +1157,8 @@ func debug_text() -> String:
 
 ## One line of numbers for automated tests to parse.
 func stats_line() -> String:
-	return "CLIENT_STATS name=%s ticks=%d snapshots=%d corrections=%d corr_avg=%.4f corr_max=%.4f pending_max=%d shots=%d hits=%d headshots=%d kills=%d deaths=%d distance=%.1f ping=%.0f fps=%.0f worst_frame_ms=%.1f looted=%d blasts=%d score=%d assists=%d" % [
+	return "CLIENT_STATS name=%s ticks=%d snapshots=%d corrections=%d corr_avg=%.4f corr_max=%.4f pending_max=%d shots=%d hits=%d headshots=%d kills=%d deaths=%d distance=%.1f ping=%.0f fps=%.0f worst_frame_ms=%.1f looted=%d blasts=%d score=%d assists=%d swaps=%d" % [
 		player_name, stat_ticks, stat_snapshots, stat_corrections, stat_correction_sum / maxi(stat_corrections, 1),
 		stat_correction_max, stat_pending_max, stat_shots, stat_hits, stat_headshots, stat_kills, stat_deaths, stat_distance, ping_ms,
 		stat_frames / maxf(stat_frame_time, 0.001), stat_frame_max * 1000.0, stat_looted, stat_blasts,
-		stat_score, stat_assists]
+		stat_score, stat_assists, stat_swaps]

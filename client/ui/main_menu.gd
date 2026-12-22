@@ -60,6 +60,17 @@ func _ready() -> void:
 
 	_buttons.append(UiKit.button("Quick play against bots", _on_quick, 380.0))
 	col.add_child(_buttons[0])
+	var maps := OptionButton.new()
+	maps.custom_minimum_size = Vector2(380, 40)
+	maps.fit_to_longest_item = false
+	maps.clip_text = true
+	var names: Array = MapDB.MAPS.keys()
+	for i in names.size():
+		maps.add_item(MapDB.title(names[i]))
+		if names[i] == Settings.map:
+			maps.select(i)
+	maps.item_selected.connect(func(i: int) -> void: Settings.map = names[i])
+	col.add_child(maps)
 	col.add_child(UiKit.slider("Players", 2.0, 24.0, 1.0, float(Settings.bots),
 			func(v: float) -> void: Settings.bots = int(v), "%.0f"))
 	col.add_child(UiKit.slider("Bot skill", 0.0, 1.0, 0.05, Settings.bot_skill,
@@ -101,7 +112,7 @@ func _ready() -> void:
 	_buttons.append(UiKit.button("Quit", func() -> void: quit_game.emit(), 380.0))
 	col.add_child(_buttons[2])
 
-	var hint := UiKit.label("WASD move · Shift sprint · C crouch, or slide from a sprint · Space jump, hold at a ledge to climb · Left mouse fire · Right mouse aim · R reload · E take ammo from a fallen player · 1 / 2 switch gun · 3 knife · G grenade · Tab scores · Esc menu", 13, UiKit.MUTED)
+	var hint := UiKit.label("WASD move · Shift sprint · C crouch, or slide from a sprint · Space jump, hold at a ledge to climb · Left mouse fire · Right mouse aim · R reload · E swap for a gun on the ground · 1 / 2 switch gun · 3 knife · G grenade · Tab scores · Esc menu", 13, UiKit.MUTED)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.custom_minimum_size = Vector2(380, 0)
 	col.add_child(hint)

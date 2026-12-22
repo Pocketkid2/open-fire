@@ -59,6 +59,29 @@ var _aim_err_until := 0
 var _burst_until := 0
 var _pause_until := 0
 var _semi_next := 0
+var _shots_seen := 0
+
+## How a bot works the trigger. It goes by the kind of weapon in its hands.
+const FIRE_HOLD := 0 ## assault rifles: the trigger stays down while the sights are on
+const FIRE_SHORT_BURSTS := 1 ## SMGs: a few rounds, a breath, a few more
+const FIRE_RANGE_BURSTS := 2 ## other automatics: long bursts up close, short ones far off
+const FIRE_SINGLE := 3 ## marksman rifles, shotguns, pistols: one shot at a time, briskly
+const FIRE_SETTLED := 4 ## sniper rifles: stop, steady the sights, one careful shot, a long wait
+## A sniper's aim wanders this much less than anyone else's.
+const SETTLED_STEADINESS := 0.35
+## It stands still for this many ticks before a shot.
+const SETTLE_TICKS := 24
+
+
+static func fire_style(def: WeaponDef) -> int:
+	match def.weapon_class:
+		WeaponDef.CLASS_ASSAULT:
+			return FIRE_HOLD if def.automatic else FIRE_SINGLE
+		WeaponDef.CLASS_SMG:
+			return FIRE_SHORT_BURSTS if def.automatic else FIRE_SINGLE
+		WeaponDef.CLASS_SNIPER:
+			return FIRE_SETTLED
+	return FIRE_RANGE_BURSTS if def.automatic else FIRE_SINGLE
 
 
 func on_spawn() -> void:
@@ -72,6 +95,10 @@ func on_spawn() -> void:
 	_stuck_count = 0
 	_unstick_until = 0
 	_alert_until = 0
+	_shots_seen = me.state.shots
+	_burst_until = 0
+	_pause_until = 0
+	_semi_next = 0
 
 
 func on_hurt(from: Vector3, tick: int) -> void:
@@ -124,6 +151,7 @@ func think(tick: int) -> InputCmd:
 		var visible := _lost_ticks == 0
 		var aim_at := ts.pos + Vector3(0.0, Hitbox.chest_y(ts.crouch_t), 0.0) if visible else _last_seen + Vector3(0.0, 1.2, 0.0)
 		var dist := eye.distance_to(aim_at)
+		var style := fire_style(def)
 		if visible:
 			# Lead a moving target and hold over for bullet drop.
 			aim_at += ts.vel * def.flight_time(dist) * lerpf(0.5, 1.0, skill)
@@ -137,9 +165,17 @@ func think(tick: int) -> InputCmd:
 			var base := lerpf(3.2, 0.7, skill)
 			var moving := 1.0 + Vector2(ts.vel.x, ts.vel.z).length() * 0.12 + Vector2(st.vel.x, st.vel.z).length() * 0.08
 			var mag := deg_to_rad(base * moving)
+			if style == FIRE_SETTLED:
+				mag *= SETTLED_STEADINESS
 			_aim_err_goal = Vector2(rng.randfn(0.0, mag), rng.randfn(0.0, mag * 0.6))
 			_aim_err_until = tick + rng.randi_range(14, 34)
 		_aim_err = _aim_err.lerp(_aim_err_goal, 0.12)
+		# Every shot knocks the aim up and aside, and it takes a moment to come
+		# back. A long burst climbs off a distant target; a short one does not.
+		if st.shots != _shots_seen:
+			_shots_seen = st.shots
+			var kick := lerpf(1.6, 0.6, skill)
+			_aim_err += Vector2(deg_to_rad(def.recoil_yaw) * rng.randf_range(-1.0, 1.0), deg_to_rad(def.recoil_pitch)) * kick
 		want_yaw += _aim_err.x
 		want_pitch += _aim_err.y
 
@@ -164,32 +200,30 @@ func think(tick: int) -> InputCmd:
 		if tick < _crouch_until:
 			buttons |= InputCmd.CROUCH
 			move.x *= 0.3
+		# A sniper stops dead to take the shot.
+		var settling := style == FIRE_SETTLED and visible and tick >= _react_tick and tick >= _semi_next - SETTLE_TICKS
+		if settling:
+			move = Vector2.ZERO
 
 		if visible:
-			if dist > 11.0 and not melee:
+			if (dist > 11.0 or style == FIRE_SETTLED) and not melee:
 				buttons |= InputCmd.AIM
 			# Shoot when the crosshair is actually close to the target.
 			var view_dir := Basis.from_euler(Vector3(_pitch, _yaw, 0.0)) * Vector3.FORWARD
 			var off := view_dir.angle_to(to.normalized())
 			var tolerance := atan(0.45 / maxf(dist, 1.0)) + deg_to_rad(1.2)
+			var steady := true
+			if style == FIRE_SETTLED:
+				# Only when the sights are right on, fully up, and nothing is moving.
+				tolerance = atan(0.25 / maxf(dist, 1.0)) + deg_to_rad(0.15)
+				steady = st.aim_t >= 0.95 and Vector2(st.vel.x, st.vel.z).length() < 0.6
 			# Bots carry grenades like everyone else but never throw them.
 			if melee:
 				if tick >= _react_tick and dist < def.reach + 0.3 and off < 0.5:
 					buttons |= InputCmd.FIRE
-			elif tick >= _react_tick and off < tolerance and st.reload_left <= 0.0:
-				if def.automatic:
-					if tick >= _pause_until:
-						if tick >= _burst_until:
-							# Longer bursts up close, short ones at range.
-							var burst := int(remap(clampf(dist, 5.0, 60.0), 5.0, 60.0, 50.0, 14.0))
-							_burst_until = tick + burst
-							_pause_until = _burst_until + (0 if dist < 9.0 else rng.randi_range(8, 20))
-						buttons |= InputCmd.FIRE
-					if tick >= _burst_until and tick >= _pause_until:
-						_burst_until = 0
-				elif tick >= _semi_next:
+			elif tick >= _react_tick and off < tolerance and steady and st.reload_left <= 0.0:
+				if pull_trigger(tick, def, dist):
 					buttons |= InputCmd.FIRE
-					_semi_next = tick + maxi(2, int(def.shot_interval() / DT) + rng.randi_range(1, int(lerpf(14.0, 4.0, skill))))
 	else:
 		# ---------------------------------------------------------- roam
 		if not _has_goal or tick >= _repath_tick:
@@ -255,6 +289,37 @@ func think(tick: int) -> InputCmd:
 	return cmd
 
 
+## Whether the trigger is down this tick, given that the sights are on the
+## target. Keeps the rhythm of bursts and single shots between calls.
+func pull_trigger(tick: int, def: WeaponDef, dist: float) -> bool:
+	var per_shot := def.shot_interval() / DT
+	match fire_style(def):
+		FIRE_HOLD:
+			return true
+		FIRE_SHORT_BURSTS:
+			if tick >= _pause_until:
+				# Three to six rounds, then a breath: shorter when they are close.
+				_burst_until = tick + ceili(rng.randi_range(3, 6) * per_shot)
+				_pause_until = _burst_until + (rng.randi_range(4, 8) if dist < 6.0 else rng.randi_range(10, 22))
+			return tick < _burst_until
+		FIRE_RANGE_BURSTS:
+			if tick >= _pause_until:
+				# Longer bursts up close, short ones at range.
+				_burst_until = tick + int(remap(clampf(dist, 5.0, 60.0), 5.0, 60.0, 50.0, 14.0))
+				_pause_until = _burst_until + (0 if dist < 9.0 else rng.randi_range(8, 20))
+			return tick < _burst_until
+		FIRE_SETTLED:
+			if tick < _semi_next:
+				return false
+			# Work the action, then take a good while finding the next shot.
+			_semi_next = tick + int(per_shot) + rng.randi_range(int(lerpf(80.0, 40.0, skill)), int(lerpf(140.0, 80.0, skill)))
+			return true
+	if tick < _semi_next:
+		return false
+	_semi_next = tick + maxi(2, int(per_shot) + rng.randi_range(1, int(lerpf(14.0, 4.0, skill))))
+	return true
+
+
 func _perceive(tick: int, eye: Vector3) -> void:
 	var best: ServerPlayer = null
 	var best_score := INF
@@ -283,6 +348,9 @@ func _perceive(tick: int, eye: Vector3) -> void:
 			_react_tick = tick + int(delay / DT)
 			_burst_until = 0
 			_pause_until = 0
+			if fire_style(me.state.def()) == FIRE_SETTLED:
+				# A new target takes a moment to line up.
+				_semi_next = maxi(_semi_next, _react_tick + rng.randi_range(18, 40))
 		_lost_ticks = 0
 		_last_seen = best.state.pos
 		_has_last_seen = true

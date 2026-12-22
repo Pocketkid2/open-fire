@@ -1,15 +1,16 @@
 class_name DroppedGun
 extends Node3D
-## The weapon a fallen player was holding, lying where it landed. It marks
-## the spot where their ammunition can be picked up; nothing floats over it,
-## the offer appears on the HUD once you are close enough to take it.
+## A weapon lying on the ground: the one a fallen player was holding, or one
+## somebody put down to take another. It marks the spot where the rounds can
+## be picked up and the gun swapped for; nothing floats over it, the offer
+## appears on the HUD once you are close enough.
 ##
 ## Like Ragdoll it is decoration on the machine drawing it: one rigid box on
 ## the ragdoll physics layer, touching only the world. The pickup itself is an
-## AmmoDrop the server owns, at the spot the player died.
+## AmmoDrop the server owns, and the gun stays for as long as that does,
+## which is a good deal longer than the body beside it.
 
-const SINK := 1.0
-## How long one lasts when there is no ammunition drop to keep it there.
+## How long one lasts when there is no drop to keep it there.
 const LIFE_ALONE := 12.0
 
 var drop_id := 0
@@ -19,7 +20,6 @@ var _holder: Node3D
 var _prev := Transform3D.IDENTITY
 var _curr := Transform3D.IDENTITY
 var _age := 0.0
-var _leaving := -1.0
 var _nudges := 0
 
 static var _material: PhysicsMaterial
@@ -65,14 +65,9 @@ func resting_position() -> Vector3:
 	return _holder.global_position if _holder else global_position
 
 
-## Sink away and go.
+## Gone: picked up, or its time ran out.
 func remove() -> void:
-	if _leaving >= 0.0:
-		return
-	_leaving = 0.0
-	if _body:
-		_body.queue_free()
-		_body = null
+	queue_free()
 
 
 func _physics_process(_delta: float) -> void:
@@ -90,12 +85,6 @@ func _physics_process(_delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_age += delta
-	if _leaving >= 0.0:
-		_leaving += delta
-		_holder.position.y -= delta * 0.3
-		if _leaving >= SINK:
-			queue_free()
-		return
 	if drop_id == 0 and _age > LIFE_ALONE:
 		remove()
 		return

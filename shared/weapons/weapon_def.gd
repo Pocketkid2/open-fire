@@ -115,6 +115,13 @@ extends Resource
 ## Gravity on bullets unless a weapon says otherwise: two and a half times real.
 const BULLET_GRAVITY := 24.5
 const CLASS_NAMES: Array[String] = ["Assault rifle", "SMG", "Marksman rifle", "Sniper rifle", "Shotgun", "Machine gun", "Pistol", "Melee", "Grenade"]
+const CLASS_ASSAULT := 0
+const CLASS_SMG := 1
+const CLASS_MARKSMAN := 2
+const CLASS_SNIPER := 3
+const CLASS_SHOTGUN := 4
+const CLASS_MACHINE_GUN := 5
+const CLASS_PISTOL := 6
 const SLOT_MELEE := 2
 const SLOT_GRENADE := 3
 const ACTION_BOLT := 1

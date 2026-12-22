@@ -81,6 +81,7 @@ var total_hits := 0
 var total_thrown := 0
 var total_refused := 0
 var total_looted := 0
+var total_swapped := 0
 ## Deaths by what caused them: gun, melee, grenade, fall.
 var total_deaths_by := PackedInt32Array([0, 0, 0, 0])
 var _tick_usec_sum := 0
@@ -196,8 +197,10 @@ func _sim(p: ServerPlayer, cmd: InputCmd) -> void:
 	var use := (cmd.buttons & ~p.state.prev_buttons & InputCmd.USE) != 0
 	PlayerSim.step(p.state, cmd, probe, DT, p.pid, _shots)
 	p.last_cmd = cmd
-	if use and p.state.alive:
-		_loot(p)
+	if p.state.alive and not drops.is_empty():
+		if use:
+			_swap(p)
+		_pick_up(p)
 	if not _shots.is_empty() and _shots[0].throw:
 		_throw(p, _shots[0])
 	elif not _shots.is_empty():
@@ -513,31 +516,45 @@ func _kill(victim: ServerPlayer, killer: ServerPlayer, weapon: int, headshot: bo
 	_broadcast(w.data_array, true)
 
 
-## Give `p` the rounds that fit their weapons from the nearest drop in reach.
-func _loot(p: ServerPlayer) -> void:
+## Walking over a drop is enough: `p` gets the loose rounds that fit their weapons.
+func _pick_up(p: ServerPlayer) -> void:
+	for d in drops:
+		if d.empty() or not d.in_reach(p.state.pos):
+			continue
+		var got := d.take(p.state)
+		if got[0] + got[1] > 0:
+			total_looted += 1
+			_send_loot(d, p.pid, got[0], got[1])
+
+
+## The "use" key: exchange the gun in `p`'s hands for the nearest one lying in reach.
+func _swap(p: ServerPlayer) -> void:
 	var best: AmmoDrop = null
 	var best_d := INF
 	for d in drops:
-		if not d.in_reach(p.state.pos):
-			continue
-		var offer := d.offer(p.state)
 		var dist := d.pos.distance_squared_to(p.state.pos)
-		if offer[0] + offer[1] > 0 and dist < best_d:
+		if dist < best_d and d.in_reach(p.state.pos) and d.can_swap(p.state):
 			best = d
 			best_d = dist
 	if best == null:
 		return
-	var got := best.take(p.state)
-	total_looted += 1
-	_send_loot(best, p.pid, got[0], got[1])
-	if best.empty():
-		drops.erase(best)
+	best.swap(p.state, tick)
+	# Its time on the ground starts again, so it goes to the back of the queue.
+	drops.erase(best)
+	drops.append(best)
+	total_swapped += 1
+	var w := Protocol.writer(Protocol.S_SWAP)
+	w.put_u8(p.pid)
+	Protocol.put_loadout(w, p.state.wpn_a, p.state.mods_a, p.state.wpn_b, p.state.mods_b)
+	best.write(w, tick)
+	_broadcast(w.data_array, true)
 
 
 func _remove_drop(d: AmmoDrop) -> void:
-	d.rounds = PackedInt32Array([0, 0])
 	drops.erase(d)
-	_send_loot(d, Protocol.NO_PLAYER, 0, 0)
+	var w := Protocol.writer(Protocol.S_DROP_GONE)
+	w.put_u16(d.id)
+	_broadcast(w.data_array, true)
 
 
 func _send_loot(d: AmmoDrop, pid: int, got_a: int, got_b: int) -> void:
@@ -919,9 +936,9 @@ func _print_stats() -> void:
 		if p.state.alive:
 			alive += 1
 	var kbps := (transport.bytes_out - _stats_bytes) / secs / 1024.0
-	print("[t=%ds] players %d (%d human, %d alive)  score %d-%d  kills %d  shots %d  hits %d  deaths by gun %d, knife %d, grenade %d, fall %d  grenades thrown %d  ammo pickups %d  refused %d  tick avg %d us, max %d us  out %.1f KB/s" % [
+	print("[t=%ds] players %d (%d human, %d alive)  score %d-%d  kills %d  shots %d  hits %d  deaths by gun %d, knife %d, grenade %d, fall %d  grenades thrown %d  ammo pickups %d  gun swaps %d  refused %d  tick avg %d us, max %d us  out %.1f KB/s" % [
 		tick / TICK_RATE, players.size(), humans, alive, scores[0], scores[1], total_kills, total_shots, total_hits,
-		total_deaths_by[0], total_deaths_by[1], total_deaths_by[2], total_deaths_by[3], total_thrown, total_looted, total_refused,
+		total_deaths_by[0], total_deaths_by[1], total_deaths_by[2], total_deaths_by[3], total_thrown, total_looted, total_swapped, total_refused,
 		_tick_usec_sum / maxi(_tick_count, 1), _tick_usec_max, kbps])
 	_tick_usec_sum = 0
 	_tick_usec_max = 0

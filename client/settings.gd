@@ -17,6 +17,7 @@ static var sidearm := ""
 static var attachments := {}
 static var bots := 10
 static var bot_skill := 0.5
+static var map := MapDB.DEFAULT ## the map quick play starts on
 static var _loaded := false
 
 
@@ -40,6 +41,9 @@ static func load_settings() -> void:
 	last_address = cfg.get_value("net", "last_address", last_address)
 	bots = clampi(cfg.get_value("quickplay", "bots", bots), 0, NetConfig.MAX_PLAYERS)
 	bot_skill = clampf(cfg.get_value("quickplay", "bot_skill", bot_skill), 0.0, 1.0)
+	map = str(cfg.get_value("quickplay", "map", map))
+	if not MapDB.MAPS.has(map):
+		map = MapDB.DEFAULT
 
 
 static func save_settings() -> void:
@@ -55,6 +59,7 @@ static func save_settings() -> void:
 	cfg.set_value("net", "last_address", last_address)
 	cfg.set_value("quickplay", "bots", bots)
 	cfg.set_value("quickplay", "bot_skill", bot_skill)
+	cfg.set_value("quickplay", "map", map)
 	cfg.save(PATH)
 
 
