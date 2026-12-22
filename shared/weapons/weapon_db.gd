@@ -9,13 +9,13 @@ extends RefCounted
 ## already applied, so the simulation, the viewmodel and the audio read one
 ## WeaponDef and never need to know attachments exist.
 ##
-## `mods` packs the choice for all three slots into 15 bits, 5 per slot:
-## sight | barrel << 5 | grip << 10, where 0 means nothing fitted.
+## `mods` packs the choice for all four slots into 16 bits, 4 per slot:
+## sight | barrel << 4 | grip << 8 | ammo << 12, where 0 means nothing fitted.
 
 const WEAPON_DIR := "res://content/weapons"
 const ATTACHMENT_DIR := "res://content/attachments"
-const MOD_BITS := 5
-const MOD_MASK := 31
+const MOD_BITS := 4
+const MOD_MASK := 15
 
 static var defs: Array[WeaponDef] = []
 static var primaries: Array[int] = []
@@ -24,7 +24,7 @@ static var sidearms: Array[int] = []
 static var melee_id := -1
 static var grenade_id := -1
 ## Per slot, the attachments for it. Entry 0 is null: nothing fitted.
-static var attachments: Array = [[null], [null], [null]]
+static var attachments: Array = [[null], [null], [null], [null]]
 
 static var _built := {}
 
@@ -103,8 +103,8 @@ static func find(display_name: String) -> int:
 
 # ---------------------------------------------------------------- attachments
 
-static func pack(sight: int, barrel: int, grip: int) -> int:
-	return (sight & MOD_MASK) | ((barrel & MOD_MASK) << MOD_BITS) | ((grip & MOD_MASK) << (MOD_BITS * 2))
+static func pack(sight: int, barrel: int, grip: int, ammo := 0) -> int:
+	return (sight & MOD_MASK) | ((barrel & MOD_MASK) << MOD_BITS) | ((grip & MOD_MASK) << (MOD_BITS * 2)) | ((ammo & MOD_MASK) << (MOD_BITS * 3))
 
 
 ## Index of the attachment chosen for `slot`, 0 for none.
@@ -144,6 +144,13 @@ static func options(def: WeaponDef, slot: int) -> Array:
 	return out
 
 
+## What `def` has in `slot` when nothing is fitted.
+static func standard_name(def: WeaponDef, slot: int) -> String:
+	if slot == AttachmentDef.SLOT_AMMO and def.standard_ammo != "":
+		return def.standard_ammo
+	return AttachmentDef.STANDARD_NAMES[slot]
+
+
 ## `mods` with anything this weapon cannot take removed. The server runs every
 ## loadout a client sends through this.
 static func clean_mods(id: int, mods: int) -> int:
@@ -170,7 +177,8 @@ static func default_mods(id: int) -> int:
 
 
 ## A plausible random set, for bots: the weapon's own sight if it has one,
-## otherwise sometimes an optic, and sometimes a barrel and a grip.
+## otherwise sometimes an optic, and sometimes a barrel, a grip and other
+## ammunition.
 static func random_mods(id: int, rng: RandomNumberGenerator) -> int:
 	var def := get_def(id)
 	var out := default_mods(id)
@@ -218,6 +226,11 @@ static func _build(base: WeaponDef, mods: int) -> WeaponDef:
 		d.muzzle_velocity *= att.velocity
 		d.range_near *= att.reach
 		d.range_far *= att.reach
+		var shell := maxi(roundi(d.pellets * att.pellets), 1)
+		d.damage_near *= att.shell_near * d.pellets / shell
+		d.damage_far *= att.shell_far * d.pellets / shell
+		d.pellets = shell
+		d.head_mult *= att.head
 		if att.ads_fov > 0.0:
 			d.ads_fov = att.ads_fov
 		if att.suppressed:
@@ -229,4 +242,6 @@ static func _build(base: WeaponDef, mods: int) -> WeaponDef:
 				d.barrel = att
 			AttachmentDef.SLOT_GRIP:
 				d.grip = att
+			AttachmentDef.SLOT_AMMO:
+				d.ammo = att
 	return d

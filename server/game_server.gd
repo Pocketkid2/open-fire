@@ -10,7 +10,7 @@ extends Node
 const DT := NetConfig.TICK_DT
 const TICK_RATE := NetConfig.TICK_RATE
 
-const RESPAWN_TICKS := 3 * TICK_RATE
+const RESPAWN_TICKS := 5 * TICK_RATE
 const SPAWN_PROTECT_TICKS := TICK_RATE
 const REGEN_DELAY_TICKS := 5 * TICK_RATE
 const REGEN_PER_SECOND := 20.0

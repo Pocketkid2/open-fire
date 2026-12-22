@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="AttachmentDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/attachment_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Birdshot"
+slot = 3
+summary = "Twice the pellets at half the damage. Wide, soft, soon spent."
+classes = 16
+pellets = 2.0
+shell_near = 1.1
+shell_far = 0.6
+spread_hip = 1.35
+spread_ads = 1.35
+reach = 0.7
+recoil_pitch = 0.8
+recoil_yaw = 0.8
+color = Color(0.13, 0.4, 0.2, 1)

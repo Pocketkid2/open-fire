@@ -8,8 +8,8 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries. See
 `CREDITS.md`.
 
-Status: **0.6, first playable.** One game mode (team deathmatch), five maps,
-seventeen guns with sights, barrels and grips to fit, a knife, grenades, bots,
+Status: **0.7, first playable.** One game mode (team deathmatch), five maps,
+nineteen guns with sights, barrels, grips and shells to fit, a knife, grenades, bots,
 ledges and windows to vault, and glass that breaks.
 Everything on screen is a placeholder built in code from simple shapes, on
 purpose: the first milestone is the feel of movement and the netcode, not art.
@@ -203,7 +203,9 @@ little height. How much depends on the gun:
 | Locust LMG | 390 | 128 ms | 6 cm | 23 cm | 86 cm |
 | Pocket Nine | 370 | 135 ms | 7 cm | 25 cm | 95 cm |
 | Gnat Machine Pistol | 350 | 143 ms | 8 cm | 28 cm | 106 cm |
+| Briar Double Barrel | 340 | 147 ms | 8 cm | 29 cm | 112 cm |
 | Bramble Shotgun | 320 | 156 ms | 9 cm | 33 cm | 126 cm |
+| Gorse Auto Shotgun | 310 | 161 ms | 10 cm | 35 cm | 134 cm |
 | Nettle Pocket Shotgun | 300 | 167 ms | 10 cm | 37 cm | 143 cm |
 
 A long barrel adds 12% to the speed and a suppressor takes 10% off. The
@@ -212,6 +214,28 @@ Bullets fall two and a half times as fast as real ones (24.5 m/s²): at real
 gravity the carbine drops 13 cm in 100 m, which is the longest shot these maps
 have, and nobody would ever need to aim high. Both numbers are per weapon
 (`muzzle_velocity`, `bullet_gravity`), see [Make it yours](#make-it-yours).
+
+### Shotguns and shells
+
+| Shotgun | Works by | Rounds | Buckshot | Birdshot | Slug |
+| --- | --- | --- | --- | --- | --- |
+| Bramble Shotgun | Pump, loaded shell by shell | 6 | 10 × 18 | 20 × 10 | 117 |
+| Briar Double Barrel | A lever breaks it open for two new shells | 2 | 12 × 16 | 24 × 9 | 125 |
+| Gorse Auto Shotgun | Self-loading, one shell per pull, box magazine | 8 | 9 × 12 | 18 × 7 | 70 |
+| Nettle Pocket Shotgun (sidearm) | Two short barrels, breaks open | 2 | 9 × 14 | 18 × 8 | 82 |
+
+The numbers are pellets × damage up close; a player has 100 health. Every
+shotgun takes all three kinds of shell, picked in the Ammo row of the loadout
+screen:
+
+- **Buckshot** is what they come with.
+- **Birdshot** has twice the pellets at about half the damage each. It spreads
+  a third wider, kicks less and has lost its punch at 70% of the distance.
+- **Slugs** are one heavy projectile instead of a pattern: 40% faster, almost
+  dead straight with the sights up, over twice the range and hard on the
+  shoulder. A headshot counts for more than with pellets.
+
+Shells picked up from other shotguns become the kind you carry.
 
 ### Controls
 
@@ -281,7 +305,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.6.0-5b0216de`: the version, then a fingerprint of
+build id when it starts (`0.7.0-5b0216de`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then
@@ -317,11 +341,14 @@ core per tick on different days (the budget at 60 ticks per second is 16.7 ms).
   before it will fire again (the Shrike Burst Rifle is the one that ships).
   Server and clients must have the same files (the build id checks this).
 - **Attachments** are `.tres` files in `content/attachments/`: a slot (sight,
-  barrel or grip), what it adds to or takes from the weapon's numbers, and
-  which weapon classes it fits. The shotgun's barrel slot also takes three
+  barrel, grip or ammo), what it adds to or takes from the weapon's numbers, and
+  which weapon classes it fits, with room for fifteen in each slot. A shotgun's barrel slot also takes three
   chokes: a half choke (a quarter less spread) and a full choke (half the
   spread), which both handle slower and kick harder, and a duckbill, which
   flattens the pattern to half the height and half again the width.
+  Ammunition is an attachment too: `pellets` multiplies how many a shell
+  holds (0 makes it one solid slug), and `shell_near` and `shell_far` scale
+  the damage of the whole shell, which the pellets share.
 - **Sounds** are files in `assets/audio/sfx/`, named after the sound they
   replace (`mag_in.wav`, or `shot_carbine_1.wav`, `shot_carbine_2.wav` for
   several takes; a weapon picks its shots with `sound_set`). Anything without
@@ -352,7 +379,8 @@ core per tick on different days (the budget at 60 ticks per second is 16.7 ms).
   distant targets. A bot with a shotgun holds its fire and runs in until
   the target is close enough for the pattern to land (`engage_range()`):
   about 10 m with a bare barrel or any ordinary muzzle, 12 m with a
-  duckbill, 13 m with a half choke and 20 m with a full choke.
+  duckbill, 13 m with a half choke and 20 m with a full choke for the pump
+  shotgun, less with birdshot. With slugs it shoots from as far as they carry.
 - **First-person animation** is procedural (springs, not keyframes) and lives
   in `client/player/viewmodel.gd`. Reloads are the exception: one short list
   of keyframes for each kind of magazine, in `client/player/reload_motion.gd`,
@@ -393,7 +421,7 @@ godot --headless --path . --script tests/sound_dump.gd -- --sound-dump=/tmp/soun
 godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=/tmp/gallery.png   # also --guns, --held, --reloads, --characters, --glass, --ragdoll
 ```
 
-## Known limits in 0.6
+## Known limits in 0.7
 
 - Snapshots are sent whole, not as deltas: about 28 bytes per player, 30 times
   a second (roughly 29 KB/s per client in a 32-player match).

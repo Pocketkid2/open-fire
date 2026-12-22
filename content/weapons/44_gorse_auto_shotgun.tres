@@ -1,0 +1,57 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Gorse Auto Shotgun"
+slot_type = 0
+weapon_class = 4
+summary = "Loads itself from a magazine. Lighter shells, one per pull."
+ammo_type = "12 gauge"
+standard_ammo = "Buckshot"
+automatic = false
+rpm = 200.0
+pellets = 9
+mag_size = 8
+reserve = 40
+reload_time = 2.6
+equip_time = 0.52
+damage_near = 12.0
+damage_far = 3.0
+range_near = 5.0
+range_far = 24.0
+head_mult = 1.25
+muzzle_velocity = 310.0
+spread_hip = 3.6
+spread_ads = 2.8
+spread_move = 0.6
+spread_air = 1.6
+ads_time = 0.25
+ads_fov = 62.0
+ads_move_mult = 0.76
+move_mult = 0.96
+recoil_pitch = 2.7
+recoil_yaw = 0.9
+recoil_recover = 6.5
+kick_back = 0.1
+kick_up = 4.5
+body_size = Vector3(0.064, 0.102, 0.43)
+barrel_length = 0.34
+barrel_radius = 0.0185
+stock_length = 0.28
+mag_dims = Vector3(0.041, 0.175, 0.082)
+mag_style = 1
+mag_curve = 5.0
+stock_style = 0
+guard_style = 2
+receiver_style = 2
+color_body = Color(0.15, 0.155, 0.15, 1)
+color_furniture = Color(0.21, 0.215, 0.165, 1)
+color_accent = Color(0.93, 0.74, 0.14, 1)
+sound_set = "shotgun"
+sound_rate = 1.06
+sound_pitch = 0.68
+sound_body = 0.95
+sound_tail = 0.45
+attach_slots = 11

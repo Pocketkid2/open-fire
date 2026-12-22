@@ -6,7 +6,7 @@
 script = ExtResource("1")
 display_name = "Full Choke"
 slot = 1
-summary = "Half the spread. Slower to handle and kicks a good deal harder."
+summary = "Half the spread. Slower to handle, much more kick."
 classes = 16
 spread_hip = 0.5
 spread_ads = 0.5

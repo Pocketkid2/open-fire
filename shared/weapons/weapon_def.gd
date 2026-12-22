@@ -13,6 +13,8 @@ extends Resource
 @export var summary := ""
 ## Weapons with the same ammo type can take rounds from each other's drops.
 @export var ammo_type := "5.56 mm"
+## What its ordinary ammunition is called where others can be chosen instead.
+@export var standard_ammo := ""
 
 @export_group("Fire")
 @export var automatic := true
@@ -131,7 +133,7 @@ extends Resource
 
 @export_group("Attachments")
 ## Which slots this weapon has at all.
-@export_flags("Sight", "Barrel", "Grip") var attach_slots := 7
+@export_flags("Sight", "Barrel", "Grip", "Ammo") var attach_slots := 7
 ## Names of the attachments it comes with before the player chooses, and what
 ## bots carry.
 @export var attach_default: PackedStringArray = []
@@ -165,6 +167,7 @@ var mods := 0
 var sight: AttachmentDef
 var barrel: AttachmentDef
 var grip: AttachmentDef
+var ammo: AttachmentDef
 var suppressed := false
 
 
@@ -191,6 +194,11 @@ func cycle_time() -> float:
 ## Rounds a minute with the trigger worked as fast as the gun allows.
 func sustained_rpm() -> float:
 	return 60.0 * maxi(burst, 1) / cycle_time()
+
+
+## A shotgun shell that holds one solid projectile, not a spread of them.
+func is_slug() -> bool:
+	return weapon_class == CLASS_SHOTGUN and pellets == 1
 
 
 ## Rounds the gun and its reserve hold between them at most.

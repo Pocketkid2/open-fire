@@ -1,6 +1,8 @@
 #!/bin/sh
 # Hit-registration and prediction test.
 #
+# PRIMARY="Bramble Shotgun" ATTACH="Slugs" picks the gun and what is fitted to it.
+#
 # Starts a headless server on the Range map with strafing target dummies, then
 # connects a self-playing marksman client that stands still and shoots at them.
 # Run it at several simulated latencies; the hit rate should stay high because
@@ -19,7 +21,7 @@ LOG="$(mktemp -d)"
 	--net-lag=$LAG --net-jitter=$JIT --net-loss=$LOSS --duration=$((SECS + 6)) $EXTRA > "$LOG/server.log" 2>&1 &
 SERVER=$!
 sleep 2
-"$GODOT" --headless --path . -- --connect=127.0.0.1:$PORT --autopilot=range --name=Marksman --primary="${PRIMARY:-Kestrel Carbine}" \
+"$GODOT" --headless --path . -- --connect=127.0.0.1:$PORT --autopilot=range --name=Marksman --primary="${PRIMARY:-Kestrel Carbine}" --attach="${ATTACH:-}" \
 	--net-lag=$LAG --net-jitter=$JIT --net-loss=$LOSS --duration=$SECS > "$LOG/client.log" 2>&1
 grep -E "CLIENT_STATS|CLIENT_ERROR|ERROR" "$LOG/client.log" | head -5
 kill $SERVER 2>/dev/null

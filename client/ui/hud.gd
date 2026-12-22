@@ -526,7 +526,7 @@ func update(delta: float) -> void:
 	_ammo.text = "—" if melee else str(st.ammo())
 	_ammo.add_theme_color_override("font_color", UiKit.DANGER if st.ammo() <= def.mag_size / 4 and not melee else UiKit.TEXT)
 	_reserve.text = "" if melee else "/ %d" % st.reserve()
-	_weapon.text = def.display_name.to_upper()
+	_weapon.text = def.display_name.to_upper() + (" · " + def.ammo.display_name.to_upper() if def.ammo != null else "")
 	_grenades.text = "[G]  GRENADES  %d" % st.grenades
 	_grenades.modulate.a = 1.0 if st.grenades > 0 else 0.45
 	if st.reload_left > 0.0:

@@ -290,6 +290,12 @@ func _cylinder(p: float) -> void:
 func _break(p: float) -> void:
 	gun_rot = _deg(track(p, [0.0, Vector3.ZERO, 0.09, Vector3(8, 6, -8), 0.17, Vector3(34, 8, -12), 0.3, Vector3(26, 8, -12), 0.46, Vector3(20, 10, -14), 0.6, Vector3(22, 10, -14), 0.72, Vector3(16, 6, -8), 0.78, Vector3(3, 2, -2), 0.84, Vector3(9, 1, -2), 1.0, Vector3.ZERO]))
 	gun_pos = track(p, [0.0, Vector3.ZERO, 0.12, Vector3(-0.05, 0.03, 0.03), 0.6, Vector3(-0.06, 0.035, 0.04), 0.78, Vector3(-0.03, 0.02, 0.02), 1.0, Vector3.ZERO])
+	var long := _def.stock_length > 0.0
+	if long:
+		# The breech of a long gun is further off: bring it back and up to look into.
+		var near := smoothstep(0.08, 0.26, p) * (1.0 - smoothstep(0.6, 0.8, p))
+		gun_pos += Vector3(0.02, 0.02, 0.1) * near
+		gun_rot += _deg(Vector3(6, 10, -10)) * near
 	var open := smoothstep(0.05, 0.12, p) * (1.0 - smoothstep(0.71, 0.78, p))
 	var barrels: Node3D = _part["Barrels"]
 	var home: Transform3D = _home["Barrels"]
@@ -301,6 +307,10 @@ func _break(p: float) -> void:
 	var away := _mag + Vector3(-0.15, -0.4, 0.14)
 	var ready := breech * Vector3(-0.07, 0.0, 0.1)
 	var seated := breech * Vector3(-0.07, 0.0, 0.025)
+	if long:
+		# From underneath, so the shells show over the hand.
+		seated = breech.origin + Vector3(-0.055, -0.06, 0.065)
+		ready = seated + breech.basis.z * 0.09
 	hand = track(p, [0.0, _rest, 0.04, with_barrels, 0.14, with_barrels, 0.26, away, 0.36, away, 0.47, ready, 0.57, seated, 0.62, seated + Vector3(-0.03, 0.02, 0.04), 0.7, with_barrels, 0.9, with_barrels, 1.0, _rest])
 	hand_rot = track(p, [0.0, _rest_rot, 0.16, _rest_rot, 0.3, _deg(Vector3(48, -40, 0)), 0.46, _deg(FROM_SIDE), 0.6, _deg(FROM_SIDE), 0.72, _rest_rot])
 	var shells: Node3D = _part["Mag"]

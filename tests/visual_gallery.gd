@@ -5,7 +5,8 @@ extends SceneTree
 ## Add --characters for a sheet of the player figure alone, from all sides and
 ## in every pose, and --hitboxes to draw the server's hitboxes over each figure.
 ## --guns shows every weapon bare and fitted out, --held shows them in hand,
-## --reloads shows each kind of reload in twelve steps (--gun=<name> for one gun),
+## --reloads shows each kind of reload in twelve steps. For --guns and --reloads,
+## --gun=<name> picks one gun, and --reloads takes --attach="<name>, <name>" too.
 ## --glass shows a window on every map that has them, whole and breaking,
 ## --ragdoll is a time-lapse of figures falling and their guns landing.
 
@@ -289,8 +290,10 @@ func _reload_sheet() -> void:
 	var only := CmdArgs.get_string("gun", "")
 	for n: String in ([only] if only != "" else names):
 		var id := WeaponDB.find(n)
+		var fitted := CmdArgs.get_string("attach", "")
+		var mods := _mods(id, Array(fitted.split(", "))) if fitted != "" else 0
 		for p: float in [0.06, 0.14, 0.2, 0.28, 0.38, 0.5, 0.58, 0.66, 0.76, 0.81, 0.87, 0.95]:
-			await _weapon_pose(id, 0, {"reload": p, "empty": true})
+			await _weapon_pose(id, mods, {"reload": p, "empty": true})
 
 
 ## Every weapon close up: both sides bare, then two ways of fitting it out.
@@ -301,6 +304,10 @@ func _gun_sheet() -> void:
 		["Holo Sight", "Compensator", "Angled Grip"],
 		["Ranger Scope", "Muzzle Brake", "Stubby Grip"],
 		["Long Scope", "Long Barrel", "Vertical Grip"],
+	]
+	var shotgun_fits := [
+		["Reflex Sight", "Full Choke", "Slugs"],
+		["Holo Sight", "Duckbill Choke", "Birdshot"],
 	]
 	# A plain lit backdrop, so the map's own light does not decide how they look.
 	var wall := MeshInstance3D.new()
@@ -324,7 +331,11 @@ func _gun_sheet() -> void:
 		var holder := Node3D.new()
 		root.add_child(holder)
 		var def := WeaponDB.get_def(id)
-		var sets := [0, 0, _mods(id, fits[(id + 1) % 4]), _mods(id, fits[(id + 3) % 4])]
+		if not CmdArgs.get_string("gun", def.display_name) in def.display_name:
+			holder.free()
+			continue
+		var two := [fits[(id + 1) % 4], fits[(id + 3) % 4]] if def.weapon_class != WeaponDef.CLASS_SHOTGUN else shotgun_fits
+		var sets := [0, 0, _mods(id, two[0]), _mods(id, two[1])]
 		var size := GunBuilder.bounds(GunBuilder.build(WeaponDB.get_def(id, sets[3]))).size
 		var wide := maxf(size.z + 0.05, 0.36)
 		_cam.size = maxf(wide * 2.0 * 9.0 / 16.0, 0.62)

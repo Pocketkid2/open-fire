@@ -93,11 +93,14 @@ static func fire_style(def: WeaponDef) -> int:
 ## How close the target has to be before a bot fires this weapon. Only a
 ## shotgun has a limit. It follows from the pattern, not from which muzzle is
 ## fitted: the bare gun 10 m, a duckbill 12 m (the same pellets over three
-## quarters of the area), a half choke 13 m, a full choke 20 m. Never past
-## the range at which the pellets have nothing left.
+## quarters of the area), a half choke 13 m, a full choke 20 m. Birdshot
+## spreads wider and brings it in; a slug has no pattern to wait for. Never past
+## the range at which the shell has nothing left.
 static func engage_range(def: WeaponDef) -> float:
 	if def.weapon_class != WeaponDef.CLASS_SHOTGUN:
 		return INF
+	if def.is_slug():
+		return def.range_far
 	var across := tan(deg_to_rad(maxf(def.spread_ads, 0.05))) * sqrt(maxf(def.spread_wide * def.spread_tall, 0.01))
 	return minf(SHOTGUN_PATTERN_RADIUS / across, def.range_far)
 
@@ -232,7 +235,7 @@ func think(tick: int) -> InputCmd:
 
 		if visible:
 			var aim := dist > 11.0 or style == FIRE_SETTLED
-			if def.weapon_class == WeaponDef.CLASS_SHOTGUN:
+			if def.weapon_class == WeaponDef.CLASS_SHOTGUN and not def.is_slug():
 				# From the hip up close, sights up for the far half of its range.
 				aim = dist > def.range_near and not closing
 			if aim and not melee:

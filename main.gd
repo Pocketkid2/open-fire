@@ -560,7 +560,7 @@ func _selftest_input() -> void:
 		if shots_dir != "":
 			await _screenshot(shots_dir.path_join("team.png"))
 		c._set_paused(false)
-		for i in 300:
+		for i in GameServer.RESPAWN_TICKS + 120:
 			await get_tree().physics_frame
 			if c.my_team != was and c.state.alive and not c.switched:
 				break

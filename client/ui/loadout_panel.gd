@@ -20,7 +20,7 @@ var _bars: Array[StatBar] = []
 var _pickers: Array[OptionButton] = []
 var _picker_rows: Array[Control] = []
 var _note: Label
-var _choices: Array = [[], [], []] # per slot, the AttachmentDefs listed (null first)
+var _choices: Array = [[], [], [], []] # per slot, the AttachmentDefs listed (null first)
 
 
 func _ready() -> void:
@@ -102,6 +102,9 @@ func _compact(b: Button) -> void:
 		"hover": UiKit.box(Color(0.25, 0.26, 0.31, 0.98), 5, 6),
 		"pressed": UiKit.box(UiKit.ACCENT.darkened(0.25), 5, 6),
 		"focus": UiKit.box(Color(0, 0, 0, 0), 5, 6, UiKit.ACCENT, 2),
+		# A picker is as tall as its roomiest look, used or not.
+		"disabled": UiKit.box(Color(0.14, 0.14, 0.16, 0.7), 5, 6),
+		"hover_pressed": UiKit.box(UiKit.ACCENT.darkened(0.15), 5, 6),
 	}
 	for state: String in looks:
 		var box: StyleBoxFlat = looks[state]
@@ -121,6 +124,7 @@ func _show_slot(slot: int) -> void:
 		_grid.remove_child(child)
 		child.queue_free()
 	_weapon_buttons.clear()
+	_grid.columns = 3 if slot == 0 else 2
 	for id: int in (WeaponDB.primaries if slot == 0 else WeaponDB.sidearms):
 		var def := WeaponDB.get_def(id)
 		var b := UiKit.button(def.display_name, func() -> void: _choose(id), 0.0)
@@ -166,8 +170,8 @@ func _refresh() -> void:
 	var mods := Settings.mods_for(id)
 	var base := WeaponDB.get_def(id)
 	var def := WeaponDB.get_def(id, mods)
-	_info.text = "%s  ·  %s  ·  %d + %d rounds  ·  %d m/s%s" % [base.class_name_text().to_upper(), base.ammo_type, base.mag_size, base.reserve,
-			roundi(def.muzzle_velocity), "" if base.action == 0 else ("  ·  bolt" if base.action == WeaponDef.ACTION_BOLT else "  ·  pump")]
+	_info.text = "%s · %s · %d + %d rounds · %d m/s%s%s" % [base.class_name_text().to_upper(), base.ammo_type, base.mag_size, base.reserve,
+			roundi(def.muzzle_velocity), "" if base.action == 0 else (" · bolt" if base.action == WeaponDef.ACTION_BOLT else " · pump"), _shell_text(def)]
 	_summary.text = base.summary
 	_preview.show_def(def)
 	var was := stats_of(base)
@@ -184,13 +188,21 @@ func _refresh() -> void:
 		var current := WeaponDB.mod_index(mods, slot)
 		for i in options.size():
 			var att: AttachmentDef = options[i]
-			picker.add_item(att.display_name if att != null else AttachmentDef.STANDARD_NAMES[slot])
+			picker.add_item(att.display_name if att != null else WeaponDB.standard_name(base, slot))
 			if (att.index if att != null else 0) == current:
 				picker.select(i)
 				if att != null and att.summary != "":
 					notes.append("%s: %s" % [att.display_name, att.summary])
 		_picker_rows[slot].visible = options.size() > 1
 	_note.text = "\n".join(notes)
+
+
+## What is in a shotgun's shell, which the damage bar is too short to show:
+## "10 × 18 dmg", or "117 dmg" for a slug.
+static func _shell_text(def: WeaponDef) -> String:
+	if def.weapon_class != WeaponDef.CLASS_SHOTGUN:
+		return ""
+	return " · %s%d dmg" % ["%d × " % def.pellets if def.pellets > 1 else "", roundi(def.damage_near)]
 
 
 ## Eight numbers from 0 to 1 for the bars, in the order of STAT_NAMES.

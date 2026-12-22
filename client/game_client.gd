@@ -31,6 +31,8 @@ const STEP_LENGTH := 2.3
 const FOOTFALL := 1.9
 ## Bodies lying about at once. The oldest sinks away when another falls.
 const MAX_CORPSES := 8
+## Hit sounds played for shots that land together.
+const HIT_SOUNDS := 5
 
 # --- configuration, set before the node enters the tree
 var address := "127.0.0.1"
@@ -76,6 +78,8 @@ var killed_with := 0
 var killed_headshot := false
 var killed_from := 0.0 ## metres; 0 when it was not a bullet
 var respawn_at := 0.0
+var _hits_from := 0
+var _hits_heard := 0
 ## True from changing sides until the next spawn: out of the field, but nobody's kill.
 var switched := false
 ## Ammunition lying where players fell, by id, and the weapon marking each.
@@ -923,9 +927,16 @@ func _on_hit(r: StreamPeerBuffer) -> void:
 		stat_headshots += 1
 	if hud:
 		hud.hit_marker(zone == Hitbox.ZONE_HEAD, killed)
+	# A shell full of pellets lands all at once. A few clicks say so; two dozen
+	# would only push every other sound out.
+	var now := Time.get_ticks_msec()
+	if now - _hits_from > 30:
+		_hits_from = now
+		_hits_heard = 0
+	_hits_heard += 1
 	if killed:
 		sfx.play("kill", -5.0)
-	else:
+	elif _hits_heard <= HIT_SOUNDS:
 		sfx.play("headshot" if zone == Hitbox.ZONE_HEAD else "hit", -7.0)
 
 

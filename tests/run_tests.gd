@@ -29,6 +29,7 @@ func _run() -> void:
 	_test_hitboxes()
 	_test_weapons()
 	_test_attachments()
+	_test_shotguns()
 	_test_ballistics()
 	_test_locust()
 	_test_burst_fire()
@@ -282,7 +283,9 @@ func _test_attachments() -> void:
 	var long_scope := WeaponDB.find_attachment("Long Scope")
 	check(carbine >= 0 and shotgun >= 0 and revolver >= 0 and supp != null and grip != null and long_scope != null, "the weapons and attachments the tests use exist")
 	var mods := WeaponDB.with_mod(WeaponDB.with_mod(0, supp.slot, supp.index), grip.slot, grip.index)
-	check(WeaponDB.mod_index(mods, supp.slot) == supp.index and WeaponDB.mod_index(mods, grip.slot) == grip.index and mods < 32768, "attachment choices pack into 15 bits")
+	check(WeaponDB.mod_index(mods, supp.slot) == supp.index and WeaponDB.mod_index(mods, grip.slot) == grip.index, "attachment choices pack side by side")
+	var most := WeaponDB.pack(WeaponDB.MOD_MASK, WeaponDB.MOD_MASK, WeaponDB.MOD_MASK, WeaponDB.MOD_MASK)
+	check(most <= 0xFFFF and WeaponDB.mod_index(most, AttachmentDef.SLOT_COUNT - 1) == WeaponDB.MOD_MASK, "all %d slots fit in the 16 bits they are sent in" % AttachmentDef.SLOT_COUNT)
 	var plain := WeaponDB.get_def(carbine)
 	var fitted := WeaponDB.get_def(carbine, mods)
 	check(fitted.suppressed and not plain.suppressed, "a suppressor makes the fitted copy suppressed and leaves the original alone")
@@ -387,6 +390,60 @@ func _fly(id: int, metres: float, mods := 0, aim_up := 0.0) -> Array[float]:
 			var f := inverse_lerp(-b.seg_from.z, -b.seg_to.z, metres)
 			return [50.0 - lerpf(b.seg_from.y, b.seg_to.y, f), (i + f) * DT]
 	return [-1.0, -1.0]
+
+
+func _test_shotguns() -> void:
+	print("shotguns and their ammunition")
+	var pump := WeaponDB.get_def(WeaponDB.find("Bramble Shotgun"))
+	var double := WeaponDB.get_def(WeaponDB.find("Briar Double Barrel"))
+	var auto := WeaponDB.get_def(WeaponDB.find("Gorse Auto Shotgun"))
+	var pocket := WeaponDB.get_def(WeaponDB.find("Nettle Pocket Shotgun"))
+	check(pump.action == WeaponDef.ACTION_PUMP and pump.mag_kind() == WeaponDef.MAG_TUBE, "one shotgun is worked by a pump")
+	check(double.mag_kind() == WeaponDef.MAG_BREAK and double.mag_size == 2 and not double.chambered and double.slot_type == 0, "one is a double barrel that breaks open for two shells")
+	check(auto.action == 0 and auto.mag_kind() == WeaponDef.MAG_BOX and auto.mag_size > pump.mag_size and auto.rpm > pump.rpm * 2.0, "one loads itself from a magazine, and is the quickest to empty it")
+	check(auto.damage_near * auto.pellets < pump.damage_near * pump.pellets and pump.damage_near * pump.pellets < double.damage_near * double.pellets, "the slower they are to keep firing, the harder one shell hits")
+
+	var bird := WeaponDB.find_attachment("Birdshot")
+	var slug := WeaponDB.find_attachment("Slugs")
+	check(bird != null and slug != null, "birdshot and slugs exist")
+	if bird == null or slug == null:
+		return
+	for id in WeaponDB.defs.size():
+		var def := WeaponDB.get_def(id)
+		var shotgun := def.weapon_class == WeaponDef.CLASS_SHOTGUN
+		if WeaponDB.fits(def, bird) != shotgun or WeaponDB.fits(def, slug) != shotgun:
+			check(false, "%s: special shells are for shotguns, all of them and nothing else" % def.display_name)
+		if shotgun and WeaponDB.standard_name(def, AttachmentDef.SLOT_AMMO) != "Buckshot":
+			check(false, "%s: the usual shell is called buckshot" % def.display_name)
+	for plain: WeaponDef in [pump, double, auto, pocket]:
+		var b := WeaponDB.get_def(plain.id, WeaponDB.with_mod(0, bird.slot, bird.index))
+		var s := WeaponDB.get_def(plain.id, WeaponDB.with_mod(0, slug.slot, slug.index))
+		check(b.pellets == plain.pellets * 2 and b.damage_near < plain.damage_near * 0.6 and b.spread_ads > plain.spread_ads and b.range_far < plain.range_far and b.recoil_pitch < plain.recoil_pitch,
+				"%s with birdshot: %d pellets of %d instead of %d of %d, wider, shorter and softer" % [plain.display_name, b.pellets, roundi(b.damage_near), plain.pellets, roundi(plain.damage_near)])
+		check(s.pellets == 1 and s.is_slug() and s.damage_near > plain.damage_near * 5.0 and s.spread_ads < 0.6 and s.range_far > plain.range_far * 2.0 and s.muzzle_velocity > plain.muzzle_velocity,
+				"with slugs: one of %d, %.2f degrees of spread, good to %d m" % [roundi(s.damage_near), s.spread_ads, roundi(s.range_far)])
+		# Through the simulation: one pull, that many projectiles.
+		for def: WeaponDef in [plain, b, s]:
+			var st := PlayerState.new()
+			var primary := def.slot_type == 0
+			PlayerSim.spawn(st, Vector3(-46, 0, 0), 0.0, def.id if primary else 0, WeaponDB.sidearms[0] if primary else def.id, def.mods if primary else 0, 0 if primary else def.mods)
+			if not primary:
+				st.slot = 1
+			st.equip_left = 0.0
+			var shots: Array = []
+			var loaded := st.ammo()
+			PlayerSim.step(st, make_cmd(st, 0, 0, InputCmd.FIRE), _probe, DT, 0, shots)
+			if shots.size() != def.pellets or st.ammo() != loaded - 1:
+				check(false, "%s fires %d projectiles for one shell (%d, %d left)" % [def.display_name, def.pellets, shots.size(), st.ammo()])
+	var full := WeaponDB.find_attachment("Full Choke")
+	var pump_slug := WeaponDB.get_def(pump.id, WeaponDB.with_mod(0, slug.slot, slug.index))
+	check(pump_slug.damage_at(20.0) >= PlayerState.MAX_HEALTH and pump_slug.damage_at(45.0) < PlayerState.MAX_HEALTH, "a slug from the pump kills with one hit at 20 m and not at 45")
+	check(pump_slug.damage_at(45.0) * pump_slug.head_mult >= PlayerState.MAX_HEALTH, "unless it is to the head")
+	var both := WeaponDB.get_def(pump.id, WeaponDB.with_mod(WeaponDB.with_mod(0, slug.slot, slug.index), full.slot, full.index))
+	check(both.pellets == 1 and both.barrel == full and both.ammo == slug and near(both.spread_ads, pump_slug.spread_ads * 0.5, 0.001), "a choke and slugs go together")
+	# Bots: a slug has no pattern to close in for.
+	var bird_reach := BotBrain.engage_range(WeaponDB.get_def(pump.id, WeaponDB.with_mod(0, bird.slot, bird.index)))
+	check(bird_reach < BotBrain.engage_range(pump) and near(BotBrain.engage_range(pump_slug), pump_slug.range_far, 0.01), "bots hold birdshot until %.1f m and fire slugs from %.0f" % [bird_reach, BotBrain.engage_range(pump_slug)])
 
 
 func _test_ballistics() -> void:
@@ -1743,6 +1800,8 @@ func _test_bot_shotgun_range() -> void:
 	check(far_full[0] > 0 and far_full[2] > 0, "with a full choke it shoots from there, sights up (%d pulls)" % far_full[0])
 	var way_off: Array = face_off.call("Full Choke", 40.0)
 	check(way_off[0] == 0 and way_off[1] == 180, "at 40 m even a full choke holds fire, and the bot runs in")
+	var slugs: Array = face_off.call("Slugs", 40.0)
+	check(slugs[0] > 0 and slugs[1] == 0 and slugs[2] > 100, "with slugs it shoots from 40 m, sights up, without running in (%d pulls)" % slugs[0])
 	var point_blank: Array = face_off.call("", 4.0)
 	check(point_blank[0] > 0 and point_blank[2] == 0, "up close it fires from the hip")
 

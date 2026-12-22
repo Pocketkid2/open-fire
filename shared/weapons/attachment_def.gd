@@ -2,7 +2,8 @@ class_name AttachmentDef
 extends Resource
 ## One weapon attachment, as data: which slot it goes in, which classes of
 ## weapon take it, what it changes and what it looks like. Add one by dropping
-## a .tres file in content/attachments/.
+## a .tres file in content/attachments/. Special ammunition is one too: it is
+## chosen, stored and sent like any other, and only changes different numbers.
 ##
 ## Every stat is a multiplier on the weapon's own number, so 1.0 means "no
 ## change" and an attachment reads as a short list of trade-offs.
@@ -10,13 +11,15 @@ extends Resource
 const SLOT_SIGHT := 0
 const SLOT_BARREL := 1
 const SLOT_GRIP := 2
-const SLOT_COUNT := 3
-const SLOT_NAMES: Array[String] = ["Sight", "Barrel", "Grip"]
-## What the empty choice in each slot is called.
-const STANDARD_NAMES: Array[String] = ["Iron sights", "Standard barrel", "No grip"]
+const SLOT_AMMO := 3
+const SLOT_COUNT := 4
+const SLOT_NAMES: Array[String] = ["Sight", "Barrel", "Grip", "Ammo"]
+## What the empty choice in each slot is called. For ammo a weapon can have its
+## own name for it (WeaponDef.standard_ammo).
+const STANDARD_NAMES: Array[String] = ["Iron sights", "Standard barrel", "No grip", "Standard rounds"]
 
 @export var display_name := "Attachment"
-@export_enum("Sight", "Barrel", "Grip") var slot := 0
+@export_enum("Sight", "Barrel", "Grip", "Ammo") var slot := 0
 ## One line for the loadout screen.
 @export var summary := ""
 ## Weapon classes this fits; the bits follow WeaponDef.weapon_class.
@@ -44,6 +47,17 @@ const STANDARD_NAMES: Array[String] = ["Iron sights", "Standard barrel", "No gri
 ## Quieter shot, no muzzle flash, and bots hear it from much closer.
 @export var suppressed := false
 
+@export_group("Ammunition")
+## How many pellets the shell holds, as a multiple of the weapon's own. 0 is
+## one solid projectile in place of all of them.
+@export var pellets := 1.0
+## Damage of the whole shell up close and at the far end of its range, as
+## multiples of the weapon's own. The pellets share it between them.
+@export var shell_near := 1.0
+@export var shell_far := 1.0
+## Multiplier on the weapon's own headshot multiplier.
+@export var head := 1.0
+
 @export_group("Model")
 ## How GunBuilder draws it. Sights: 0 reflex, 1 holo, 2 scope. Barrels: 0
 ## suppressor, 1 compensator, 2 brake, 3 long barrel, 4 choke tube,
@@ -53,6 +67,8 @@ const STANDARD_NAMES: Array[String] = ["Iron sights", "Standard barrel", "No gri
 @export var length := 0.1
 ## Scopes black out everything outside the lens while aiming.
 @export var scope_overlay := false
+## Ammunition: the colour of the shells.
+@export var color := Color(0.62, 0.12, 0.09)
 
 ## Position within its slot, assigned by WeaponDB at load. 0 is "none".
 var index := 0
