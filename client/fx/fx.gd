@@ -12,6 +12,10 @@ const MAX_PUFFS := 24
 const MAX_MARKS := 64
 const MAX_BLASTS := 4
 const BLAST_FLASH := 0.24 ## seconds the fireball lasts
+const MAX_SHATTERS := 6 ## windows breaking at once
+const MAX_SHARDS := 180 ## pieces per window
+const SHARD := 0.24 ## metres: about how big a piece of a small window is
+const SHATTER_LIFE := 7.0 ## seconds the pieces lie there
 
 var client: GameClient
 
@@ -26,6 +30,9 @@ var _tracer_mat: StandardMaterial3D
 var _enabled := true
 var _blasts: Array = [] # [fireball, its material, debris, smoke, scorch, age]
 var _blast_i := 0
+var _shatters: Array = [] # [MultiMeshInstance3D, its material, age]
+var _shatter_i := 0
+var _rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
@@ -85,6 +92,7 @@ func _ready() -> void:
 		add_child(m)
 		_marks.append(m)
 	_build_blasts()
+	_build_shatters()
 
 
 func _build_blasts() -> void:
@@ -222,6 +230,129 @@ func _step_blasts(delta: float) -> void:
 		mat.albedo_color = Color(1.0, lerpf(0.85, 0.4, u), lerpf(0.55, 0.1, u), (1.0 - u) * 0.9)
 
 
+func _build_shatters() -> void:
+	# One triangle. Every piece of glass is this, stretched to its own shape.
+	var verts := PackedVector3Array([Vector3(-1.0 / 3.0, -1.0 / 3.0, 0.0), Vector3(2.0 / 3.0, -1.0 / 3.0, 0.0), Vector3(-1.0 / 3.0, 2.0 / 3.0, 0.0)])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3.BACK, Vector3.BACK, Vector3.BACK])
+	var shard := ArrayMesh.new()
+	shard.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	for i in MAX_SHATTERS:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = shard
+		mm.instance_count = MAX_SHARDS
+		mm.visible_instance_count = 0
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://client/fx/shatter.gdshader")
+		mat.set_shader_parameter("life", SHATTER_LIFE)
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visible = false
+		add_child(mi)
+		_shatters.append([mi, mat, 99.0])
+
+
+## `pane` breaking where something hit it at `at`, travelling along `along`.
+## The pane is cut into triangles exactly where it stood and each is let go
+## with its own push: hard next to the hit, hardly at all far from it, those
+## last. The shader then does all the falling (see shatter.gdshader).
+func shatter(pane: GlassPane, at: Vector3, along: Vector3) -> void:
+	if not _enabled:
+		return
+	var u := pane.along()
+	var n := pane.normal()
+	_shatter_at(pane.position, u, n, pane.width(), pane.size.y, at, along)
+
+
+func _shatter_at(centre: Vector3, u: Vector3, n: Vector3, width: float, height: float, at: Vector3, along: Vector3) -> void:
+	var slot: Array = _shatters[_shatter_i]
+	_shatter_i = (_shatter_i + 1) % MAX_SHATTERS
+	var mi: MultiMeshInstance3D = slot[0]
+	var mat: ShaderMaterial = slot[1]
+	var mm := mi.multimesh
+	var cell := maxf(SHARD, sqrt(width * height * 2.0 / MAX_SHARDS))
+	var nx := maxi(int(width / cell), 2)
+	var ny := maxi(int(height / cell), 2)
+	while nx * ny * 2 > MAX_SHARDS:
+		if nx > ny:
+			nx -= 1
+		else:
+			ny -= 1
+	# Corners of the pieces: a grid with everything but the rim pushed about.
+	var pts := PackedVector2Array()
+	for j in ny + 1:
+		for i in nx + 1:
+			var p := Vector2((float(i) / nx - 0.5) * width, (float(j) / ny - 0.5) * height)
+			if i > 0 and i < nx:
+				p.x += _rng.randf_range(-0.38, 0.38) * width / nx
+			if j > 0 and j < ny:
+				p.y += _rng.randf_range(-0.38, 0.38) * height / ny
+			pts.append(p)
+	var push := along.normalized() if along.length_squared() > 0.0001 else n
+	var hit := Vector2((at - centre).dot(u), at.y - centre.y)
+	var count := 0
+	for j in ny:
+		for i in nx:
+			var a := pts[j * (nx + 1) + i]
+			var b := pts[j * (nx + 1) + i + 1]
+			var c := pts[(j + 1) * (nx + 1) + i + 1]
+			var d := pts[(j + 1) * (nx + 1) + i]
+			var tris: Array = [[a, b, c], [a, c, d]] if _rng.randf() < 0.5 else [[b, c, d], [b, d, a]]
+			for tri: Array in tris:
+				var p0: Vector2 = tri[0]
+				var e1: Vector2 = tri[1] - p0
+				var e2: Vector2 = tri[2] - p0
+				var mid := p0 + (e1 + e2) / 3.0
+				var away := mid - hit
+				var far := away.length()
+				var near := exp(-far * 1.7)
+				var vel := push * (1.0 + 6.5 * near * _rng.randf_range(0.5, 1.2))
+				vel += n * _rng.randf_range(-0.7, 0.7)
+				vel += (u * away.x + Vector3.UP * away.y) / maxf(far, 0.05) * _rng.randf_range(0.2, 1.6) * (0.3 + near)
+				var wait := minf(far * 0.055, 0.26) * _rng.randf_range(0.5, 1.1)
+				mm.set_instance_transform(count, Transform3D(
+						Basis(u * e1.x + Vector3.UP * e1.y, u * e2.x + Vector3.UP * e2.y, n),
+						centre + u * mid.x + Vector3.UP * mid.y))
+				mm.set_instance_custom_data(count, Color(vel.x, vel.y, vel.z, wait))
+				count += 1
+	mm.visible_instance_count = count
+	# Pieces come to rest on whatever is below each side of the window.
+	var low := centre + Vector3(0.0, -height * 0.5 + 0.1, 0.0)
+	for side: float in [1.0, -1.0]:
+		var from := low + n * side * 0.75
+		var ground := low.y - 30.0
+		if client and client.probe:
+			var below := client.probe.ray(from, from + Vector3(0.0, -30.0, 0.0))
+			if not below.is_empty():
+				ground = below.position.y
+		mat.set_shader_parameter("ground_front" if side > 0.0 else "ground_back", ground)
+	mat.set_shader_parameter("front", n)
+	mat.set_shader_parameter("age", 0.0)
+	mi.custom_aabb = AABB(centre - Vector3(10.0, 12.0, 10.0), Vector3(20.0, 16.0, 20.0))
+	mi.visible = true
+	slot[2] = 0.0
+
+
+func _step_shatters(delta: float) -> void:
+	for slot: Array in _shatters:
+		var age: float = slot[2]
+		if age > SHATTER_LIFE:
+			continue
+		age += delta
+		slot[2] = age
+		var mi: MultiMeshInstance3D = slot[0]
+		if age > SHATTER_LIFE:
+			mi.visible = false
+		else:
+			slot[1].set_shader_parameter("age", age)
+
+
 ## Show one of each effect at `at` so their shaders are compiled before the
 ## first real shot needs them. Call `end_prewarm` a few frames later.
 func prewarm(at: Vector3) -> void:
@@ -231,6 +362,8 @@ func prewarm(at: Vector3) -> void:
 	_blasts[0][4].global_position = at + Vector3(0.0, -0.4, 0.0)
 	_blasts[0][4].visible = true
 	_blast_i = 0
+	_shatter_at(at, Vector3.RIGHT, Vector3.BACK, 0.8, 0.5, at, Vector3.FORWARD)
+	_shatter_i = 0
 	_tracer_nodes[0].global_position = at
 	_tracer_nodes[0].visible = true
 	_marks[0].global_position = at + Vector3(0.4, 0.0, 0.0)
@@ -243,6 +376,8 @@ func end_prewarm() -> void:
 		return
 	_marks[0].visible = false
 	_blasts[0][4].visible = false
+	_shatters[0][0].visible = false
+	_shatters[0][2] = 99.0
 	# Slot 0 may have gone to a real bullet in the meantime; leave that alone.
 	if _tracer_free.has(0):
 		_tracer_nodes[0].visible = false
@@ -263,6 +398,7 @@ func _process(delta: float) -> void:
 	if not _enabled:
 		return
 	_step_blasts(delta)
+	_step_shatters(delta)
 	if _live.is_empty():
 		return
 	var i := 0
@@ -293,6 +429,9 @@ func _process(delta: float) -> void:
 					hit_player = true
 					b.dead = true
 		b.distance += stop
+		if seg > 0.0001 and not client.map.panes.is_empty():
+			for found: Array in client.probe.glass_between(from, from + (to - from) * (stop / seg)):
+				client.shatter(found[0].index, found[1], b.vel)
 		if b.dead:
 			if seg > 0.0001 and (hit_player or hit_normal != Vector3.ZERO):
 				var at := from + (to - from) / seg * stop

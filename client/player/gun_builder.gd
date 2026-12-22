@@ -1,17 +1,40 @@
 class_name GunBuilder
 extends RefCounted
-## Builds a placeholder gun out of boxes and cylinders from the numbers in a
-## WeaponDef, with whatever attachments that definition carries. The gun points
-## down -Z with its origin at the grip.
+## Builds every gun from the numbers in its WeaponDef, with whatever
+## attachments that definition carries. The gun points down -Z with its origin
+## at the grip.
+##
+## The shapes are side views: a receiver, a stock, a grip and a magazine are
+## outlines given a width (see GunMesh). Everything that does not move is one
+## mesh and each moving part is another, so a gun costs about five draw calls
+## however much detail it has. Meshes are built once per weapon and shared.
 ##
 ## The contract the viewmodel and the player figure animate against, which a
 ## hand-made model_scene has to provide too:
-##   nodes  "Mag", "Muzzle", and optionally "Pump" or "Bolt" for guns worked by hand
+##   nodes  "Mag"      the magazine, a revolver's cylinder, or the shells in
+##                     the hand of a gun loaded one at a time. Its origin is
+##                     where it goes in. "Mag/Rounds" are the cartridges, on
+##                     guns where they come and go by themselves.
+##          "Muzzle"   where the shot comes out
+##          and any of these that the gun has:
+##          "Handle"   the charging handle, on the left; pulled back
+##          "Slide"    a pistol's slide; moves back with each shot
+##          "Pump"     a fore-end worked by hand
+##          "Bolt"     a bolt handle on the right; turned up and pulled back
+##          "Cover"    a feed cover hinged at its front edge
+##          "Barrels"  the front half of a gun that breaks open, at its hinge
 ##   meta   "sight_height"  where the eye lines up when aiming
-##          "support"       where the other hand holds on (only with a grip fitted)
+##          "support"       where the other hand holds on
+##          "slide_travel"  how far a Slide goes back
 
+const BRASS := Color(0.78, 0.58, 0.26)
+const COPPER := Color(0.66, 0.36, 0.2)
+const HOLE := Color(0.02, 0.02, 0.024)
+const SHELL_RED := Color(0.62, 0.12, 0.09)
+
+static var _bodies := {}
+static var _fitted := {}
 static var _materials := {}
-static var _tubes := {}
 
 
 static func build(def: WeaponDef) -> Node3D:
@@ -23,94 +46,900 @@ static func build(def: WeaponDef) -> Node3D:
 		return _knife(def)
 	if def.slot_type == WeaponDef.SLOT_GRENADE:
 		return grenade(def)
+	var body: Dictionary = body_of(def)
+	var fit: Dictionary = _fittings(def, body)
 	var gun := Node3D.new()
 	gun.name = "Gun"
-	var body_mat := _mat(def.color_body, 0.55)
-	var accent_mat := _mat(def.color_accent, 0.45)
-	var dark_mat := _mat(def.color_body.darkened(0.45), 0.7)
-
-	var b := def.body_size
-	var front := -(b.z - 0.09) # z of the body's front face
-	var long_gun := def.stock_length > 0.0
-	_box(gun, "Body", Vector3(0.0, b.y * 0.5, front * 0.5 + 0.045), b, body_mat)
-	var grip := _box(gun, "Grip", Vector3(0.0, -0.045, 0.03), Vector3(b.x * 0.85, 0.1, 0.045), dark_mat)
-	grip.rotation.x = deg_to_rad(-14.0)
-	# Accent panel along the receiver.
-	_box(gun, "Accent", Vector3(0.0, b.y * 0.55, front * 0.5 + 0.02), Vector3(b.x + 0.004, b.y * 0.28, b.z * 0.42), accent_mat)
-
-	# Barrel, with a handguard on anything long enough to need one.
-	var barrel_y := b.y * 0.62
-	var barrel_len := def.barrel_length
-	if def.barrel != null and def.barrel.shape == 3:
-		barrel_len += def.barrel.length
-	var handguard := 0.0
-	if barrel_len > 0.0:
-		_cylinder(gun, "Barrel", Vector3(0.0, barrel_y, front - barrel_len * 0.5), def.barrel_radius, barrel_len, dark_mat)
-		if def.barrel_length > 0.2:
-			handguard = def.barrel_length * 0.62
-			var hg_size := Vector3(b.x * 0.9, b.y * 0.62, handguard)
-			var hg_pos := Vector3(0.0, b.y * 0.56, front - handguard * 0.5)
-			if def.action == WeaponDef.ACTION_PUMP:
-				# The fore-end slides, so it is its own node, a little shorter and fatter.
-				var pump := Node3D.new()
-				pump.name = "Pump"
-				pump.position = hg_pos + Vector3(0.0, -b.y * 0.2, -handguard * 0.12)
-				gun.add_child(pump)
-				_box(pump, "PumpMesh", Vector3.ZERO, Vector3(b.x * 1.05, b.y * 0.6, handguard * 0.55), dark_mat)
-			else:
-				_box(gun, "Handguard", hg_pos, hg_size, body_mat)
-	var muzzle_z := front - barrel_len
-	if def.barrel != null:
-		muzzle_z = _muzzle_device(gun, def, Vector3(0.0, barrel_y, muzzle_z), dark_mat)
-
-	if long_gun:
-		_box(gun, "Stock", Vector3(0.0, b.y * 0.42, 0.09 + def.stock_length * 0.5), Vector3(b.x * 0.75, b.y * 0.7, def.stock_length), body_mat)
-		_box(gun, "Butt", Vector3(0.0, b.y * 0.36, 0.09 + def.stock_length), Vector3(b.x * 0.95, b.y * 1.05, 0.025), dark_mat)
-
-	_magazine(gun, def, front, accent_mat, dark_mat)
-
-	if def.action == WeaponDef.ACTION_BOLT:
-		var bolt := Node3D.new()
-		bolt.name = "Bolt"
-		bolt.position = Vector3(b.x * 0.5, b.y * 0.78, front * 0.2)
-		gun.add_child(bolt)
-		_box(bolt, "BoltArm", Vector3(0.02, -0.004, 0.0), Vector3(0.04, 0.009, 0.011), accent_mat)
-		_box(bolt, "BoltKnob", Vector3(0.043, -0.012, 0.0), Vector3(0.018, 0.018, 0.018), accent_mat)
-
-	# Sights. sight_height is where the eye lines up when aiming.
-	var sight_y := b.y + 0.018
-	if def.sight != null:
-		sight_y = _optic(gun, def, front, dark_mat)
-	else:
-		_box(gun, "RearSightL", Vector3(-0.011, sight_y - 0.004, 0.02), Vector3(0.008, 0.02, 0.012), dark_mat)
-		_box(gun, "RearSightR", Vector3(0.011, sight_y - 0.004, 0.02), Vector3(0.008, 0.02, 0.012), dark_mat)
-		var fz := front - (def.barrel_length * 0.55 if def.barrel_length > 0.2 else -0.02)
-		_box(gun, "FrontSight", Vector3(0.0, sight_y - 0.006, fz), Vector3(0.005, 0.024, 0.008), _emissive(def.color_accent.lightened(0.2)))
-	gun.set_meta("sight_height", sight_y)
-
-	if def.grip != null and long_gun:
-		var under := b.y * 0.25 if handguard > 0.0 else 0.0
-		var gz := front - handguard * 0.45 if handguard > 0.0 else front + 0.035
-		var hold := Vector3(-0.004, under - 0.045, gz)
-		match def.grip.shape:
-			1: # angled: a wedge sloping back towards the trigger
-				var wedge := _box(gun, "ForeGrip", Vector3(0.0, under - 0.024, gz), Vector3(0.028, 0.034, 0.1), dark_mat)
-				wedge.rotation.x = deg_to_rad(24.0)
-				hold = Vector3(-0.004, under - 0.03, gz)
-			2: # stubby
-				_box(gun, "ForeGrip", Vector3(0.0, under - 0.026, gz), Vector3(0.032, 0.052, 0.036), dark_mat)
-				hold = Vector3(-0.004, under - 0.03, gz)
-			_: # vertical
-				_box(gun, "ForeGrip", Vector3(0.0, under - 0.045, gz), Vector3(0.027, 0.09, 0.03), dark_mat)
-		_box(gun, "ForeGripRail", Vector3(0.0, under - 0.004, gz), Vector3(0.022, 0.008, 0.06), dark_mat)
-		gun.set_meta("support", hold)
-
+	_show(gun, "Body", body.mesh)
+	for part: Dictionary in body.parts:
+		var node := _show(gun, part.name, part.mesh)
+		node.position = part.at
+		node.rotation = part.get("turned", Vector3.ZERO)
+		node.visible = part.get("shown", true)
+		if part.has("rounds"):
+			_show(node, "Rounds", part.rounds)
+	if not fit.mesh.get_surface_count() == 0:
+		_show(gun, "Fittings", fit.mesh)
+	if fit.sights != null:
+		var holder: Node3D = gun.get_node(NodePath(body.sights_on))
+		var sights := _show(holder, "Sights", fit.sights)
+		sights.position = -holder.position
 	var muzzle := Marker3D.new()
 	muzzle.name = "Muzzle"
-	muzzle.position = Vector3(0.0, barrel_y, muzzle_z - 0.01)
+	muzzle.position = fit.muzzle
 	gun.add_child(muzzle)
+	gun.set_meta("sight_height", fit.sight_height)
+	gun.set_meta("support", fit.support)
+	gun.set_meta("slide_travel", body.get("slide_travel", 0.0))
 	return gun
 
+
+## The parts of `def` that are the same whatever is fitted to it. Built the
+## first time they are asked for; ask early to have them ready.
+static func body_of(def: WeaponDef) -> Dictionary:
+	var key := "%d|%s" % [def.id, def.display_name]
+	if not _bodies.has(key):
+		match def.mag_kind():
+			WeaponDef.MAG_CYLINDER:
+				_bodies[key] = _revolver(def)
+			WeaponDef.MAG_BREAK:
+				_bodies[key] = _break_action(def)
+			WeaponDef.MAG_TUBE:
+				_bodies[key] = _pump_gun(def)
+			_:
+				_bodies[key] = _long_gun(def) if def.stock_length > 0.0 else _pistol(def)
+	return _bodies[key]
+
+
+static func _show(parent: Node3D, node_name: String, mesh: Mesh) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = node_name
+	mi.mesh = mesh
+	parent.add_child(mi)
+	return mi
+
+
+static func _furniture(def: WeaponDef) -> Color:
+	return def.color_furniture if def.color_furniture.a > 0.0 else def.color_body.darkened(0.3)
+
+
+static func _finish(def: WeaponDef) -> Vector2:
+	return GunMesh.WOOD if def.wooden else GunMesh.POLYMER
+
+
+# ---------------------------------------------------------------- rifles, SMGs and machine guns
+
+static func _long_gun(def: WeaponDef) -> Dictionary:
+	var m := GunMesh.new()
+	var parts: Array = []
+	var w := def.body_size.x
+	var h := def.body_size.y
+	var front := -(def.body_size.z - 0.09)
+	var metal := def.color_body
+	var dark := metal.darkened(0.45)
+	var fur := _furniture(def)
+	var finish := _finish(def)
+	var bolt_gun := def.action == WeaponDef.ACTION_BOLT
+	var belt := def.mag_kind() == WeaponDef.MAG_BELT
+	var mag := def.mag_dims
+	var mag_z := front * 0.42
+	var half_well := mag.z * 0.5 + 0.007
+	var sights_on := "."
+
+	# --- receiver
+	if bolt_gun:
+		# A round action lying in a stock that runs on past it as the fore-end.
+		m.paint(metal, GunMesh.STEEL)
+		m.rod(Vector3(0.0, h * 0.66, 0.075), Vector3(0.0, h * 0.66, front), h * 0.27, 12)
+		m.paint(fur, finish)
+		m.side([Vector2(0.085, h * 0.12), Vector2(0.085, h * 0.55), Vector2(front - 0.01, h * 0.58), Vector2(front - 0.01, h * 0.1),
+				Vector2(mag_z - half_well - 0.02, h * 0.02), Vector2(mag_z - half_well, -0.012), Vector2(mag_z + half_well, -0.012),
+				Vector2(mag_z + half_well + 0.01, h * 0.06)], w * 0.86, 0.007)
+	else:
+		m.paint(metal, GunMesh.METAL)
+		match def.receiver_style:
+			1: # stepped: tall over the action, lower in front
+				m.side([Vector2(0.088, h * 0.44), Vector2(0.088, h * 0.76), Vector2(0.055, h * 0.92), Vector2(front * 0.6, h * 0.92),
+						Vector2(front * 0.68, h * 0.84), Vector2(front, h * 0.84), Vector2(front, h * 0.42)], w * 0.86, 0.005)
+				m.box(Vector3(0.0, h * 0.89, front * 0.8), Vector3(0.02, h * 0.1, -front * 0.4))
+			2: # boxy: one straight-sided housing
+				m.side([Vector2(0.09, h * 0.4), Vector2(0.09, h * 0.86), Vector2(0.078, h * 0.93), Vector2(front + 0.012, h * 0.93),
+						Vector2(front, h * 0.82), Vector2(front, h * 0.36)], w * 0.94, 0.006)
+			_:
+				if belt:
+					m.side([Vector2(0.088, h * 0.4), Vector2(0.088, h * 0.8), Vector2(0.07, h * 0.86), Vector2(0.035, h * 0.86), Vector2(0.03, h * 0.7),
+							Vector2(front, h * 0.7), Vector2(front, h * 0.3)], w * 0.92, 0.005)
+				else:
+					m.side([Vector2(0.088, h * 0.44), Vector2(0.088, h * 0.84), Vector2(0.074, h * 0.93), Vector2(front + 0.008, h * 0.93),
+							Vector2(front, h * 0.87), Vector2(front, h * 0.42)], w * 0.82, 0.005)
+		# The lower half: grip housing, trigger bay and the well the magazine goes into.
+		m.paint(metal.darkened(0.12), GunMesh.METAL)
+		m.side([Vector2(0.082, h * 0.5), Vector2(0.082, h * 0.24), Vector2(0.055, h * 0.04), Vector2(mag_z + half_well + 0.012, h * 0.04),
+				Vector2(mag_z + half_well, -0.02), Vector2(mag_z - half_well, -0.026), Vector2(mag_z - half_well - 0.01, h * 0.16),
+				Vector2(front + 0.018, h * 0.28), Vector2(front + 0.018, h * 0.5)], w * 0.74, 0.004)
+
+	# --- the opening spent cases leave by, on the right
+	var port_z := front * 0.34
+	var right := w * (0.47 if def.receiver_style == 2 or belt else 0.41)
+	if bolt_gun:
+		m.paint(HOLE, GunMesh.POLYMER)
+		m.box(Vector3(h * 0.17, h * 0.8, port_z), Vector3(h * 0.14, h * 0.2, 0.085), 0.0, Vector3(0.0, 0.0, deg_to_rad(-42.0)))
+	else:
+		m.paint(HOLE, GunMesh.POLYMER)
+		m.box(Vector3(right, h * 0.69, port_z), Vector3(0.0022, h * 0.2, 0.072))
+		m.paint(Color(0.5, 0.51, 0.53), GunMesh.STEEL)
+		m.box(Vector3(right, h * 0.69, port_z + 0.012), Vector3(0.0034, h * 0.13, 0.044))
+		m.paint(metal.darkened(0.2), GunMesh.METAL)
+		m.box(Vector3(right, h * 0.55, port_z), Vector3(0.006, 0.006, 0.08), 0.002) # its cover, open
+		m.side([Vector2(port_z + 0.04, h * 0.6), Vector2(port_z + 0.058, h * 0.62), Vector2(port_z + 0.04, h * 0.8)], 0.012, 0.002, right - 0.002)
+
+	# --- pins, selector and trigger
+	m.paint(dark, GunMesh.STEEL)
+	for at: Vector2 in [Vector2(0.062, 0.34), Vector2(-0.03, 0.26), Vector2(front + 0.035, 0.38)]:
+		m.rod(Vector3(-w * 0.39, h * at.y, at.x), Vector3(w * 0.39, h * at.y, at.x), 0.0036, 8)
+	m.paint(def.color_accent, GunMesh.POLYMER)
+	m.box(Vector3(-w * 0.38, h * 0.33, 0.022), Vector3(0.006, 0.006, 0.02), 0.001, Vector3(0.5, 0.0, 0.0))
+	_trigger(m, def, mag_z + half_well if not bolt_gun else mag_z + half_well + 0.012, dark)
+	if def.stock_style != 3 and not (bolt_gun and def.stock_style == 0):
+		m.paint(fur, finish)
+		m.side(_grip_outline(h), w * 0.62, 0.007)
+
+	# --- barrel, gas block and handguard
+	var barrel_y := h * 0.62
+	var len := def.barrel_length
+	var guard := 0.0
+	m.paint(dark, GunMesh.STEEL)
+	m.rod(Vector3(0.0, barrel_y, front + 0.01), Vector3(0.0, barrel_y, front - len), def.barrel_radius * (1.15 if bolt_gun else 1.0), 10, def.barrel_radius)
+	if len > 0.2:
+		guard = len * (0.5 if bolt_gun else 0.62)
+	elif len > 0.0:
+		guard = len * 0.6
+	if bolt_gun:
+		m.paint(fur, finish)
+		m.side([Vector2(front - 0.008, h * 0.1), Vector2(front - 0.008, h * 0.58), Vector2(front - guard + 0.02, h * 0.52), Vector2(front - guard, h * 0.42),
+				Vector2(front - guard + 0.012, h * 0.2)], w * 0.8, 0.008)
+	else:
+		_guard(m, def, front, guard, barrel_y, dark)
+		if len > 0.2:
+			m.paint(dark, GunMesh.STEEL)
+			m.box(Vector3(0.0, barrel_y + 0.005, front - guard - 0.014), Vector3(def.barrel_radius * 2.5, def.barrel_radius * 3.4, 0.026), 0.003)
+
+	# --- rail along the top
+	m.paint(dark, GunMesh.METAL)
+	var rail_back := 0.03 if belt else 0.066
+	var rail_front := front * 0.7 if belt else (front * 0.92 if bolt_gun or def.receiver_style == 1 else front - (guard if def.guard_style == 0 else 0.0))
+	var top := GunMesh.new() if belt else m
+	if belt:
+		top.paint(dark, GunMesh.METAL)
+	_rail(top, h, rail_back, rail_front)
+	if belt:
+		# The feed cover carries the rail and everything on it.
+		var hinge := Vector3(0.0, h * 0.72, front * 0.74)
+		top.paint(metal, GunMesh.METAL)
+		top.side([Vector2(0.034, h * 0.71), Vector2(0.03, h * 0.93), Vector2(front * 0.68, h * 0.93), Vector2(front * 0.74, h * 0.72)], w * 0.9, 0.005)
+		parts.append({"name": "Cover", "mesh": top.moved(-hinge).commit(), "at": hinge})
+		sights_on = "Cover"
+		m.paint(HOLE, GunMesh.POLYMER)
+		m.box(Vector3(0.0, h * 0.702, mag_z), Vector3(w * 0.7, 0.002, 0.075))
+
+	_stock(m, def, h, w, fur, finish, dark)
+	if def.bipod:
+		_bipod(m, def, front, guard, barrel_y, dark)
+
+	# --- charging handle or bolt
+	if bolt_gun:
+		var bolt := GunMesh.new()
+		bolt.paint(Color(0.62, 0.63, 0.66), GunMesh.STEEL)
+		bolt.rod(Vector3(0.0, 0.0, 0.035), Vector3(0.0, 0.0, -0.06), h * 0.17, 10)
+		bolt.rod(Vector3(h * 0.1, 0.0, 0.0), Vector3(h * 0.27 + 0.034, -0.024, 0.008), 0.0055, 8)
+		bolt.paint(dark, GunMesh.POLYMER)
+		bolt.rod(Vector3(h * 0.27 + 0.026, -0.019, 0.006), Vector3(h * 0.27 + 0.05, -0.036, 0.012), 0.0115, 10, 0.0095)
+		parts.append({"name": "Bolt", "mesh": bolt.commit(), "at": Vector3(0.0, h * 0.66, 0.036)})
+	else:
+		var left := -w * (0.47 if def.receiver_style == 2 or belt else 0.41)
+		var hy := h * (0.6 if belt else 0.79)
+		m.paint(HOLE, GunMesh.POLYMER)
+		m.box(Vector3(left, hy, front * 0.42), Vector3(0.002, 0.006, 0.105))
+		var handle := GunMesh.new()
+		handle.paint(dark, GunMesh.STEEL)
+		handle.rod(Vector3(0.004, 0.0, 0.0), Vector3(-0.021, 0.0, 0.004), 0.0046, 8)
+		handle.rod(Vector3(-0.016, 0.0, 0.003), Vector3(-0.027, 0.0, 0.005), 0.0066, 8)
+		parts.append({"name": "Handle", "mesh": handle.commit(), "at": Vector3(left, hy, front * 0.42 - 0.045)})
+
+	# --- magazine
+	var held := GunMesh.new()
+	match def.mag_kind():
+		WeaponDef.MAG_DRUM:
+			_drum(held, mag, fur.darkened(0.2), def.color_accent)
+		WeaponDef.MAG_BELT:
+			_belt_box(held, mag, w, h, fur, def.color_accent)
+		_:
+			_box_mag(held, mag, def.mag_curve, dark if bolt_gun or def.wooden else fur.darkened(0.25), def.color_accent)
+	var tilt := 0.0 if def.mag_kind() != WeaponDef.MAG_BOX or bolt_gun else deg_to_rad(5.0)
+	parts.append({"name": "Mag", "mesh": held.commit(), "at": Vector3(0.0, -0.004 if def.mag_kind() == WeaponDef.MAG_BOX else -0.016, mag_z), "turned": Vector3(tilt, 0.0, 0.0)})
+
+	# Where a fore-grip hangs from.
+	var under := 0.0
+	if guard > 0.0:
+		under = barrel_y - minf(h * 0.24, w * 0.44) + 0.002 if def.guard_style == 2 else h * 0.24
+	return {"mesh": m.commit(), "parts": parts, "sights_on": sights_on, "guard": guard, "front": front, "barrel_y": barrel_y, "under": under,
+			"support": Vector3(-0.012, h * 0.1, front - len * 0.22)}
+
+
+static func _grip_outline(h: float) -> Array:
+	return [Vector2(-0.013, h * 0.1), Vector2(0.056, h * 0.1), Vector2(0.056, 0.0), Vector2(0.067, -0.04), Vector2(0.083, -0.098),
+			Vector2(0.079, -0.106), Vector2(0.041, -0.112), Vector2(0.026, -0.072), Vector2(0.018, -0.045), Vector2(0.004, -0.02), Vector2(-0.012, -0.008)]
+
+
+## Trigger, and the guard round it from the grip to `reach`.
+static func _trigger(m: GunMesh, def: WeaponDef, reach: float, dark: Color) -> void:
+	var fore := minf(reach, -0.045)
+	m.paint(dark, GunMesh.METAL)
+	m.strip([Vector2(0.004, -0.026), Vector2(-0.012, -0.036), Vector2(fore + 0.014, -0.036), Vector2(fore, -0.022), Vector2(fore, 0.006)], 0.013, 0.0036)
+	m.paint(Color(0.42, 0.43, 0.45), GunMesh.STEEL)
+	m.strip([Vector2(-0.026, 0.008), Vector2(-0.024, -0.008), Vector2(-0.028, -0.02), Vector2(-0.034, -0.026)], 0.0065, 0.0046)
+
+
+static func _rail(m: GunMesh, h: float, back: float, front: float) -> void:
+	var tooth := 0.0125
+	m.box(Vector3(0.0, h * 0.955, (back + front) * 0.5), Vector3(0.0155, h * 0.06, back - front))
+	var n := int((back - front) / tooth)
+	for i in n:
+		var z := back - (i + 0.5) * tooth
+		m.along([Vector2(-0.0085, h - 0.0045), Vector2(-0.0108, h - 0.002), Vector2(-0.0085, h), Vector2(0.0085, h), Vector2(0.0108, h - 0.002), Vector2(0.0085, h - 0.0045)],
+				z + 0.0034, z - 0.0034)
+
+
+static func _guard(m: GunMesh, def: WeaponDef, front: float, length: float, y: float, dark: Color) -> void:
+	if length <= 0.0:
+		return
+	var w := def.body_size.x
+	var h := def.body_size.y
+	var fur := _furniture(def)
+	var end := front - length
+	match def.guard_style:
+		1: # smooth: a rounded wooden or moulded fore-end, slimmer towards the muzzle
+			m.paint(fur, _finish(def))
+			m.side([Vector2(front + 0.002, h * 0.2), Vector2(front + 0.002, h * 0.8), Vector2(front - 0.02, h * 0.88), Vector2(end + 0.01, h * 0.84),
+					Vector2(end, h * 0.76), Vector2(end, h * 0.4), Vector2(end + 0.02, h * 0.3)], w * 0.86, 0.01)
+			m.paint(HOLE, GunMesh.POLYMER)
+			for i in 3:
+				m.box(Vector3(0.0, h * 0.68, front - length * (0.3 + 0.2 * i)), Vector3(w * 0.868, h * 0.07, length * 0.11))
+		2: # vented: a round steel jacket with holes down it
+			var r := minf(h * 0.24, w * 0.44)
+			m.paint(dark.lightened(0.05), GunMesh.STEEL)
+			m.rod(Vector3(0.0, y, front + 0.002), Vector3(0.0, y, end), r, 12)
+			m.paint(HOLE, GunMesh.POLYMER)
+			var n := maxi(int(length / 0.036), 2)
+			for i in n:
+				var z := front - length * (i + 0.5) / n
+				for a: float in [0.0, 60.0, 120.0]:
+					m.box(Vector3(0.0, y, z), Vector3(r * 2.02, r * 0.42, length / n * 0.5), 0.0, Vector3(0.0, 0.0, deg_to_rad(a)))
+		_: # slotted: eight-sided with cooling slots, and the rail runs on along it
+			m.paint(fur, _finish(def))
+			var x := w * 0.45
+			var lo := h * 0.24
+			var hi := h * 0.92
+			m.along([Vector2(-x, lo + 0.016), Vector2(-x + 0.012, lo), Vector2(x - 0.012, lo), Vector2(x, lo + 0.016), Vector2(x, hi - 0.018), Vector2(x - 0.014, hi),
+					Vector2(-x + 0.014, hi), Vector2(-x, hi - 0.018)], front + 0.002, end, 0.003)
+			m.paint(HOLE, GunMesh.POLYMER)
+			var n := maxi(int(length / 0.042), 2)
+			for i in n:
+				var z := front - length * (i + 0.5) / n
+				m.box(Vector3(0.0, h * 0.58, z), Vector3(x * 2.0 + 0.0012, h * 0.13, length / n * 0.66))
+				m.box(Vector3(0.0, lo, z), Vector3(w * 0.3, 0.0012, length / n * 0.6))
+
+
+static func _stock(m: GunMesh, def: WeaponDef, h: float, w: float, fur: Color, finish: Vector2, dark: Color) -> void:
+	var s := def.stock_length
+	if s <= 0.0:
+		return
+	var end := 0.09 + s
+	var pad := Color(0.07, 0.07, 0.075)
+	match def.stock_style:
+		1: # adjustable: a sleeve that slides on a tube
+			m.paint(dark, GunMesh.METAL)
+			m.rod(Vector3(0.0, h * 0.62, 0.08), Vector3(0.0, h * 0.62, 0.09 + s * 0.8), 0.0145, 12)
+			m.rod(Vector3(0.0, h * 0.62, 0.086), Vector3(0.0, h * 0.62, 0.098), 0.02, 12)
+			m.paint(fur, finish)
+			m.side([Vector2(0.09 + s * 0.3, h * 0.42), Vector2(0.09 + s * 0.3, h * 0.8), Vector2(0.09 + s * 0.36, h * 0.88), Vector2(end - 0.012, h * 0.88), Vector2(end - 0.012, -h * 0.34),
+					Vector2(end - 0.05, -h * 0.34), Vector2(0.09 + s * 0.62, h * 0.18)], w * 0.64, 0.006)
+			m.paint(HOLE, GunMesh.POLYMER)
+			m.side([Vector2(end - 0.034, h * 0.28), Vector2(end - 0.034, -h * 0.12), Vector2(end - 0.046, -h * 0.12), Vector2(end - 0.085, h * 0.28)], w * 0.645)
+		2: # skeleton: a frame with nothing in the middle
+			m.paint(fur, finish)
+			m.side([Vector2(0.084, h * 0.5), Vector2(0.084, h * 0.8), Vector2(end - 0.012, h * 0.92), Vector2(end - 0.012, h * 0.66)], w * 0.56, 0.006)
+			m.side([Vector2(0.084, h * 0.2), Vector2(0.084, h * 0.5), Vector2(end - 0.012, -h * 0.12), Vector2(end - 0.012, -h * 0.36)], w * 0.4, 0.005)
+			m.side([Vector2(end - 0.034, -h * 0.36), Vector2(end - 0.034, h * 0.9), Vector2(end - 0.01, h * 0.9), Vector2(end - 0.01, -h * 0.36)], w * 0.6, 0.005)
+			m.side([Vector2(0.09 + s * 0.34, h * 0.86), Vector2(0.09 + s * 0.38, h * 1.08), Vector2(0.09 + s * 0.78, h * 1.12), Vector2(0.09 + s * 0.82, h * 0.9)], w * 0.5, 0.007)
+		3: # thumbhole: the grip is part of the stock
+			m.paint(fur, finish)
+			m.side([Vector2(0.03, h * 0.12), Vector2(0.03, h * 0.6), Vector2(0.12, h * 0.68), Vector2(0.09 + s * 0.4, h * 0.94), Vector2(end - 0.012, h * 0.94), Vector2(end - 0.012, h * 0.3),
+					Vector2(0.09 + s * 0.46, h * 0.12)], w * 0.7, 0.009)
+			m.side([Vector2(-0.012, h * 0.12), Vector2(0.056, h * 0.14), Vector2(0.066, -0.03), Vector2(0.09, -0.085), Vector2(0.082, -0.102), Vector2(0.046, -0.104), Vector2(0.026, -0.065), Vector2(0.006, -0.022)], w * 0.66, 0.009)
+			m.side([Vector2(0.076, -0.082), Vector2(0.082, -0.103), Vector2(0.09 + s * 0.5, -h * 0.55), Vector2(end - 0.012, -h * 0.5), Vector2(end - 0.012, h * 0.34), Vector2(0.09 + s * 0.52, h * 0.2), Vector2(0.09 + s * 0.36, -h * 0.3)], w * 0.62, 0.008)
+		4: # wire: two bars and a plate
+			m.paint(dark, GunMesh.STEEL)
+			for x: float in [-1.0, 1.0]:
+				m.rod(Vector3(x * w * 0.3, h * 0.68, 0.075), Vector3(x * w * 0.3, h * 0.72, end - 0.006), 0.0045, 8)
+				m.rod(Vector3(x * w * 0.3, h * 0.72, end - 0.008), Vector3(x * w * 0.3, -h * 0.2, end - 0.008), 0.0045, 8)
+			m.box(Vector3(0.0, h * 0.62, 0.085), Vector3(w * 0.8, h * 0.4, 0.016), 0.003)
+			m.box(Vector3(0.0, h * 0.72, end - 0.03), Vector3(w * 0.6, 0.006, 0.012))
+		_ when def.action == WeaponDef.ACTION_BOLT: # one piece of wood from fore-end to butt
+			m.paint(fur, finish)
+			m.side([Vector2(-0.02, h * 0.06), Vector2(-0.012, -0.004), Vector2(0.008, -0.032), Vector2(0.034, -0.058), Vector2(0.062, -0.064), Vector2(0.095, -0.046), Vector2(0.15, -0.03),
+					Vector2(end - 0.012, -h * 0.72), Vector2(end - 0.012, h * 0.72), Vector2(0.09 + s * 0.42, h * 0.8), Vector2(0.09 + s * 0.22, h * 0.6), Vector2(0.1, h * 0.38),
+					Vector2(0.06, h * 0.56), Vector2(-0.02, h * 0.5)], w * 0.78, 0.01)
+		_: # fixed
+			m.paint(fur, finish)
+			m.side([Vector2(0.084, h * 0.16), Vector2(0.084, h * 0.78), Vector2(0.09 + s * 0.3, h * 0.84), Vector2(end - 0.012, h * 0.86), Vector2(end - 0.012, -h * 0.42),
+					Vector2(end - 0.04, -h * 0.42), Vector2(0.09 + s * 0.34, h * 0.1)], w * 0.68, 0.008)
+	m.paint(pad, GunMesh.POLYMER)
+	var low := -h * (0.24 if def.stock_style == 4 else (0.52 if def.stock_style == 3 else 0.44))
+	var high := h * 0.95
+	if def.stock_style == 0 and def.action == WeaponDef.ACTION_BOLT:
+		low = -h * 0.74
+		high = h * 0.74
+	m.side([Vector2(end - 0.013, low), Vector2(end - 0.013, high), Vector2(end + 0.004, high - 0.002), Vector2(end + 0.007, (low + high) * 0.5), Vector2(end + 0.004, low + 0.004)], w * 0.7, 0.004)
+
+
+static func _bipod(m: GunMesh, def: WeaponDef, front: float, guard: float, y: float, dark: Color) -> void:
+	var z := front - guard - 0.03
+	var under := y - def.barrel_radius - 0.008
+	m.paint(dark, GunMesh.STEEL)
+	m.box(Vector3(0.0, under, z), Vector3(0.036, 0.016, 0.02), 0.003)
+	for x: float in [-1.0, 1.0]:
+		# Folded back along the fore-end.
+		m.rod(Vector3(x * 0.016, under - 0.004, z), Vector3(x * 0.026, under - 0.026, z + minf(guard, 0.19)), 0.0048, 8)
+		m.box(Vector3(x * 0.026, under - 0.027, z + minf(guard, 0.19)), Vector3(0.012, 0.012, 0.022), 0.003)
+
+
+# ---------------------------------------------------------------- magazines
+
+## A box magazine hanging from its origin, bent forward by `curve` degrees.
+static func _box_mag(m: GunMesh, size: Vector3, curve: float, color: Color, accent: Color) -> void:
+	var segs := 6 if curve != 0.0 else 1
+	var at := Vector2(0.0, 0.018)
+	var fore: Array = []
+	var aft: Array = []
+	var rib_a: Array = []
+	var rib_b: Array = []
+	var angle := 0.0
+	var step := (size.y + 0.018) / segs
+	for i in segs + 1:
+		var across := Vector2(-cos(angle), sin(angle))
+		fore.append(at + across * size.z * 0.5)
+		aft.push_front(at - across * size.z * 0.5)
+		rib_a.append(at + across * size.z * 0.12)
+		rib_b.push_front(at - across * size.z * 0.2)
+		if i < segs:
+			angle += deg_to_rad(curve) / segs
+			at += Vector2(-sin(angle), -cos(angle)) * step
+	m.paint(color, GunMesh.POLYMER)
+	m.side(fore + aft, size.x, 0.003)
+	m.paint(color.lightened(0.06), GunMesh.POLYMER)
+	m.side(rib_a + rib_b, size.x + 0.0022, 0.001)
+	m.paint(color.darkened(0.25), GunMesh.POLYMER)
+	m.box(Vector3(0.0, at.y, at.x), Vector3(size.x + 0.005, 0.013, size.z + 0.007), 0.002, Vector3(angle, 0.0, 0.0))
+	m.paint(accent, GunMesh.POLYMER)
+	var band := at + Vector2(sin(angle), cos(angle)) * 0.014
+	m.box(Vector3(0.0, band.y, band.x), Vector3(size.x + 0.0026, 0.006, size.z + 0.0012), 0.0, Vector3(angle, 0.0, 0.0))
+	_cartridge(m, Vector3(0.0, 0.021, 0.0), size.z * 0.84, minf(size.x * 0.17, 0.0062))
+
+
+## One round lying along the gun, its case centred a little behind `at`.
+static func _cartridge(m: GunMesh, at: Vector3, length: float, r: float) -> void:
+	var back := at + Vector3(0.0, 0.0, length * 0.5)
+	var neck := back - Vector3(0.0, 0.0, length * 0.66)
+	m.paint(BRASS, GunMesh.BRASS)
+	m.rod(back, neck, r, 8)
+	m.paint(COPPER, GunMesh.BRASS)
+	m.rod(neck, at - Vector3(0.0, 0.0, length * 0.5), r * 0.8, 8, r * 0.15)
+
+
+static func _shell(m: GunMesh, a: Vector3, b: Vector3, r: float) -> void:
+	var split := a.lerp(b, 0.28)
+	m.paint(BRASS, GunMesh.BRASS)
+	m.rod(a, split, r * 1.04, 10)
+	m.rod(a, a.lerp(b, 0.03), r * 1.16, 10)
+	m.paint(SHELL_RED, GunMesh.POLYMER)
+	m.rod(split, b, r, 10)
+
+
+static func _drum(m: GunMesh, size: Vector3, color: Color, accent: Color) -> void:
+	var r := size.y * 0.5
+	var c := Vector3(0.0, -r - 0.012, 0.0)
+	m.paint(color, GunMesh.METAL)
+	m.box(Vector3(0.0, -0.002, 0.0), Vector3(size.x * 0.5, 0.05, size.z * 0.42), 0.003)
+	m.rod(c - Vector3(size.x * 0.5, 0.0, 0.0), c + Vector3(size.x * 0.5, 0.0, 0.0), r, 18)
+	for s: float in [-1.0, 1.0]:
+		var face := c + Vector3(s * size.x * 0.5, 0.0, 0.0)
+		m.paint(color.lightened(0.07), GunMesh.METAL)
+		m.rod(face, face + Vector3(s * 0.004, 0.0, 0.0), r * 0.84, 18)
+		m.paint(accent, GunMesh.POLYMER)
+		m.rod(face, face + Vector3(s * 0.007, 0.0, 0.0), r * 0.2, 10)
+	_cartridge(m, Vector3(0.0, 0.026, 0.0), size.z * 0.36, 0.0055)
+
+
+## A box of belted rounds slung under the gun, and the belt up to the feed.
+static func _belt_box(m: GunMesh, size: Vector3, w: float, h: float, color: Color, accent: Color) -> void:
+	m.paint(color, GunMesh.POLYMER)
+	m.side([Vector2(-size.z * 0.5, 0.0), Vector2(size.z * 0.5, 0.0), Vector2(size.z * 0.5, -size.y), Vector2(-size.z * 0.44, -size.y), Vector2(-size.z * 0.5, -size.y * 0.8)], size.x, 0.006, -size.x * 0.12)
+	m.paint(color.darkened(0.25), GunMesh.POLYMER)
+	m.box(Vector3(-size.x * 0.12, -0.012, 0.0), Vector3(size.x + 0.006, 0.02, size.z + 0.006), 0.004)
+	for i in 2:
+		m.box(Vector3(-size.x * 0.12, -size.y * (0.45 + 0.25 * i), 0.0), Vector3(size.x + 0.003, 0.008, size.z * 0.8), 0.001)
+	m.paint(accent, GunMesh.POLYMER)
+	m.box(Vector3(-size.x * 0.62, -size.y * 0.55, 0.0), Vector3(0.0024, 0.022, 0.034))
+	# Rounds side by side, up out of the box and over into the feed.
+	var path := [Vector2(-size.x * 0.52, 0.002), Vector2(-w * 0.66, h * 0.2), Vector2(-w * 0.66, h * 0.42), Vector2(-w * 0.62, h * 0.64), Vector2(-w * 0.45, h * 0.8), Vector2(-w * 0.24, h * 0.85), Vector2(-w * 0.02, h * 0.855)]
+	for i in path.size() - 1:
+		for k in 2:
+			var p: Vector2 = path[i].lerp(path[i + 1], k * 0.5)
+			_cartridge(m, Vector3(p.x, p.y, 0.0), 0.052, 0.0048)
+
+
+# ---------------------------------------------------------------- shotguns
+
+static func _pump_gun(def: WeaponDef) -> Dictionary:
+	var m := GunMesh.new()
+	var w := def.body_size.x
+	var h := def.body_size.y
+	var front := -(def.body_size.z - 0.09)
+	var metal := def.color_body
+	var dark := metal.darkened(0.45)
+	var fur := _furniture(def)
+	var barrel_y := h * 0.66
+	var r := def.barrel_radius
+	m.paint(metal, GunMesh.STEEL)
+	m.side([Vector2(0.09, h * 0.2), Vector2(0.09, h * 0.7), Vector2(0.05, h * 0.93), Vector2(front + 0.02, h * 0.95), Vector2(front, h * 0.88), Vector2(front, h * 0.02),
+			Vector2(front + 0.05, -0.004), Vector2(-0.05, -0.004), Vector2(0.04, h * 0.05)], w * 0.78, 0.008)
+	# Where shells go in underneath and come out on the right.
+	m.paint(HOLE, GunMesh.POLYMER)
+	m.box(Vector3(0.0, -0.0036, front * 0.62), Vector3(w * 0.42, 0.003, 0.085))
+	m.box(Vector3(w * 0.39, h * 0.64, front * 0.5), Vector3(0.002, h * 0.24, 0.082))
+	m.paint(Color(0.55, 0.56, 0.58), GunMesh.STEEL)
+	m.box(Vector3(w * 0.39, h * 0.64, front * 0.5 + 0.01), Vector3(0.003, h * 0.17, 0.056))
+	m.paint(dark, GunMesh.STEEL)
+	for at: Vector2 in [Vector2(-0.02, 0.2), Vector2(front * 0.55, 0.2)]:
+		m.rod(Vector3(-w * 0.4, h * at.y, at.x), Vector3(w * 0.4, h * at.y, at.x), 0.004, 8)
+	_trigger(m, def, -0.075, dark)
+	m.paint(fur, _finish(def))
+	m.side(_grip_outline(h), w * 0.6, 0.008)
+	_stock(m, def, h, w, fur, _finish(def), dark)
+	# Barrel over the tube the shells sit in, tied together near the end.
+	var len := def.barrel_length
+	var tube_r := 0.0155
+	var tube_y := barrel_y - r - tube_r - 0.002
+	m.paint(dark, GunMesh.STEEL)
+	m.rod(Vector3(0.0, barrel_y, front + 0.01), Vector3(0.0, barrel_y, front - len), r, 12)
+	m.rod(Vector3(0.0, tube_y, front + 0.01), Vector3(0.0, tube_y, front - len * 0.8), tube_r, 12)
+	m.rod(Vector3(0.0, tube_y, front - len * 0.8), Vector3(0.0, tube_y, front - len * 0.84), tube_r * 1.12, 12)
+	m.box(Vector3(0.0, (barrel_y + tube_y) * 0.5, front - len * 0.76), Vector3(0.02, barrel_y - tube_y + r, 0.018), 0.003)
+	m.box(Vector3(0.0, barrel_y + r + 0.002, front - len * 0.5), Vector3(0.008, 0.004, len * 0.96))
+	# Spares on the left.
+	m.paint(dark, GunMesh.POLYMER)
+	m.box(Vector3(-w * 0.4, h * 0.42, front * 0.42), Vector3(0.006, 0.03, 0.125), 0.002)
+	for i in 4:
+		var z := front * 0.42 - 0.045 + 0.03 * i
+		_shell(m, Vector3(-w * 0.4 - 0.011, h * 0.42 - 0.03, z), Vector3(-w * 0.4 - 0.011, h * 0.42 + 0.03, z), 0.0098)
+	m.paint(def.color_accent, GunMesh.POLYMER)
+	m.box(Vector3(0.0, h * 0.42, front * 0.42), Vector3(w * 0.79, 0.004, 0.11))
+
+	var pump := GunMesh.new()
+	var pump_len := len * 0.36
+	pump.paint(fur, _finish(def))
+	pump.along([Vector2(-0.021, -0.024), Vector2(0.021, -0.024), Vector2(0.029, -0.008), Vector2(0.027, 0.02), Vector2(-0.027, 0.02), Vector2(-0.029, -0.008)], pump_len * 0.5, -pump_len * 0.5, 0.004)
+	pump.paint(fur.darkened(0.45), GunMesh.POLYMER)
+	for i in 7:
+		pump.box(Vector3(0.0, -0.008, pump_len * (0.36 - 0.12 * i)), Vector3(0.0592, 0.018, 0.0055))
+	pump.paint(dark, GunMesh.STEEL)
+	for x: float in [-1.0, 1.0]:
+		pump.box(Vector3(x * 0.0165, 0.004, pump_len * 0.5 + 0.045), Vector3(0.003, 0.007, 0.1))
+	var pump_at := Vector3(0.0, tube_y, front - len * 0.36)
+	var shell := GunMesh.new()
+	_shell(shell, Vector3(0.0, 0.0, 0.029), Vector3(0.0, 0.0, -0.029), 0.0098)
+	return {"mesh": m.commit(), "sights_on": ".", "guard": 0.0, "front": front, "barrel_y": barrel_y, "under": 0.0,
+			"support": pump_at + Vector3(-0.01, -0.028, 0.0),
+			"parts": [{"name": "Pump", "mesh": pump.commit(), "at": pump_at},
+				{"name": "Mag", "mesh": shell.commit(), "at": Vector3(0.0, 0.012, front * 0.62), "shown": false}]}
+
+
+## Two short barrels on a hinge.
+static func _break_action(def: WeaponDef) -> Dictionary:
+	var m := GunMesh.new()
+	var w := def.body_size.x
+	var h := def.body_size.y
+	var front := -(def.body_size.z - 0.09)
+	var metal := def.color_body
+	var dark := metal.darkened(0.4)
+	var fur := _furniture(def)
+	var barrel_y := h * 0.66
+	var r := def.barrel_radius
+	var breech := front + 0.03
+	m.paint(metal, GunMesh.STEEL)
+	m.side([Vector2(0.058, h * 0.12), Vector2(0.066, h * 0.5), Vector2(0.04, h * 0.9), Vector2(breech + 0.004, h * 1.0), Vector2(breech, h * 0.96), Vector2(breech, h * 0.3),
+			Vector2(front - 0.012, h * 0.24), Vector2(front - 0.012, 0.0), Vector2(front + 0.03, -0.006), Vector2(0.03, -0.004)], w * 0.86, 0.006)
+	m.paint(def.color_accent, GunMesh.STEEL)
+	m.side([Vector2(0.036, h * 0.3), Vector2(0.03, h * 0.62), Vector2(breech + 0.012, h * 0.7), Vector2(front + 0.002, h * 0.12), Vector2(0.02, h * 0.12)], w * 0.875, 0.001)
+	m.paint(dark, GunMesh.STEEL)
+	for x: float in [-1.0, 1.0]:
+		# Two hammers, one for each barrel.
+		m.side([Vector2(0.045, h * 0.7), Vector2(0.06, h * 1.0), Vector2(0.072, h * 1.16), Vector2(0.056, h * 1.12), Vector2(0.044, h * 1.0), Vector2(0.03, h * 0.84)], 0.0075, 0.001, x * w * 0.24)
+	m.box(Vector3(0.0, h * 0.99, 0.034), Vector3(0.009, 0.005, 0.034), 0.001) # the lever that opens it
+	m.rod(Vector3(-w * 0.45, h * 0.14, front - 0.002), Vector3(w * 0.45, h * 0.14, front - 0.002), 0.0058, 10)
+	_trigger(m, def, -0.055, dark)
+	m.paint(fur, _finish(def))
+	m.side([Vector2(-0.004, h * 0.12), Vector2(0.056, h * 0.42), Vector2(0.072, h * 0.2), Vector2(0.078, -0.035), Vector2(0.092, -0.08), Vector2(0.084, -0.1), Vector2(0.05, -0.1),
+			Vector2(0.034, -0.06), Vector2(0.014, -0.02)], w * 0.66, 0.009)
+
+	var hinge := Vector3(0.0, h * 0.14, front - 0.002)
+	var b := GunMesh.new()
+	var len := def.barrel_length
+	var muzzle_z := front - len
+	b.paint(dark, GunMesh.STEEL)
+	for x: float in [-1.0, 1.0]:
+		var at := x * (r + 0.0006)
+		b.rod(Vector3(at, barrel_y, breech - 0.001) - hinge, Vector3(at, barrel_y, muzzle_z) - hinge, r * 1.12, 14, r)
+	b.box(Vector3(0.0, barrel_y + r * 0.8, (breech + muzzle_z) * 0.5) - hinge, Vector3(0.007, r * 0.7, breech - muzzle_z))
+	b.box(Vector3(0.0, barrel_y - r * 0.7, front - len * 0.4) - hinge, Vector3(r * 1.4, r * 0.9, len * 0.7))
+	b.paint(HOLE, GunMesh.POLYMER)
+	for x: float in [-1.0, 1.0]:
+		var at := x * (r + 0.0006)
+		b.rod(Vector3(at, barrel_y, breech) - hinge, Vector3(at, barrel_y, breech - 0.002) - hinge, r * 0.86, 12)
+		b.rod(Vector3(at, barrel_y, muzzle_z - 0.0004) - hinge, Vector3(at, barrel_y, muzzle_z + 0.002) - hinge, r * 0.8, 12)
+	b.paint(fur, _finish(def))
+	b.side([Vector2(-0.012, -0.004), Vector2(-0.012, h * 0.36), Vector2(-len * 0.56, h * 0.34), Vector2(-len * 0.62, h * 0.2), Vector2(-len * 0.5, -0.006)], w * 0.8, 0.008)
+	b.paint(BRASS, GunMesh.BRASS)
+	b.rod(Vector3(0.0, barrel_y + r * 1.15, muzzle_z + 0.012) - hinge, Vector3(0.0, barrel_y + r * 1.15 + 0.005, muzzle_z + 0.012) - hinge, 0.0028, 8)
+
+	var shells := GunMesh.new()
+	for x: float in [-1.0, 1.0]:
+		var at := x * (r + 0.0006)
+		_shell(shells, Vector3(at, 0.0, 0.002), Vector3(at, 0.0, -0.056), r * 0.84)
+	return {"mesh": m.commit(), "sights_on": ".", "guard": 0.0, "front": front, "barrel_y": barrel_y,
+			"support": Vector3(-0.008, -0.004, front - len * 0.34),
+			"parts": [{"name": "Barrels", "mesh": b.commit(), "at": hinge},
+				{"name": "Mag", "mesh": shells.commit(), "at": Vector3(0.0, barrel_y, breech - 0.003)}]}
+
+
+# ---------------------------------------------------------------- pistols
+
+static func _pistol(def: WeaponDef) -> Dictionary:
+	var m := GunMesh.new()
+	var w := def.body_size.x
+	var h := def.body_size.y
+	var front := -(def.body_size.z - 0.09)
+	var metal := def.color_body
+	var dark := metal.darkened(0.45)
+	var fur := _furniture(def)
+	var barrel_y := h * 0.72
+	# The frame, with the grip raked back and the dust cover running forward.
+	m.paint(fur, _finish(def))
+	m.side([Vector2(0.076, h * 0.5), Vector2(0.094, h * 0.34), Vector2(0.069, h * 0.1), Vector2(0.071, -0.03), Vector2(0.086, -0.1), Vector2(0.082, -0.108), Vector2(0.028, -0.108),
+			Vector2(0.016, -0.06), Vector2(0.004, -0.016), Vector2(-0.008, h * 0.06), Vector2(-0.058, h * 0.1), Vector2(front + 0.03, h * 0.16), Vector2(front + 0.014, h * 0.26), Vector2(front + 0.014, h * 0.5)], w * 0.86, 0.004)
+	m.paint(fur.darkened(0.3), GunMesh.POLYMER)
+	for i in 6:
+		var y := -0.018 - 0.014 * i
+		m.box(Vector3(0.0, y, 0.042 + (-y) * 0.17), Vector3(w * 0.875, 0.005, 0.036), 0.0, Vector3(0.0, 0.0, 0.0))
+	for i in 3:
+		m.box(Vector3(0.0, h * 0.17, front + 0.03 + 0.011 * i), Vector3(w * 0.7, 0.006, 0.005))
+	_trigger(m, def, -0.056, dark)
+	m.paint(dark, GunMesh.STEEL)
+	m.box(Vector3(-w * 0.44, h * 0.42, -0.012), Vector3(0.004, 0.006, 0.026), 0.001) # slide catch
+	m.rod(Vector3(-w * 0.45, 0.0, 0.004), Vector3(-w * 0.38, 0.0, 0.004), 0.0045, 8) # magazine catch
+	m.side([Vector2(0.07, h * 0.55), Vector2(0.094, h * 0.86), Vector2(0.1, h * 0.78), Vector2(0.09, h * 0.5)], 0.008, 0.001) # hammer
+	m.paint(Color(0.5, 0.51, 0.53), GunMesh.STEEL)
+	m.rod(Vector3(0.0, barrel_y, 0.01), Vector3(0.0, barrel_y, front - def.barrel_length), def.barrel_radius * 0.78, 10)
+	m.paint(HOLE, GunMesh.POLYMER)
+	m.rod(Vector3(0.0, barrel_y, front - def.barrel_length + 0.002), Vector3(0.0, barrel_y, front - def.barrel_length - 0.0004), def.barrel_radius * 0.55, 10)
+
+	var s := GunMesh.new()
+	s.paint(metal, GunMesh.STEEL)
+	s.along([Vector2(-w * 0.5, h * 0.48), Vector2(w * 0.5, h * 0.48), Vector2(w * 0.5, h * 0.84), Vector2(w * 0.34, h), Vector2(-w * 0.34, h), Vector2(-w * 0.5, h * 0.84)], 0.088, front, 0.0025)
+	s.paint(HOLE, GunMesh.POLYMER)
+	for i in 6:
+		s.box(Vector3(0.0, h * 0.68, 0.078 - 0.0062 * i), Vector3(w + 0.0008, h * 0.3, 0.0022))
+	s.box(Vector3(w * 0.3, h * 0.9, front * 0.18), Vector3(w * 0.42, h * 0.22, 0.036))
+	s.paint(Color(0.55, 0.56, 0.58), GunMesh.STEEL)
+	s.box(Vector3(w * 0.27, h * 0.89, front * 0.18), Vector3(w * 0.4, h * 0.215, 0.032))
+	if def.automatic:
+		# A machine pistol lightens its slide and vents the gas upwards.
+		s.paint(HOLE, GunMesh.POLYMER)
+		for i in 3:
+			s.box(Vector3(0.0, h * 0.93, front + 0.016 + 0.014 * i), Vector3(w * 0.72, h * 0.16, 0.006))
+	s.paint(def.color_accent, GunMesh.POLYMER)
+	s.box(Vector3(0.0, h * 0.56, front * 0.5), Vector3(w + 0.001, h * 0.05, 0.05))
+
+	var mag := GunMesh.new()
+	# Slim enough to go up inside the grip.
+	_box_mag(mag, Vector3(minf(def.mag_dims.x, w * 0.62), def.mag_dims.y, def.mag_dims.z * 0.86), 0.0, dark, def.color_accent)
+	return {"mesh": m.commit(), "sights_on": "Slide", "guard": 0.0, "front": front, "barrel_y": barrel_y, "slide_travel": 0.03,
+			"support": Vector3(-0.03, -0.07, 0.03),
+			"parts": [{"name": "Slide", "mesh": s.commit(), "at": Vector3.ZERO},
+				{"name": "Mag", "mesh": mag.commit(), "at": Vector3(0.0, 0.004, 0.036), "turned": Vector3(deg_to_rad(-11.0), 0.0, 0.0)}]}
+
+
+static func _revolver(def: WeaponDef) -> Dictionary:
+	var m := GunMesh.new()
+	var w := def.body_size.x
+	var h := def.body_size.y
+	var front := -(def.body_size.z - 0.09)
+	var metal := def.color_body
+	var dark := metal.darkened(0.5)
+	var barrel_y := h * 0.66
+	var drum := def.mag_dims
+	var at := Vector3(0.0, h * 0.5, front * 0.42)
+	var back := at.z + drum.z * 0.5 + 0.002
+	var fore := at.z - drum.z * 0.5 - 0.002
+	var muzzle_z := front - def.barrel_length
+	m.paint(metal, GunMesh.STEEL)
+	# Frame: behind the cylinder, over it, under it and in front of it.
+	m.side([Vector2(back, -0.004), Vector2(back, h * 0.98), Vector2(0.03, h * 0.98), Vector2(0.052, h * 0.8), Vector2(0.066, h * 0.5), Vector2(0.06, h * 0.1), Vector2(0.03, -0.012)], w * 0.6, 0.004)
+	m.side([Vector2(back + 0.004, h * 0.9), Vector2(back + 0.004, h), Vector2(fore - 0.004, h), Vector2(fore - 0.004, h * 0.9)], w * 0.44, 0.002)
+	m.side([Vector2(back + 0.004, -0.005), Vector2(back + 0.004, h * 0.08), Vector2(fore - 0.004, h * 0.08), Vector2(fore - 0.004, -0.004)], w * 0.5, 0.002)
+	m.side([Vector2(fore, -0.004), Vector2(fore, h), Vector2(front, h), Vector2(front, h * 0.2), Vector2(front + 0.014, -0.002)], w * 0.6, 0.004)
+	m.rod(Vector3(0.0, barrel_y, front + 0.004), Vector3(0.0, barrel_y, muzzle_z), def.barrel_radius, 12)
+	m.side([Vector2(front, h * 0.8), Vector2(front, h), Vector2(muzzle_z + 0.004, h), Vector2(muzzle_z, h * 0.86), Vector2(muzzle_z, h * 0.8)], 0.0095, 0.001) # rib
+	m.side([Vector2(front, h * 0.2), Vector2(front, h * 0.62), Vector2(muzzle_z + 0.002, h * 0.6), Vector2(muzzle_z + 0.01, h * 0.3), Vector2(muzzle_z + 0.03, h * 0.22)], 0.014, 0.003) # lug
+	m.paint(HOLE, GunMesh.POLYMER)
+	m.rod(Vector3(0.0, barrel_y, muzzle_z + 0.002), Vector3(0.0, barrel_y, muzzle_z - 0.0005), def.barrel_radius * 0.58, 10)
+	for i in 3:
+		m.box(Vector3(0.0, h * 0.91, front - 0.014 - 0.02 * i), Vector3(0.0104, 0.003, 0.01))
+	m.paint(dark, GunMesh.STEEL)
+	m.side([Vector2(0.036, h * 0.78), Vector2(0.05, h * 1.04), Vector2(0.07, h * 1.1), Vector2(0.066, h * 1.0), Vector2(0.06, h * 0.84), Vector2(0.05, h * 0.68)], 0.009, 0.001) # hammer
+	m.box(Vector3(-w * 0.31, h * 0.6, 0.024), Vector3(0.004, 0.01, 0.014), 0.001) # cylinder catch
+	_trigger(m, def, -0.06, dark)
+	m.paint(def.color_accent, GunMesh.WOOD)
+	m.side([Vector2(-0.002, h * 0.02), Vector2(0.058, h * 0.12), Vector2(0.066, h * 0.36), Vector2(0.076, 0.0), Vector2(0.074, -0.04), Vector2(0.094, -0.09), Vector2(0.088, -0.108), Vector2(0.048, -0.112),
+			Vector2(0.036, -0.075), Vector2(0.02, -0.045), Vector2(0.004, -0.026)], w * 0.78, 0.008)
+
+	var cyl := GunMesh.new()
+	var r := drum.x * 0.5
+	var half := drum.z * 0.5
+	cyl.paint(metal.darkened(0.12), GunMesh.STEEL)
+	cyl.rod(Vector3(0.0, 0.0, half), Vector3(0.0, 0.0, -half), r, 18)
+	cyl.rod(Vector3(0.0, 0.0, -half), Vector3(0.0, 0.0, -half - 0.03), 0.0035, 8) # ejector rod
+	cyl.paint(dark, GunMesh.STEEL)
+	for i in 6:
+		var a := TAU * (i + 0.5) / 6.0
+		cyl.box(Vector3(cos(a) * r * 0.985, sin(a) * r * 0.985, -half * 0.3), Vector3(0.0016 + r * 0.06, 0.0075, half * 1.42), 0.0, Vector3(0.0, 0.0, a))
+	var rounds := GunMesh.new()
+	for i in 6:
+		var a := TAU * i / 6.0
+		var c := Vector3(cos(a), sin(a), 0.0) * r * 0.62
+		rounds.paint(BRASS, GunMesh.BRASS)
+		rounds.rod(c + Vector3(0.0, 0.0, half + 0.0016), c + Vector3(0.0, 0.0, half - 0.03), 0.0056, 8)
+		rounds.paint(COPPER, GunMesh.BRASS)
+		rounds.rod(c + Vector3(0.0, 0.0, -half + 0.012), c + Vector3(0.0, 0.0, -half - 0.0006), 0.0045, 8, 0.003)
+	return {"mesh": m.commit(), "sights_on": ".", "guard": 0.0, "front": front, "barrel_y": barrel_y,
+			"support": Vector3(-0.03, -0.07, 0.03),
+			"parts": [{"name": "Mag", "mesh": cyl.commit(), "at": at, "rounds": rounds.commit()}]}
+
+
+# ---------------------------------------------------------------- attachments
+
+## Sights, muzzle device and fore-grip: everything that depends on `mods`.
+static func _fittings(def: WeaponDef, body: Dictionary) -> Dictionary:
+	var key := "%d|%s|%d" % [def.id, def.display_name, def.mods]
+	if _fitted.has(key):
+		return _fitted[key]
+	var h := def.body_size.y
+	var front: float = body.front
+	var guard: float = body.guard
+	var dark := def.color_body.darkened(0.45)
+	var long_gun := def.stock_length > 0.0
+	var m := GunMesh.new()
+	var on_part: bool = body.sights_on != "."
+	var top := GunMesh.new() if on_part else m
+
+	var sight_y := h + 0.018
+	if def.sight != null:
+		sight_y = _optic(top, def, front, dark)
+	else:
+		# On a machine gun the back sight lifts with the cover, the front one is on the barrel.
+		_irons(top, m if def.mag_kind() == WeaponDef.MAG_BELT else top, def, front, guard, sight_y, dark)
+
+	var at := Vector3(0.0, body.barrel_y, front - def.barrel_length)
+	if def.barrel != null:
+		at.z = _muzzle_device(m, def, at, dark)
+	elif long_gun:
+		# A plain crown, or the brake a really big rifle comes with.
+		var r := def.barrel_radius
+		m.paint(dark, GunMesh.STEEL)
+		if r > 0.0185 and def.weapon_class == WeaponDef.CLASS_SNIPER:
+			m.along([Vector2(-r * 2.2, -r * 0.7), Vector2(-r * 1.2, -r * 1.35), Vector2(r * 1.2, -r * 1.35), Vector2(r * 2.2, -r * 0.7), Vector2(r * 2.2, r * 0.7), Vector2(r * 1.2, r * 1.35), Vector2(-r * 1.2, r * 1.35), Vector2(-r * 2.2, r * 0.7)],
+					at.z + 0.085, at.z, 0.003, at.y)
+			m.paint(HOLE, GunMesh.POLYMER)
+			for i in 3:
+				m.box(at + Vector3(0.0, 0.0, 0.016 + 0.024 * i), Vector3(r * 4.46, r * 1.15, 0.012))
+		else:
+			m.rod(at + Vector3(0.0, 0.0, 0.016), at, r * 1.22, 10)
+	m.paint(HOLE, GunMesh.POLYMER)
+	if def.mag_kind() != WeaponDef.MAG_BREAK:
+		m.rod(at + Vector3(0.0, 0.0, 0.002), at + Vector3(0.0, 0.0, -0.0005), def.barrel_radius * 0.6, 10)
+
+	var support: Vector3 = body.support
+	if def.grip != null and long_gun:
+		var under: float = body.under
+		var gz := front - guard * 0.45 if guard > 0.0 else front + 0.035
+		support = Vector3(-0.004, under - 0.045, gz)
+		m.paint(dark, GunMesh.POLYMER)
+		m.box(Vector3(0.0, under - 0.004, gz), Vector3(0.024, 0.01, 0.062), 0.002)
+		match def.grip.shape:
+			1: # angled: a wedge sloping back towards the trigger
+				m.side([Vector2(gz + 0.055, under - 0.006), Vector2(gz - 0.05, under - 0.006), Vector2(gz - 0.05, under - 0.044), Vector2(gz - 0.036, under - 0.05), Vector2(gz + 0.05, under - 0.018)], 0.028, 0.004)
+				support = Vector3(-0.004, under - 0.03, gz)
+			2: # stubby
+				m.rod(Vector3(0.0, under - 0.004, gz), Vector3(0.0, under - 0.052, gz + 0.004), 0.0165, 10, 0.0185)
+				support = Vector3(-0.004, under - 0.03, gz)
+			_: # vertical
+				m.rod(Vector3(0.0, under - 0.004, gz), Vector3(0.0, under - 0.094, gz + 0.006), 0.0145, 10, 0.016)
+	_fitted[key] = {"mesh": m.commit(), "sights": top.commit() if on_part else null, "sight_height": sight_y,
+			"muzzle": at + Vector3(0.0, 0.0, -0.01), "support": support}
+	return _fitted[key]
+
+
+## Iron sights: two posts at the back, one with a coloured tip at the front.
+static func _irons(m: GunMesh, ahead: GunMesh, def: WeaponDef, front: float, guard: float, y: float, dark: Color) -> void:
+	var h := def.body_size.y
+	var accent := def.color_accent.lightened(0.2)
+	if def.mag_kind() == WeaponDef.MAG_BREAK:
+		m.paint(dark, GunMesh.STEEL)
+		for x: float in [-1.0, 1.0]:
+			m.box(Vector3(x * 0.0085, y - 0.008, front + 0.022), Vector3(0.006, 0.02, 0.01), 0.001)
+		m.paint(accent, GunMesh.POLYMER, 1.0)
+		m.box(Vector3(0.0, y - 0.003, front - def.barrel_length + 0.012), Vector3(0.004, 0.005, 0.006))
+		m.paint(dark, GunMesh.STEEL)
+		m.box(Vector3(0.0, y - 0.011, front - def.barrel_length + 0.012), Vector3(0.004, 0.012, 0.01))
+		return
+	var back := 0.02 if def.stock_length > 0.0 or def.mag_kind() == WeaponDef.MAG_CYLINDER else 0.07
+	m.paint(dark, GunMesh.STEEL)
+	m.box(Vector3(0.0, h + 0.002, back), Vector3(0.03 if def.stock_length > 0.0 else 0.022, 0.006, 0.014), 0.001)
+	for x: float in [-1.0, 1.0]:
+		m.box(Vector3(x * 0.011, y - 0.0045, back), Vector3(0.008, 0.021, 0.01), 0.001)
+	m = ahead
+	m.paint(dark, GunMesh.STEEL)
+	var fz := front + 0.02
+	if def.mag_kind() == WeaponDef.MAG_CYLINDER:
+		fz = front - def.barrel_length + 0.012
+	elif def.barrel_length > 0.2:
+		fz = front - (guard + 0.014 if guard > 0.0 else def.barrel_length * 0.9)
+	var base := h if fz > front - (guard if def.guard_style == 0 else 0.0) or def.stock_length <= 0.0 else h * 0.62
+	m.side([Vector2(fz + 0.014, base - 0.002), Vector2(fz + 0.004, y - 0.008), Vector2(fz - 0.004, y - 0.008), Vector2(fz - 0.01, base - 0.002)], 0.005)
+	if def.stock_length > 0.0:
+		for x: float in [-1.0, 1.0]:
+			m.box(Vector3(x * 0.0125, y - 0.006, fz), Vector3(0.0028, 0.022, 0.012), 0.0, Vector3(0.0, 0.0, -x * 0.2)) # ears
+		m.box(Vector3(0.0, y - 0.0165, fz), Vector3(0.024, 0.004, 0.012))
+	m.paint(accent, GunMesh.POLYMER, 1.0)
+	m.box(Vector3(0.0, y - 0.0028, fz), Vector3(0.0046, 0.0075, 0.006))
+
+
+## Suppressor, compensator, brake or choke on the end of the barrel. Returns
+## the z of the new muzzle.
+static func _muzzle_device(m: GunMesh, def: WeaponDef, at: Vector3, dark: Color) -> float:
+	var att := def.barrel
+	var r := def.barrel_radius
+	var length := att.length
+	m.paint(dark, GunMesh.STEEL)
+	match att.shape:
+		0: # suppressor
+			length = att.length if def.stock_length > 0.0 else att.length * 0.75
+			var fat := maxf(r * 1.8, 0.0195)
+			m.paint(Color(0.09, 0.09, 0.095), GunMesh.METAL)
+			m.rod(at + Vector3(0.0, 0.0, 0.012), at - Vector3(0.0, 0.0, 0.008), r * 1.3, 12, fat)
+			m.rod(at - Vector3(0.0, 0.0, 0.008), at - Vector3(0.0, 0.0, length - 0.006), fat, 14)
+			m.rod(at - Vector3(0.0, 0.0, length - 0.006), at - Vector3(0.0, 0.0, length), fat, 14, fat * 0.8)
+			for i in 3:
+				m.rod(at - Vector3(0.0, 0.0, length * (0.2 + 0.28 * i)), at - Vector3(0.0, 0.0, length * (0.2 + 0.28 * i) + 0.004), fat * 1.03, 14)
+			return at.z - length
+		1: # compensator: a short collar with ports cut in the top
+			m.rod(at + Vector3(0.0, 0.0, 0.01), at - Vector3(0.0, 0.0, length), r * 1.5, 10)
+			m.paint(HOLE, GunMesh.POLYMER)
+			for i in 3:
+				m.box(at + Vector3(0.0, r * 0.9, -length * (0.2 + 0.27 * i)), Vector3(r * 2.2, r * 1.3, length * 0.13))
+			return at.z - length
+		2: # brake: a block wider than the barrel, slotted right through
+			m.along([Vector2(-r * 1.8, -r), Vector2(-r * 1.4, -r * 1.3), Vector2(r * 1.4, -r * 1.3), Vector2(r * 1.8, -r), Vector2(r * 1.8, r), Vector2(r * 1.4, r * 1.3), Vector2(-r * 1.4, r * 1.3), Vector2(-r * 1.8, r)],
+					at.z + 0.01, at.z - length, 0.002, at.y)
+			m.paint(HOLE, GunMesh.POLYMER)
+			for i in 2:
+				m.box(at + Vector3(0.0, 0.0, -length * (0.25 + 0.45 * i)), Vector3(r * 3.66, r * 1.2, length * 0.24))
+			return at.z - length
+		3: # long barrel: simply more of it
+			m.rod(at + Vector3(0.0, 0.0, 0.004), at - Vector3(0.0, 0.0, length), r, 10)
+			m.rod(at - Vector3(0.0, 0.0, length - 0.016), at - Vector3(0.0, 0.0, length), r * 1.22, 10)
+			return at.z - length
+		4: # choke tube: a collar that steps the muzzle down, longer the tighter it is
+			m.rod(at + Vector3(0.0, 0.0, 0.004), at - Vector3(0.0, 0.0, 0.018), r * 1.4, 12)
+			m.rod(at - Vector3(0.0, 0.0, 0.018), at - Vector3(0.0, 0.0, length), r * 1.18, 12)
+			for i in 4:
+				m.box(at + Vector3(0.0, 0.0, -0.028), Vector3(r * 2.5, 0.003, 0.012), 0.0, Vector3(0.0, 0.0, PI * 0.25 * i))
+			return at.z - length
+		5: # duckbill: a straight-sided mouth slotted across, the slot opening out towards the muzzle
+			m.rod(at + Vector3(0.0, 0.0, 0.004), at - Vector3(0.0, 0.0, 0.018), r * 1.4, 12)
+			for s: float in [-1.0, 1.0]:
+				m.side([Vector2(at.z, at.y + s * r * 1.2), Vector2(at.z - length, at.y + s * r * 1.2), Vector2(at.z - length, at.y + s * r * 0.95), Vector2(at.z, at.y + s * r * 0.5)], r * 2.4)
+			return at.z - length
+	return at.z
+
+
+## An optic on top of the receiver. Returns the height of its sight line.
+static func _optic(m: GunMesh, def: WeaponDef, front: float, dark: Color) -> float:
+	var h := def.body_size.y
+	var att := def.sight
+	var long_gun := def.stock_length > 0.0
+	var oz := front * 0.45 if long_gun else front * 0.05
+	var body := Color(0.1, 0.1, 0.105)
+	var accent := def.color_accent
+	match att.shape:
+		0: # reflex: one small hoop on a low base
+			var w := 0.03 if long_gun else 0.024
+			var tall := 0.026 if long_gun else 0.02
+			var t := 0.0042
+			var oy := h + 0.012 + tall * 0.5
+			m.paint(body, GunMesh.METAL)
+			m.side([Vector2(oz + 0.036, h), Vector2(oz + 0.034, h + 0.008), Vector2(oz + 0.006, h + 0.011), Vector2(oz - 0.014, h + 0.011), Vector2(oz - 0.016, h)], w * 0.86, 0.002)
+			_window(m, Vector3(0.0, oy, oz - 0.008), w, tall, t, 0.009)
+			for x: float in [-1.0, 1.0]:
+				m.side([Vector2(oz - 0.004, oy - tall * 0.5), Vector2(oz - 0.004, oy + tall * 0.3), Vector2(oz + 0.016, oy - tall * 0.5)], t, 0.0, x * w * 0.5)
+			_dot(m, Vector3(0.0, oy, oz - 0.008), accent)
+			return oy
+		1: # holo: a boxed window behind a hood
+			var oy := h + 0.045
+			m.paint(body, GunMesh.METAL)
+			m.box(Vector3(0.0, h + 0.009, oz), Vector3(0.04, 0.02, 0.105), 0.004)
+			_window(m, Vector3(0.0, oy, oz - 0.03), 0.05, 0.05, 0.006, 0.05)
+			for x: float in [-1.0, 1.0]:
+				m.side([Vector2(oz - 0.006, oy - 0.026), Vector2(oz - 0.006, oy + 0.014), Vector2(oz + 0.045, oy - 0.02), Vector2(oz + 0.045, oy - 0.026)], 0.006, 0.0, x * 0.025)
+			m.paint(dark.lightened(0.2), GunMesh.STEEL)
+			m.rod(Vector3(0.018, h + 0.01, oz + 0.03), Vector3(0.026, h + 0.01, oz + 0.03), 0.006, 10)
+			_dot(m, Vector3(0.0, oy, oz - 0.054), accent)
+			return oy
+		_: # scope: a hollow tube with a wider bell at each end
+			var length := att.length
+			var r := 0.0165
+			var oy := h + 0.014 + r + 0.012
+			var c := Vector3(0.0, oy, oz + 0.02)
+			var fore := c - Vector3(0.0, 0.0, length * 0.5)
+			var aft := c + Vector3(0.0, 0.0, length * 0.5)
+			m.paint(body, GunMesh.METAL)
+			m.rod(aft, fore, r, 16, r, r * 0.8)
+			m.rod(fore + Vector3(0.0, 0.0, 0.012), fore - Vector3(0.0, 0.0, 0.016), r, 16, r * 1.5, r * 0.8)
+			m.rod(fore - Vector3(0.0, 0.0, 0.016), fore - Vector3(0.0, 0.0, 0.062), r * 1.5, 16, r * 1.5, r * 1.32)
+			m.rod(aft - Vector3(0.0, 0.0, 0.02), aft + Vector3(0.0, 0.0, 0.004), r, 16, r * 1.28, r * 0.8)
+			m.rod(aft + Vector3(0.0, 0.0, 0.004), aft + Vector3(0.0, 0.0, 0.034), r * 1.28, 16, r * 1.28, r * 1.1)
+			m.rod(aft + Vector3(0.0, 0.0, 0.006), aft + Vector3(0.0, 0.0, 0.016), r * 1.36, 16, r * 1.36, r * 1.1) # zoom ring
+			m.paint(dark, GunMesh.STEEL)
+			for s: float in [-1.0, 1.0]:
+				var ring := c + Vector3(0.0, 0.0, s * length * 0.3)
+				m.rod(ring + Vector3(0.0, 0.0, 0.009), ring - Vector3(0.0, 0.0, 0.009), r * 1.18, 14, r * 1.18, r * 0.98)
+				m.box(ring + Vector3(0.0, -r - 0.012, 0.0), Vector3(0.024, 0.024, 0.02), 0.003)
+				m.box(ring + Vector3(0.0, -r - 0.02, 0.0), Vector3(0.036, 0.009, 0.024), 0.002)
+			# Turrets: up, right and left.
+			m.paint(body.lightened(0.05), GunMesh.METAL)
+			m.rod(c + Vector3(0.0, r * 0.9, 0.0), c + Vector3(0.0, r + 0.017, 0.0), 0.0105, 12)
+			m.rod(c + Vector3(r * 0.9, 0.0, 0.0), c + Vector3(r + 0.015, 0.0, 0.0), 0.0095, 12)
+			m.rod(c - Vector3(r * 0.9, 0.0, 0.0), c - Vector3(r + 0.012, 0.0, 0.0), 0.0105, 12)
+			m.paint(accent, GunMesh.POLYMER)
+			m.rod(c + Vector3(0.0, r + 0.012, 0.0), c + Vector3(0.0, r + 0.0145, 0.0), 0.0108, 12)
+			return oy
+
+
+## Four bars around a see-through window.
+static func _window(m: GunMesh, c: Vector3, w: float, h: float, t: float, depth: float) -> void:
+	m.box(c + Vector3(0.0, h * 0.5, 0.0), Vector3(w + t, t, depth), 0.001)
+	m.box(c - Vector3(0.0, h * 0.5, 0.0), Vector3(w + t, t, depth), 0.001)
+	m.box(c - Vector3(w * 0.5, 0.0, 0.0), Vector3(t, h, depth), 0.001)
+	m.box(c + Vector3(w * 0.5, 0.0, 0.0), Vector3(t, h, depth), 0.001)
+
+
+static func _dot(m: GunMesh, at: Vector3, color: Color) -> void:
+	m.paint(color, GunMesh.POLYMER, 1.0)
+	m.box(at, Vector3(0.0035, 0.0035, 0.001))
+
+
+# ---------------------------------------------------------------- knife and grenade
 
 ## A knife: handle where a pistol's grip would be, blade pointing forward.
 static func _knife(def: WeaponDef) -> Node3D:
@@ -188,118 +1017,6 @@ static func _local_to(root: Node3D, node: Node3D) -> Transform3D:
 	return xf
 
 
-## Suppressor, compensator or brake on the end of the barrel. Returns the z of
-## the new muzzle.
-static func _muzzle_device(gun: Node3D, def: WeaponDef, at: Vector3, mat: Material) -> float:
-	var att := def.barrel
-	var r := def.barrel_radius
-	match att.shape:
-		0: # suppressor
-			var length := att.length if def.stock_length > 0.0 else att.length * 0.75
-			_cylinder(gun, "Suppressor", at + Vector3(0.0, 0.0, -length * 0.5), maxf(r * 1.9, 0.021), length, mat, 10)
-			return at.z - length
-		1: # compensator: a short collar with ports cut in the top
-			_cylinder(gun, "Compensator", at + Vector3(0.0, 0.0, -att.length * 0.5), r * 1.55, att.length, mat, 8)
-			var port_mat := _mat(Color(0.03, 0.03, 0.035), 0.9)
-			for i in 2:
-				_box(gun, "Port%d" % i, at + Vector3(0.0, r * 1.5, -att.length * (0.3 + 0.4 * i)), Vector3(r * 1.3, 0.004, att.length * 0.2), port_mat)
-			return at.z - att.length
-		2: # brake: a block wider than the barrel
-			_box(gun, "Brake", at + Vector3(0.0, 0.0, -att.length * 0.5), Vector3(r * 3.6, r * 2.5, att.length), mat)
-			_box(gun, "BrakePort", at + Vector3(0.0, 0.0, -att.length * 0.5), Vector3(r * 3.7, r * 1.1, att.length * 0.4), _mat(Color(0.03, 0.03, 0.035), 0.9))
-			return at.z - att.length
-		4: # choke tube: a collar that steps the muzzle down, longer the tighter it is
-			_cylinder(gun, "ChokeCollar", at + Vector3(0.0, 0.0, -0.009), r * 1.45, 0.018, mat, 10)
-			_cylinder(gun, "Choke", at + Vector3(0.0, 0.0, -att.length * 0.5), r * 1.2, att.length, mat, 10)
-			return at.z - att.length
-		5: # duckbill: a straight-sided mouth slotted across, the slot opening out towards the muzzle
-			_cylinder(gun, "DuckbillCollar", at + Vector3(0.0, 0.0, -0.01), r * 1.4, 0.02, mat, 10)
-			for side: float in [-1.0, 1.0]:
-				_jaw(gun, "DuckbillJaw", at, side, r * 2.4, r * 1.2, r * 0.5, r * 0.95, att.length, mat)
-			return at.z - att.length
-	return at.z
-
-
-## Magazine: its own node so the reload animation can move it.
-static func _magazine(gun: Node3D, def: WeaponDef, front: float, accent_mat: Material, dark_mat: Material) -> void:
-	var b := def.body_size
-	var m := def.mag_dims
-	var style := def.mag_style
-	if style == 0:
-		style = 2 if m.z > m.y * 2.0 else 1
-	var mag := Node3D.new()
-	mag.name = "Mag"
-	match style:
-		2: # tube under the barrel
-			mag.position = Vector3(0.0, b.y * 0.2, front - m.z * 0.5 + 0.05)
-			_box(mag, "MagMesh", Vector3.ZERO, m, accent_mat)
-		3: # drum
-			mag.position = Vector3(0.0, -m.y * 0.5 + 0.01, front * 0.42)
-			var drum := _cylinder(mag, "MagMesh", Vector3.ZERO, m.y * 0.5, m.x, dark_mat, 12)
-			drum.rotation = Vector3(0.0, 0.0, PI * 0.5)
-		4: # revolver cylinder, set into the frame
-			mag.position = Vector3(0.0, b.y * 0.55, front * 0.42)
-			_cylinder(mag, "MagMesh", Vector3.ZERO, m.x * 0.5, m.z, accent_mat, 10)
-		_:
-			if def.stock_length <= 0.0:
-				mag.position = Vector3(0.0, -m.y * 0.5 + 0.01, 0.03) # pistol: inside the grip
-			else:
-				mag.position = Vector3(0.0, -m.y * 0.5 + 0.005, front * 0.42)
-				mag.rotation.x = deg_to_rad(8.0)
-			_box(mag, "MagMesh", Vector3.ZERO, m, dark_mat)
-	gun.add_child(mag)
-
-
-## An optic on top of the receiver. Returns the height of its sight line.
-static func _optic(gun: Node3D, def: WeaponDef, front: float, mat: Material) -> float:
-	var b := def.body_size
-	var att := def.sight
-	var long_gun := def.stock_length > 0.0
-	var oz := front * 0.45 if long_gun else front * 0.25
-	var dot_mat := _emissive(def.color_accent)
-	match att.shape:
-		0: # reflex: one small hoop on a low base
-			var w := 0.03 if long_gun else 0.024
-			var h := 0.026 if long_gun else 0.02
-			var t := 0.004
-			var oy := b.y + 0.012 + h * 0.5
-			_box(gun, "OpticBase", Vector3(0.0, b.y + 0.005, oz + 0.012), Vector3(w * 0.8, 0.01, 0.05), mat)
-			_frame(gun, Vector3(0.0, oy, oz - 0.008), w, h, t, 0.007, mat)
-			_dot(gun, Vector3(0.0, oy, oz - 0.008), dot_mat)
-			return oy
-		1: # holo: a boxed window
-			var oy := b.y + 0.045
-			_frame(gun, Vector3(0.0, oy, oz), 0.05, 0.05, 0.007, 0.12, mat)
-			_box(gun, "OpticMount", Vector3(0.0, b.y + 0.01, oz), Vector3(0.02, 0.02, 0.072), mat)
-			_dot(gun, Vector3(0.0, oy, oz - 0.054), dot_mat)
-			return oy
-		_: # scope: a hollow tube with a wider bell at each end
-			var length := att.length
-			var r := 0.017
-			var oy := b.y + 0.014 + r + 0.012
-			var centre := Vector3(0.0, oy, oz + 0.02)
-			_tube(gun, "ScopeTube", centre, r, length, mat)
-			_tube(gun, "ScopeBell", centre + Vector3(0.0, 0.0, -length * 0.5 - 0.02), r * 1.5, 0.05, mat)
-			_tube(gun, "ScopeEye", centre + Vector3(0.0, 0.0, length * 0.5 + 0.012), r * 1.25, 0.035, mat)
-			for side in [-1.0, 1.0]:
-				_box(gun, "ScopeRing", centre + Vector3(0.0, -r - 0.004, side * length * 0.28), Vector3(0.022, 0.026, 0.02), mat)
-			_box(gun, "ScopeTurret", centre + Vector3(0.0, r + 0.006, 0.0), Vector3(0.016, 0.014, 0.018), mat)
-			return oy
-
-
-## Four thin bars around a see-through window.
-static func _frame(gun: Node3D, centre: Vector3, w: float, h: float, t: float, depth: float, mat: Material) -> void:
-	_box(gun, "OpticTop", centre + Vector3(0.0, h * 0.5, 0.0), Vector3(w + t, t, depth), mat)
-	_box(gun, "OpticBottom", centre + Vector3(0.0, -h * 0.5, 0.0), Vector3(w + t, t, depth), mat)
-	_box(gun, "OpticLeft", centre + Vector3(-w * 0.5, 0.0, 0.0), Vector3(t, h, depth), mat)
-	_box(gun, "OpticRight", centre + Vector3(w * 0.5, 0.0, 0.0), Vector3(t, h, depth), mat)
-
-
-static func _dot(gun: Node3D, at: Vector3, mat: Material) -> void:
-	var dot := _box(gun, "OpticDot", at, Vector3(0.0035, 0.0035, 0.001), mat)
-	dot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-
 static func _box(parent: Node3D, node_name: String, pos: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var mesh := BoxMesh.new()
@@ -312,114 +1029,6 @@ static func _box(parent: Node3D, node_name: String, pos: Vector3, size: Vector3,
 	return mi
 
 
-## A solid cylinder lying along the gun.
-static func _cylinder(parent: Node3D, node_name: String, pos: Vector3, radius: float, length: float, mat: Material, sides := 8) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = radius
-	cyl.bottom_radius = radius
-	cyl.height = length
-	cyl.radial_segments = sides
-	cyl.rings = 1
-	mi.mesh = cyl
-	mi.material_override = mat
-	mi.rotation.x = PI * 0.5
-	mi.position = pos
-	mi.name = node_name
-	parent.add_child(mi)
-	return mi
-
-
-## A hollow tube lying along the gun, open at both ends so you can see through it.
-static func _tube(parent: Node3D, node_name: String, pos: Vector3, radius: float, length: float, mat: Material) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = _tube_mesh(radius, radius * 0.8, length)
-	mi.material_override = mat
-	mi.position = pos
-	mi.name = node_name
-	parent.add_child(mi)
-	return mi
-
-
-static func _tube_mesh(outer: float, inner: float, length: float) -> ArrayMesh:
-	var key := "%.4f|%.4f|%.4f" % [outer, inner, length]
-	if _tubes.has(key):
-		return _tubes[key]
-	const SIDES := 12
-	var verts := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var half := length * 0.5
-	for i in SIDES:
-		var a0 := TAU * i / SIDES
-		var a1 := TAU * (i + 1) / SIDES
-		var d0 := Vector3(cos(a0), sin(a0), 0.0)
-		var d1 := Vector3(cos(a1), sin(a1), 0.0)
-		var back := Vector3(0.0, 0.0, half)
-		var fore := Vector3(0.0, 0.0, -half)
-		# Outside wall, inside wall, and the two rims.
-		_quad(verts, normals, d0 * outer + back, d1 * outer + back, d1 * outer + fore, d0 * outer + fore, (d0 + d1).normalized())
-		_quad(verts, normals, d1 * inner + back, d0 * inner + back, d0 * inner + fore, d1 * inner + fore, -(d0 + d1).normalized())
-		_quad(verts, normals, d0 * inner + back, d1 * inner + back, d1 * outer + back, d0 * outer + back, Vector3.BACK)
-		_quad(verts, normals, d1 * inner + fore, d0 * inner + fore, d0 * outer + fore, d1 * outer + fore, Vector3.FORWARD)
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	_tubes[key] = mesh
-	return mesh
-
-
-## One jaw of a duckbill, above (`side` 1) or below (-1) the bore, running
-## forward from `pos`. Its outside is straight along the barrel; its inside
-## slopes away from the bore, from `inner_base` at the back to `inner_tip` at
-## the lip, so the slot between two jaws widens towards the muzzle.
-static func _jaw(parent: Node3D, node_name: String, pos: Vector3, side: float, width: float, outer: float, inner_base: float, inner_tip: float, length: float, mat: Material) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var key := "jaw|%.0f|%.4f|%.4f|%.4f|%.4f|%.4f" % [side, width, outer, inner_base, inner_tip, length]
-	if not _tubes.has(key):
-		var verts := PackedVector3Array()
-		var normals := PackedVector3Array()
-		var corners := []
-		for x: float in [-width * 0.5, width * 0.5]:
-			corners.append([
-				Vector3(x, side * outer, 0.0), Vector3(x, side * outer, -length),
-				Vector3(x, side * inner_tip, -length), Vector3(x, side * inner_base, 0.0)])
-		var l: Array = corners[0]
-		var h: Array = corners[1]
-		_quad(verts, normals, l[0], h[0], h[1], l[1], Vector3(0.0, side, 0.0))
-		_quad(verts, normals, l[3], h[3], h[2], l[2], Vector3(0.0, -side * length, inner_base - inner_tip).normalized())
-		_quad(verts, normals, l[1], h[1], h[2], l[2], Vector3.FORWARD)
-		_quad(verts, normals, l[0], h[0], h[3], l[3], Vector3.BACK)
-		_quad(verts, normals, l[0], l[1], l[2], l[3], Vector3.LEFT)
-		_quad(verts, normals, h[0], h[1], h[2], h[3], Vector3.RIGHT)
-		var arrays := []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = verts
-		arrays[Mesh.ARRAY_NORMAL] = normals
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		_tubes[key] = mesh
-	mi.mesh = _tubes[key]
-	mi.material_override = mat
-	mi.position = pos
-	mi.name = node_name
-	parent.add_child(mi)
-	return mi
-
-
-## Two triangles for a flat four-sided face, wound to face along `normal`.
-static func _quad(verts: PackedVector3Array, normals: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3, d: Vector3, normal: Vector3) -> void:
-	var tris := [a, b, c, a, c, d]
-	# Godot's front faces are clockwise: flip if this one came out the other way.
-	if (b - a).cross(c - a).dot(normal) > 0.0:
-		tris = [a, c, b, a, d, c]
-	for v: Vector3 in tris:
-		verts.append(v)
-		normals.append(normal)
-
-
 static func _mat(color: Color, roughness: float) -> StandardMaterial3D:
 	var key := "%s|%.2f" % [color.to_html(), roughness]
 	if _materials.has(key):
@@ -428,19 +1037,5 @@ static func _mat(color: Color, roughness: float) -> StandardMaterial3D:
 	m.albedo_color = color
 	m.roughness = roughness
 	m.metallic = 0.15
-	_materials[key] = m
-	return m
-
-
-static func _emissive(color: Color) -> StandardMaterial3D:
-	var key := "e|%s" % color.to_html()
-	if _materials.has(key):
-		return _materials[key]
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.emission_enabled = true
-	m.emission = color
-	m.emission_energy_multiplier = 1.6
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_materials[key] = m
 	return m

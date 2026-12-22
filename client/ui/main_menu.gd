@@ -49,13 +49,26 @@ func _ready() -> void:
 	col.add_child(tag)
 	col.add_child(_gap(8))
 
-	col.add_child(UiKit.label("Callsign", 14, UiKit.MUTED))
+	col.add_child(UiKit.label("Callsign and team", 14, UiKit.MUTED))
+	var who := HBoxContainer.new()
+	who.add_theme_constant_override("separation", 8)
+	col.add_child(who)
 	_name = LineEdit.new()
 	_name.text = Settings.player_name
 	_name.max_length = 20
 	_name.custom_minimum_size = Vector2(0, 40)
+	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_name.text_changed.connect(func(t: String) -> void: Settings.player_name = t.strip_edges())
-	col.add_child(_name)
+	who.add_child(_name)
+	# Asked for on joining; the server gives it when a bot there can make room.
+	var side := OptionButton.new()
+	side.custom_minimum_size = Vector2(130, 40)
+	side.add_item("Any team")
+	for team_name in NetConfig.TEAM_NAMES:
+		side.add_item(team_name)
+	side.select(Settings.team + 1)
+	side.item_selected.connect(func(i: int) -> void: Settings.team = i - 1)
+	who.add_child(side)
 	col.add_child(_gap(6))
 
 	_buttons.append(UiKit.button("Quick play against bots", _on_quick, 380.0))
@@ -112,7 +125,7 @@ func _ready() -> void:
 	_buttons.append(UiKit.button("Quit", func() -> void: quit_game.emit(), 380.0))
 	col.add_child(_buttons[2])
 
-	var hint := UiKit.label("WASD move · Shift sprint · C crouch, or slide from a sprint · Space jump, hold at a ledge to climb · Left mouse fire · Right mouse aim · R reload · E swap for a gun on the ground · 1 / 2 switch gun · 3 knife · G grenade · Tab scores · Esc menu", 13, UiKit.MUTED)
+	var hint := UiKit.label("WASD move · Shift sprint · C crouch, or slide from a sprint · Space jump, or vault and climb at a ledge · Left mouse fire · Right mouse aim · R reload · E swap for a gun on the ground · 1 / 2 switch gun · 3 knife · G grenade · Tab scores · Esc menu", 13, UiKit.MUTED)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.custom_minimum_size = Vector2(380, 0)
 	col.add_child(hint)

@@ -5,13 +5,21 @@ extends Node3D
 ## interest for bots, and a navigation mesh baked from the collision.
 
 const KILL_Y := -25.0
+## Physics layer 5: stops players and nothing else. For places nobody should
+## get to but bullets may, such as the outside of a building with no ground
+## round it.
+const CLIP_LAYER := 16
+const GLASS_THICKNESS := 0.04
 
 var display_name := "Map"
 ## Per team: Array of [Vector3 position, float yaw].
 var spawns: Array = [[], []]
 ## Places bots like to fight over.
 var hotspots: Array[Vector3] = []
+## Every pane of window glass, whole or broken, in the order it was added.
+var panes: Array[GlassPane] = []
 
+var _glass_visual: MultiMeshInstance3D
 var _nav_region: NavigationRegion3D
 var _nav_ready := false
 
@@ -24,6 +32,93 @@ static func is_visual() -> bool:
 func add_spawn(team: int, pos: Vector3, yaw_deg: float) -> void:
 	spawns[team].append([pos, deg_to_rad(yaw_deg)])
 
+
+# ------------------------------------------------------------------ glass
+
+## Glaze a window. `center` and `size` describe the pane itself.
+func add_pane(center: Vector3, size: Vector3) -> void:
+	var pane := GlassPane.make(center, size)
+	pane.index = panes.size()
+	panes.append(pane)
+	add_child(pane)
+
+
+## An invisible wall that only players run into.
+func add_clip(center: Vector3, size: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.collision_layer = CLIP_LAYER
+	body.collision_mask = 0
+	body.position = center
+	var shape := BoxShape3D.new()
+	shape.size = size
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	body.add_child(cs)
+	add_child(body)
+
+
+## Draw the panes added so far: all of them in one draw call.
+func build_glass_visual() -> void:
+	if panes.is_empty() or not is_visual():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	var unit := BoxMesh.new()
+	unit.size = Vector3.ONE
+	mm.mesh = unit
+	mm.instance_count = panes.size()
+	_glass_visual = MultiMeshInstance3D.new()
+	_glass_visual.name = "GlassVisual"
+	_glass_visual.multimesh = mm
+	_glass_visual.material_override = glass_material()
+	_glass_visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_glass_visual)
+	for pane in panes:
+		_draw_pane(pane)
+
+
+static func glass_material() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://shared/maps/glass.gdshader")
+	return m
+
+
+func _draw_pane(pane: GlassPane) -> void:
+	if _glass_visual == null:
+		return
+	# A broken pane is drawn with no size at all.
+	var scale := Basis.from_scale(pane.size if not pane.broken else Vector3.ZERO)
+	_glass_visual.multimesh.set_instance_transform(pane.index, Transform3D(scale, pane.position))
+
+
+## Break pane `index`. Returns it, or null if there is no such pane or it was
+## broken already.
+func break_pane(index: int) -> GlassPane:
+	if index < 0 or index >= panes.size() or panes[index].broken:
+		return null
+	var pane := panes[index]
+	pane.set_broken(true)
+	_draw_pane(pane)
+	return pane
+
+
+## Put every pane back, for a new round.
+func restore_glass() -> void:
+	for pane in panes:
+		if pane.broken:
+			pane.set_broken(false)
+			_draw_pane(pane)
+
+
+func broken_panes() -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for pane in panes:
+		if pane.broken:
+			out.append(pane.index)
+	return out
+
+
+# ------------------------------------------------------------------ navigation
 
 ## Bake a navmesh from the map's static colliders. Synchronous; call once after
 ## the geometry exists.

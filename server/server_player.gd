@@ -30,6 +30,7 @@ var want_primary_mods := 0
 var want_sidearm := -1
 var want_sidearm_mods := 0
 var respawn_tick := 0
+var next_switch_tick := 0 ## when they may change sides again
 var protect_until := 0
 var last_damage_tick := -100000
 var starved_ticks := 0

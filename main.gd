@@ -18,6 +18,7 @@ extends Node
 ##   --quickplay              start a private server with bots and join it
 ##     --map=crossdock        (the menu's map picker otherwise)
 ##     --name=Player
+##     --team=ember           the side to ask for (ember or tide)
 ##     --primary="Wasp SMG" --sidearm="Pocket Nine" --attach="Reflex Sight,Suppressor"
 ##   --build-id               print this copy's build id and quit (a server only
 ##                            admits clients with the same one)
@@ -299,6 +300,7 @@ func _connect_to(host: String, port: int, message: String) -> void:
 	_client.net_jitter_ms = CmdArgs.get_float("net-jitter")
 	_client.net_loss = CmdArgs.get_float("net-loss")
 	_client.loadout = _wanted_loadout()
+	_client.wish_team = _wanted_team()
 	_client.joined.connect(_on_joined)
 	_client.failed.connect(_on_client_gone)
 	_client.closed.connect(_on_client_gone)
@@ -328,6 +330,15 @@ func _wanted_loadout() -> PackedInt32Array:
 	return lo
 
 
+## The side to ask for: --team=ember or --team=tide, or the one picked in the menu.
+func _wanted_team() -> int:
+	var asked := CmdArgs.get_string("team")
+	for i in NetConfig.TEAM_NAMES.size():
+		if asked.to_lower() == NetConfig.TEAM_NAMES[i].to_lower():
+			return i
+	return Settings.team if asked == "" and Settings.team >= 0 else Protocol.ANY_TEAM
+
+
 func _on_joined() -> void:
 	_hide_menu()
 	if CmdArgs.has("selftest-input"):
@@ -336,6 +347,7 @@ func _on_joined() -> void:
 		_client.hud.leave_requested.connect(func() -> void: _show_menu.call_deferred())
 		_client.hud.quit_requested.connect(_quit)
 		_client.hud.loadout_chosen.connect(_client.choose_loadout)
+		_client.hud.team_chosen.connect(_client.ask_team)
 
 
 func _on_client_gone(reason: String) -> void:
@@ -472,11 +484,12 @@ func _selftest_input() -> void:
 	var button_resumes: bool = not c.hud.paused and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and c.input.enabled
 	print("SELFTEST resume_button=", button_resumes)
 	ok = ok and button_resumes
+	# Back the way we came: there is certainly room there.
 	held_pos = c.state.pos
-	Input.action_press("move_forward")
+	Input.action_press("move_back")
 	for i in 40:
 		await get_tree().physics_frame
-	Input.action_release("move_forward")
+	Input.action_release("move_back")
 	var walked := c.state.pos.distance_to(held_pos)
 	print("SELFTEST moved_after_resume_button=%.2f m" % walked)
 	ok = ok and walked > 0.6
@@ -535,6 +548,24 @@ func _selftest_input() -> void:
 		for i in 4:
 			await get_tree().process_frame
 		await _screenshot(shots_dir.path_join("blast.png"))
+
+	# Change sides from the pause menu and come back on the other team.
+	if c.other_side_open():
+		var was := c.my_team
+		var died := c.stat_deaths
+		c._set_paused(true)
+		c.hud.team_buttons[1 - was].pressed.emit()
+		for i in 12:
+			await get_tree().physics_frame
+		if shots_dir != "":
+			await _screenshot(shots_dir.path_join("team.png"))
+		c._set_paused(false)
+		for i in 300:
+			await get_tree().physics_frame
+			if c.my_team != was and c.state.alive and not c.switched:
+				break
+		print("SELFTEST team=%d -> %d alive=%s deaths_counted=%d" % [was, c.my_team, c.state.alive, c.stat_deaths - died])
+		ok = ok and c.my_team != was and c.state.alive and c.stat_switches == 1
 	print("SELFTEST_RESULT ", "PASS" if ok else "FAIL")
 	_finish_test()
 

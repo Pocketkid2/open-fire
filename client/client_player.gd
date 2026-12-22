@@ -11,6 +11,7 @@ const MAX_EXTRAPOLATE_TICKS := 6.0
 var pid := 0
 var name := "?"
 var team := 0
+var known := false ## the server has told us their name and side
 var is_bot := false
 var score := 0
 var kills := 0
@@ -166,6 +167,7 @@ func held_def() -> WeaponDef:
 	return WeaponDB.get_def(weapon, mods_for(weapon))
 
 
+## Not to be drawn again until they next spawn.
 func mark_dead() -> void:
 	if not _spawn.is_empty():
 		death_mark = _spawn[_spawn.size() - 1]

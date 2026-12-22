@@ -10,9 +10,9 @@ const ZONE_HEAD := 0
 const ZONE_TORSO := 1
 const ZONE_LEGS := 2
 
-const HEAD_R := 0.2
-const TORSO_R := 0.32
-const LEGS_R := 0.26
+const HEAD_R := 0.225
+const TORSO_R := 0.37
+const LEGS_R := 0.3
 ## The head capsule's ends, and the bottom of the head, relative to head_y().
 const HEAD_LO := -0.02
 const HEAD_HI := 0.05
@@ -36,7 +36,7 @@ static func torso_lo_y(crouch_t: float) -> float:
 
 
 static func torso_hi_y(crouch_t: float) -> float:
-	return lerpf(1.24, 0.68, crouch_t)
+	return lerpf(1.18, 0.62, crouch_t)
 
 
 static func legs_hi_y(crouch_t: float) -> float:

@@ -106,7 +106,7 @@ func play_at(sound: String, pos: Vector3, volume_db := 0.0, pitch := 1.0) -> voi
 ## `def` firing, heard by the one holding it.
 func play_shot(def: WeaponDef, volume_db: float, pitch: float) -> void:
 	var gain := volume_db + shot_gain(def)
-	play(shot_name(def), gain, pitch)
+	play(shot_name(def), gain, pitch * def.sound_rate)
 	var punch := _punch_name(def)
 	if punch != "":
 		play(punch, gain + lerpf(PUNCH_DB_LIGHT, PUNCH_DB_HEAVY, clampf(def.sound_body, 0.0, 1.0)))
@@ -115,7 +115,7 @@ func play_shot(def: WeaponDef, volume_db: float, pitch: float) -> void:
 ## `def` firing somewhere in the world.
 func play_shot_at(def: WeaponDef, pos: Vector3, volume_db: float, pitch: float) -> void:
 	var gain := volume_db + shot_gain(def)
-	play_at(shot_name(def), pos, gain, pitch)
+	play_at(shot_name(def), pos, gain, pitch * def.sound_rate)
 	var punch := _punch_name(def)
 	if punch != "":
 		play_at(punch, pos, gain + lerpf(PUNCH_DB_LIGHT, PUNCH_DB_HEAVY, clampf(def.sound_body, 0.0, 1.0)))
@@ -282,6 +282,10 @@ func _build() -> void:
 		[K, 0.4, 0.8, 800.0, 5000.0, 0.012, 0.65], [K, 0.49, 0.6, 1200.0, 6000.0, 0.009, 0.4]]))
 	_synth("cylinder", func() -> AudioStream: return _mech(0.2, [
 		[S, 0.0, 0.04, 0.3, 2200.0, 3000.0, 260.0], [K, 0.045, 0.9, 900.0, 6500.0, 0.01, 0.5]]))
+	# One shell pushed up into a tube or a chamber.
+	_synth("shell", func() -> AudioStream: return _mech(0.18, [
+		[S, 0.0, 0.05, 0.35, 1200.0, 2100.0, 0.0], [K, 0.055, 0.7, 700.0, 4200.0, 0.009, 0.6],
+		[K, 0.082, 0.35, 2600.0, 7600.0, 0.005, 0.05]]))
 	_synth("dry", func() -> AudioStream: return _mech(0.08, [[K, 0.0, 0.55, 2600.0, 8500.0, 0.004, 0.1]]))
 	_synth("equip", func() -> AudioStream: return _mech(0.2, [
 		[S, 0.0, 0.07, 0.22, 900.0, 1700.0, 0.0], [K, 0.075, 0.5, 900.0, 5000.0, 0.008, 0.35],
@@ -296,6 +300,7 @@ func _build() -> void:
 	# A grenade's iron body on the ground.
 	_synth("bounce", func() -> AudioStream: return _mech(0.16, [[K, 0.0, 0.9, 1100.0, 6500.0, 0.016, 0.7]]))
 	_synth("explosion", _explosion)
+	_synth("glass", _glass)
 	# Loose rounds going into a pouch.
 	_synth("ammo", func() -> AudioStream: return _mech(0.3, [
 		[K, 0.0, 0.45, 3200.0, 9000.0, 0.012, 0.1], [K, 0.055, 0.6, 2800.0, 9000.0, 0.014, 0.2],
@@ -433,6 +438,35 @@ func _explosion() -> AudioStreamWAV:
 		_knock(out, 0.25 + _rng.randf() * 0.9, 0.05 + _rng.randf() * 0.08, 700.0, 5000.0, 0.006, 0.3)
 	for i in n:
 		out[i] = tanh(out[i] * 2.4) * 0.92
+	return _wav(out)
+
+
+## A window coming down: the crack as it goes, then hundreds of pieces ringing
+## against each other and the floor, thick at first and thinning out. Glass
+## rings high and at no particular note, and small pieces ring higher.
+func _glass() -> AudioStreamWAV:
+	var n := int(1.5 * RATE)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var lp := 0.0
+	for i in int(0.1 * RATE):
+		var t := float(i) / RATE
+		var white := _rng.randf() * 2.0 - 1.0
+		lp += (white - lp) * 0.3
+		out[i] += (white - lp) * exp(-t / 0.012) * 1.1 + lp * exp(-t / 0.02) * 0.7
+	for piece in 150:
+		# Most of them in the first quarter second, the last a second on.
+		var at := 0.004 + 1.15 * pow(_rng.randf(), 2.6)
+		var start := int(at * RATE)
+		var ring := _rng.randf_range(0.008, 0.05)
+		var gain := _rng.randf_range(0.04, 0.2) * (1.0 - 0.6 * at)
+		var f := 2400.0 * pow(5.0, _rng.randf())
+		var f2 := f * _rng.randf_range(1.35, 1.9)
+		for j in mini(int(ring * 5.0 * RATE), n - start):
+			var t := float(j) / RATE
+			out[start + j] += (sin(TAU * f * t) + 0.6 * sin(TAU * f2 * t)) * exp(-t / ring) * gain
+	for i in n:
+		out[i] = tanh(out[i] * 1.3) * 0.85 * minf((n - i) / (0.05 * RATE), 1.0)
 	return _wav(out)
 
 

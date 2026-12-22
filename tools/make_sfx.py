@@ -10,7 +10,8 @@ source libraries unpacked somewhere (see CREDITS.md for where they come from):
         --handgun-reload /path/to/reload.wav \
         --shotgun-rack /path/to/Rack.mp3 \
         --rifle-bolt /path/to/30-06_bolt.wav \
-        --footsteps /path/to/Fantozzi-footsteps/flac
+        --footsteps /path/to/Fantozzi-footsteps/flac \
+        --glass /path/to/sfx_breaking_and_falling
 
 Any source left out is skipped, and the game synthesizes whatever has no file.
 The output is plain 16-bit mono .wav: these are short, and uncompressed sound
@@ -234,6 +235,36 @@ def build_steps(folder, out_dir):
         print("step_%d  %.2f s from %s" % (i + 1, len(a) / RATE, f))
 
 
+# A window: something glass breaking, and pieces of it landing a moment later.
+GLASS = [(1, 2), (2, 4), (5, 3), (6, 1)]
+GLASS_LANDS = 0.36  # seconds for the pieces to reach the floor
+GLASS_LUFS = -17.0
+
+
+def build_glass(folder, out_dir):
+    """Windows breaking: glass_1.wav and up."""
+
+    def cut(kind, n):
+        a = decode(os.path.join(folder, "bfh1_glass_%s_%02d.ogg" % (kind, n)), 0.0, None, "aresample=%d,highpass=f=90" % RATE)
+        top = peak(a)
+        first = next((k for k, x in enumerate(a) if abs(x) > top * 0.05), 0)
+        a = a[max(first - int(0.002 * RATE), 0) :]
+        fade(a, 0.001, 0.12)
+        top = peak(a)
+        return array.array("f", (x / top for x in a))
+
+    for i, (crash, fall) in enumerate(GLASS):
+        a = cut("breaking", crash)
+        b = cut("falling", fall)
+        start = int(GLASS_LANDS * RATE)
+        a.extend([0.0] * max(start + len(b) - len(a), 0))
+        for j, x in enumerate(b):
+            a[start + j] += x * 0.45
+        a, drive = to_loudness(a, GLASS_LUFS, 2.5)
+        write_wav(os.path.join(out_dir, "glass_%d.wav" % (i + 1)), a)
+        print("glass_%d  %.2f s, drive %.2f, %.1f LUFS, peak %.2f" % (i + 1, len(a) / RATE, drive, lufs(a), peak(a)))
+
+
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -242,6 +273,7 @@ def main():
     ap.add_argument("--shotgun-rack", help="Rack.mp3 from zer0_sol's Shotgun Reload Sound Effects")
     ap.add_argument("--rifle-bolt", help="30-06_bolt.wav from Gary's Handling Guns")
     ap.add_argument("--footsteps", help="the flac folder of Fantozzi's footsteps (the stone ones are used)")
+    ap.add_argument("--glass", help="the folder of rubberduck's 75 CC0 breaking / falling / hit sfx")
     ap.add_argument("--out", default=os.path.join(here, "..", "assets", "audio", "sfx"))
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
@@ -249,6 +281,8 @@ def main():
         build_shots(args.firearms, args.out)
     if args.footsteps:
         build_steps(args.footsteps, args.out)
+    if args.glass:
+        build_glass(args.glass, args.out)
     build_handling(
         {"handgun_reload": args.handgun_reload, "shotgun_rack": args.shotgun_rack, "rifle_bolt": args.rifle_bolt},
         args.out,

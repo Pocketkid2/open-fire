@@ -38,6 +38,7 @@ func _ready() -> void:
 		_unit_box = BoxMesh.new()
 		_unit_box.size = Vector3.ONE
 	build()
+	build_glass_visual()
 	if _visual:
 		build_environment()
 	bake_navigation()
@@ -53,6 +54,31 @@ func box(center: Vector3, size: Vector3, color: String, yaw_deg := 0.0) -> void:
 	if symmetric:
 		var twin := Vector3(-center.x, center.y, -center.z)
 		_add_block(Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), twin), size, color)
+
+
+## Glaze an upright rectangular opening. `center` and `size` describe the
+## opening; the thinner of its two sideways measures is taken as the thickness
+## of the wall, and the glass goes in the middle of that.
+func window(center: Vector3, size: Vector3) -> void:
+	_add_window(center, size)
+	if symmetric:
+		_add_window(Vector3(-center.x, center.y, -center.z), size)
+
+
+## A window wider than MAX_PANE is made of several panes side by side.
+const MAX_PANE := 4.5
+
+func _add_window(center: Vector3, size: Vector3) -> void:
+	var across_x := size.x >= size.z
+	var width := size.x if across_x else size.z
+	var n := ceili(width / MAX_PANE - 0.001)
+	var each := width / n
+	for i in n:
+		var off := (i + 0.5) * each - width * 0.5
+		if across_x:
+			add_pane(center + Vector3(off, 0.0, 0.0), Vector3(each, size.y, GLASS_THICKNESS))
+		else:
+			add_pane(center + Vector3(0.0, 0.0, off), Vector3(GLASS_THICKNESS, size.y, each))
 
 
 ## A walkable slab whose top surface runs from `bottom` to `top` (both are

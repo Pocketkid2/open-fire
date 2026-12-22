@@ -21,6 +21,7 @@ var _bob_phase := 0.0
 var _bob_amount := 0.0
 var _watch_pos := Vector3.ZERO
 var _shake := Spring.new(9.0, 0.3)
+var _over := 0.0 # 0..1: how much the view leans into a vault
 
 
 func _ready() -> void:
@@ -87,6 +88,7 @@ func on_spawn() -> void:
 	_bob_amount = 0.0
 	_land.reset()
 	_roll = 0.0
+	_over = 0.0
 	viewmodel.reset_motion()
 
 
@@ -134,6 +136,13 @@ func update(delta: float, frac: float) -> void:
 	var want_roll := deg_to_rad(3.5) if st.sliding else 0.0
 	_roll = lerpf(_roll, want_roll, minf(delta * 8.0, 1.0))
 
+	# Going over a ledge the head tips towards the hand on it and dips as the
+	# weight comes on, and is level again before the feet are down.
+	var over := 0.0
+	if st.mantle_left > 0.0 and st.vaulting:
+		over = sin(PI * clampf(1.0 - st.mantle_left / PlayerMotor.vault_duration(st), 0.0, 1.0))
+	_over = lerpf(_over, over * minf(Settings.view_bob, 1.0), minf(delta * 16.0, 1.0))
+
 	# View bob: the camera dips a little with each step and drifts from side
 	# to side between them, more at a sprint. It moves; it never tilts.
 	var ground_speed := Vector2(st.vel.x, st.vel.z).length()
@@ -148,7 +157,7 @@ func update(delta: float, frac: float) -> void:
 	eye.y -= absf(sin(_bob_phase)) * 0.022 * bob
 
 	camera.global_position = eye
-	camera.rotation = Vector3(pitch + _shake.pos.x * 0.05, yaw + _shake.pos.y * 0.05, _roll)
+	camera.rotation = Vector3(pitch + _shake.pos.x * 0.05 - deg_to_rad(2.6) * _over, yaw + _shake.pos.y * 0.05, _roll + deg_to_rad(4.2) * _over)
 
 	# Field of view: zoom for aiming, widen slightly at speed.
 	var def := st.def()

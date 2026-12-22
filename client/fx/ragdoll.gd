@@ -72,16 +72,16 @@ func build(model: CharacterModel, vel: Vector3, push: Vector3, headshot: bool) -
 	# --- torso: pelvis, chest and neck move as one piece. The chest is a slab
 	# that lies flat on its front or back; the pelvis under it is a ball.
 	var torso := _body(torso_xf, 28.0, [hips, chest, spine])
-	_shape_box(torso, torso_xf.affine_inverse() * chest.global_transform * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.33, 0.0)), Vector3(0.5, 0.48, 0.27))
+	_shape_box(torso, torso_xf.affine_inverse() * chest.global_transform * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.33, 0.0)), Vector3(CharacterModel.TORSO.x - 0.02, 0.48, CharacterModel.TORSO.z - 0.02))
 	var pelvis := SphereShape3D.new()
-	pelvis.radius = 0.135
+	pelvis.radius = 0.16
 	_shape(torso, torso_xf.affine_inverse() * hips.global_transform * Transform3D(Basis.IDENTITY, Vector3(0.0, CharacterModel.SPINE_Y - 0.03, 0.0)), pelvis)
 
 	# --- head
 	var head_body := _body(head.global_transform.orthonormalized(), 5.0, [head])
 	var cap := CapsuleShape3D.new()
-	cap.radius = 0.18
-	cap.height = 0.43
+	cap.radius = CharacterModel.HEAD_WIDTH + 0.01
+	cap.height = 0.46
 	_shape(head_body, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.03, 0.0)), cap)
 	# Limited ball joint: the head can nod and turn but not spin round.
 	var up := Basis(Vector3.UP, Vector3.BACK, Vector3.RIGHT)
@@ -105,10 +105,10 @@ func build(model: CharacterModel, vel: Vector3, push: Vector3, headshot: bool) -
 		var length := LEG * leg_node.scale.y # legs are squashed short in a crouch
 		var leg := _body(leg_node.global_transform.orthonormalized(), 11.0, [leg_node])
 		var rod := CapsuleShape3D.new()
-		rod.radius = 0.118
+		rod.radius = 0.14
 		# Only the part of the leg that is outside the torso can touch things.
-		var inside := CharacterModel.HIP_INSET + 0.075
-		rod.height = maxf(length - inside + 0.02, 0.26)
+		var inside := CharacterModel.HIP_INSET + 0.09
+		rod.height = maxf(length - inside + 0.02, 0.3)
 		_shape(leg, Transform3D(Basis.IDENTITY, Vector3(0.0, -(length + inside) * 0.5 + 0.01, 0.0)), rod)
 		# Hip: a hinge in all but name. It swings a long way forward and some
 		# way back, and only a little out to the side or round its length.

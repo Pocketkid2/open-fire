@@ -10,13 +10,14 @@ const F_SPRINTING := 8
 const F_ALIVE := 16
 const F_RELOADING := 32
 const F_MANTLING := 64
+const F_VAULTING := 128 ## set together with F_MANTLING
 
 const MAX_HEALTH := 100
 
 ## `slot` 2 is the melee weapon, which everyone carries and which has no ammunition.
 const SLOT_MELEE := 2
 
-static var _f32 := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+static var _f32 := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 
 # --- movement
 var pos := Vector3.ZERO ## feet position
@@ -33,6 +34,15 @@ var sprint_t := 0.0 ## 0 weapon ready .. 1 full sprint pose
 var mantle_left := 0.0
 var mantle_from := Vector3.ZERO
 var mantle_to := Vector3.ZERO
+## True while going over or onto something low in one movement, as opposed to
+## hauling up a high wall. The path of a vault is these numbers and nothing else (see
+## PlayerMotor._step_vault): the height the feet pass at, how far along they
+## have to be up there, and the speeds it is entered and left at.
+var vaulting := false
+var vault_top := 0.0
+var vault_near := 0.0
+var vault_in := 0.0
+var vault_out := 0.0
 var prev_buttons := 0
 
 # --- weapons
@@ -149,6 +159,8 @@ func flags() -> int:
 		f |= F_RELOADING
 	if mantle_left > 0.0:
 		f |= F_MANTLING
+	if vaulting:
+		f |= F_VAULTING
 	return f
 
 
@@ -167,6 +179,11 @@ func copy_from(o: PlayerState) -> void:
 	mantle_left = o.mantle_left
 	mantle_from = o.mantle_from
 	mantle_to = o.mantle_to
+	vaulting = o.vaulting
+	vault_top = o.vault_top
+	vault_near = o.vault_near
+	vault_in = o.vault_in
+	vault_out = o.vault_out
 	prev_buttons = o.prev_buttons
 	wpn_a = o.wpn_a
 	wpn_b = o.wpn_b
@@ -206,6 +223,10 @@ func snap_floats() -> void:
 	_f32[8] = equip_left
 	_f32[9] = aim_t
 	_f32[10] = throw_left
+	_f32[11] = vault_top
+	_f32[12] = vault_near
+	_f32[13] = vault_in
+	_f32[14] = vault_out
 	yaw = _f32[0]
 	pitch = _f32[1]
 	crouch_t = _f32[2]
@@ -217,6 +238,10 @@ func snap_floats() -> void:
 	equip_left = _f32[8]
 	aim_t = _f32[9]
 	throw_left = _f32[10]
+	vault_top = _f32[11]
+	vault_near = _f32[12]
+	vault_in = _f32[13]
+	vault_out = _f32[14]
 
 
 func clone() -> PlayerState:
@@ -238,6 +263,10 @@ func write(w: StreamPeerBuffer) -> void:
 	w.put_float(mantle_left)
 	_put_v3(w, mantle_from)
 	_put_v3(w, mantle_to)
+	w.put_float(vault_top)
+	w.put_float(vault_near)
+	w.put_float(vault_in)
+	w.put_float(vault_out)
 	w.put_u16(prev_buttons)
 	w.put_u8(wpn_a)
 	w.put_u8(wpn_b)
@@ -271,12 +300,17 @@ func read(r: StreamPeerBuffer) -> void:
 	sliding = f & F_SLIDING != 0
 	sprinting = f & F_SPRINTING != 0
 	alive = f & F_ALIVE != 0
+	vaulting = f & F_VAULTING != 0
 	crouch_t = r.get_float()
 	slide_time = r.get_float()
 	sprint_t = r.get_float()
 	mantle_left = r.get_float()
 	mantle_from = _get_v3(r)
 	mantle_to = _get_v3(r)
+	vault_top = r.get_float()
+	vault_near = r.get_float()
+	vault_in = r.get_float()
+	vault_out = r.get_float()
 	prev_buttons = r.get_u16()
 	wpn_a = r.get_u8()
 	wpn_b = r.get_u8()
@@ -305,7 +339,7 @@ func mispredicted(server: PlayerState) -> bool:
 		return true
 	if vel.distance_squared_to(server.vel) > 0.01:
 		return true
-	if crouched != server.crouched or sliding != server.sliding or on_floor != server.on_floor:
+	if vaulting != server.vaulting or crouched != server.crouched or sliding != server.sliding or on_floor != server.on_floor:
 		return true
 	if slot != server.slot or ammo_a != server.ammo_a or ammo_b != server.ammo_b:
 		return true

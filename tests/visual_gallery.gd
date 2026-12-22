@@ -5,6 +5,8 @@ extends SceneTree
 ## Add --characters for a sheet of the player figure alone, from all sides and
 ## in every pose, and --hitboxes to draw the server's hitboxes over each figure.
 ## --guns shows every weapon bare and fitted out, --held shows them in hand,
+## --reloads shows each kind of reload in twelve steps (--gun=<name> for one gun),
+## --glass shows a window on every map that has them, whole and breaking,
 ## --ragdoll is a time-lapse of figures falling and their guns landing.
 
 const CELL := Vector2i(640, 360)
@@ -41,8 +43,12 @@ func _run() -> void:
 		await _character_sheet()
 	elif CmdArgs.has("guns"):
 		await _gun_sheet()
+	elif CmdArgs.has("reloads"):
+		await _reload_sheet()
 	elif CmdArgs.has("held"):
 		await _held_sheet()
+	elif CmdArgs.has("glass"):
+		await _glass_sheet()
 	elif CmdArgs.has("ragdoll"):
 		await _ragdoll_sheet()
 	else:
@@ -58,8 +64,11 @@ func _run() -> void:
 		await _weapon_pose(WeaponDB.melee_id, 0, {"swing": 0.1})
 		await _weapon_pose(0, 0, {"throw": 0.42})
 		await _weapon_pose(0, 0, {"throw": 0.2})
-		await _weapon_pose(5, 0, {"cycle": 0.5})
-		await _weapon_pose(4, 0, {"cycle": 0.5})
+		await _weapon_pose(WeaponDB.find("Bramble Shotgun"), 0, {"cycle": 0.5})
+		await _weapon_pose(WeaponDB.find("Goshawk Bolt Rifle"), 0, {"cycle": 0.5})
+		await _weapon_pose(0, 0, {"vault": 0.15})
+		await _weapon_pose(0, 0, {"vault": 0.4})
+		await _weapon_pose(0, 0, {"vault": 0.75})
 		await _weapon_pose(0, _mods(0, ["Reflex Sight", "Suppressor", "Vertical Grip"]), {})
 		await _weapon_pose(0, _mods(0, ["Reflex Sight", "Suppressor", "Vertical Grip"]), {"aim": 1.0})
 		await _weapon_pose(1, _mods(1, ["Holo Sight", "Compensator", "Angled Grip"]), {"aim": 1.0})
@@ -127,7 +136,6 @@ func _characters() -> void:
 		var m := CharacterModel.new(p[0])
 		root.add_child(m)
 		m.set_weapon(p[1], WeaponDB.default_mods(p[1]))
-		m.set_tag("Teammate", i == 0)
 		var pos := base + Vector3(0.0, 0.0, i * 1.35)
 		var yaw := deg_to_rad(-90.0 - 25.0)
 		var dir := Basis(Vector3.UP, yaw) * Vector3.FORWARD
@@ -194,11 +202,12 @@ func _hitboxes(m: CharacterModel, crouch: float) -> void:
 		holder.add_child(mi)
 
 
-## Nine views of the figure on its own: all sides, every pose, every weapon.
+## Ten views of the figure on its own: all sides, every pose, every weapon.
 func _character_sheet() -> void:
 	var at := Vector3(-30.0, 0.0, 0.0)
 	var slide := ALIVE | PlayerState.F_SLIDING | PlayerState.F_CROUCHED
 	var crouched := ALIVE | PlayerState.F_CROUCHED
+	var over := PlayerState.F_ALIVE | PlayerState.F_CROUCHED | PlayerState.F_MANTLING | PlayerState.F_VAULTING
 	# Each view: figures as [team, look, weapon, x offset, yaw degrees, flags,
 	# crouch, pitch, speed], then camera distance, height and target height.
 	var views := [
@@ -209,6 +218,7 @@ func _character_sheet() -> void:
 		[[[0, 3, 0, -1.0, 0, slide, 1.0, 0.0, 9.0], [1, 0, 0, 0.8, 235, slide, 1.0, 0.0, 9.0]], 3.0, 0.8, 0.5],
 		[[[0, 1, 0, -1.2, 0, ALIVE, 0.0, 0.0, 5.0], [1, 2, 0, 0.0, 0, ALIVE | PlayerState.F_SPRINTING, 0.0, 0.0, PlayerMotor.SPRINT_SPEED], [0, 4, 5, 1.2, 240, ALIVE, 0.0, 0.0, 5.0]], 3.8, 1.2, 0.95],
 		[[[1, 0, 0, -1.1, 0, ALIVE, 0.0, 0.7, 0.0], [0, 3, 0, 0.0, 0, ALIVE, 0.0, -0.7, 0.0], [1, 1, 0, 1.1, 0, PlayerState.F_ALIVE, 0.0, 0.0, 3.0]], 3.8, 1.2, 0.95],
+		[[[1, 0, 0, -1.1, 0, over, 1.0, 0.0, 5.0], [0, 3, 0, 0.0, 270, over, 1.0, 0.0, 5.0], [1, 1, 7, 1.1, 200, over, 1.0, 0.0, 5.0]], 3.4, 1.0, 0.6],
 		[[[0, 2, 2, -1.5, 235, ALIVE, 0.0, 0.0, 0.0], [1, 3, 3, -0.5, 235, ALIVE, 0.0, 0.0, 0.0], [0, 0, 5, 0.5, 235, ALIVE, 0.0, 0.0, 0.0], [1, 4, 7, 1.5, 235, ALIVE, 0.0, 0.0, 0.0]], 4.2, 1.3, 0.95],
 		[[[0, 1, 0, -1.0, 270, ALIVE, 0.0, 0.0, 0.0], [1, 2, 0, 0.0, 0, ALIVE | PlayerState.F_RELOADING, 0.0, 0.0, 0.0], [0, 3, 7, 1.0, 180, ALIVE, 0.0, 0.0, 0.0]], 18.0, 2.2, 0.95],
 	]
@@ -245,6 +255,15 @@ func _weapon_pose(weapon: int, mods: int, opts: Dictionary) -> void:
 	var def := st.def()
 	if opts.has("reload"):
 		st.reload_left = def.reload_time * (1.0 - float(opts["reload"]))
+	if opts.has("empty"):
+		st.set_ammo(0)
+	if opts.has("vault"):
+		st.vaulting = true
+		st.mantle_to = Vector3(0.0, 0.8, -1.6)
+		st.vault_top = 1.0
+		st.vault_in = 6.0
+		st.vault_out = 6.0
+		st.mantle_left = PlayerMotor.vault_duration(st) * (1.0 - float(opts["vault"]))
 	if opts.has("cycle"):
 		# Part-way through working the bolt or pump after a shot.
 		var after: float = Viewmodel.CYCLE_START + Viewmodel.CYCLE_SECONDS[def.action] * float(opts["cycle"])
@@ -264,7 +283,17 @@ func _weapon_pose(weapon: int, mods: int, opts: Dictionary) -> void:
 	_cam.fov = 80.0
 
 
-## Every weapon from the side, bare on the left and fitted out on the right.
+## Each kind of reload from empty, twelve moments of it.
+func _reload_sheet() -> void:
+	var names := ["Kestrel Carbine", "Goshawk Bolt Rifle", "Bramble Shotgun", "Badger LMG", "Pocket Nine", "Ridgeback Revolver", "Nettle Pocket Shotgun"]
+	var only := CmdArgs.get_string("gun", "")
+	for n: String in ([only] if only != "" else names):
+		var id := WeaponDB.find(n)
+		for p: float in [0.06, 0.14, 0.2, 0.28, 0.38, 0.5, 0.58, 0.66, 0.76, 0.81, 0.87, 0.95]:
+			await _weapon_pose(id, 0, {"reload": p, "empty": true})
+
+
+## Every weapon close up: both sides bare, then two ways of fitting it out.
 func _gun_sheet() -> void:
 	var at := Vector3(-30.0, 1.2, 0.0)
 	var fits := [
@@ -273,33 +302,51 @@ func _gun_sheet() -> void:
 		["Ranger Scope", "Muzzle Brake", "Stubby Grip"],
 		["Long Scope", "Long Barrel", "Vertical Grip"],
 	]
+	# A plain lit backdrop, so the map's own light does not decide how they look.
+	var wall := MeshInstance3D.new()
+	var plane := BoxMesh.new()
+	plane.size = Vector3(0.1, 8.0, 14.0)
+	wall.mesh = plane
+	var paint := StandardMaterial3D.new()
+	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	paint.albedo_color = Color(0.56, 0.58, 0.61)
+	wall.material_override = paint
+	wall.position = at - Vector3(1.0, 0.0, 0.0)
+	root.add_child(wall)
+	var lamp := DirectionalLight3D.new()
+	lamp.rotation = Vector3(deg_to_rad(-42.0), deg_to_rad(65.0), 0.0)
+	lamp.light_energy = 1.6
+	root.add_child(lamp)
 	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	_cam.size = 1.5
-	_cam.global_position = at + Vector3(4.0, 0.12, 0.0)
-	_cam.look_at(at + Vector3(0.0, 0.0, 0.0), Vector3.UP)
+	_cam.global_position = at + Vector3(2.0, 0.0, 0.0)
+	_cam.look_at(at, Vector3.UP)
 	for id in WeaponDB.defs.size():
 		var holder := Node3D.new()
 		root.add_child(holder)
 		var def := WeaponDB.get_def(id)
-		# Rows: bare, the default fit if any, then two different fits.
-		var sets := [0, _mods(id, fits[id % 4]), _mods(id, fits[(id + 1) % 4]), _mods(id, fits[(id + 3) % 4])]
+		var sets := [0, 0, _mods(id, fits[(id + 1) % 4]), _mods(id, fits[(id + 3) % 4])]
+		var size := GunBuilder.bounds(GunBuilder.build(WeaponDB.get_def(id, sets[3]))).size
+		var wide := maxf(size.z + 0.05, 0.36)
+		_cam.size = maxf(wide * 2.0 * 9.0 / 16.0, 0.62)
 		for k in sets.size():
 			var gun := GunBuilder.build(WeaponDB.get_def(id, sets[k]))
 			holder.add_child(gun)
-			# Two columns, two rows; muzzles point left on screen.
-			gun.position = at + Vector3(0.0, 0.32 - 0.5 * (k / 2), -1.05 + 1.3 * (k % 2) + 0.35)
-			gun.rotation.y = deg_to_rad(180.0)
+			var mid := GunBuilder.bounds(gun).get_center()
+			gun.rotation.y = PI if k != 0 else 0.0
+			gun.position = at + Vector3(0.0, _cam.size * (0.2 if k < 2 else -0.24), wide * (-0.5 + k % 2)) - gun.basis * mid
 		var label := Label3D.new()
 		label.text = "%d  %s  (%s, %s)" % [id, def.display_name, def.class_name_text(), def.ammo_type]
-		label.pixel_size = 0.0016
+		label.pixel_size = 0.0008 * _cam.size
 		label.font_size = 40
 		label.outline_size = 10
-		label.position = at + Vector3(0.0, 0.7, 0.0)
+		label.position = at + Vector3(0.0, _cam.size * 0.46, 0.0)
 		label.rotation.y = deg_to_rad(90.0)
 		holder.add_child(label)
 		await _grab()
 		holder.free()
 	_cam.projection = Camera3D.PROJECTION_PERSPECTIVE
+	wall.free()
+	lamp.free()
 
 
 ## Every weapon in the figure's hands, from the front quarter and the side.
@@ -340,6 +387,37 @@ func _held_sheet() -> void:
 
 
 ## Four figures die at once, each a different way; nine frames follow the fall.
+## A window on each map from three metres away, then the same one 0.03, 0.15,
+## 0.4 and 0.9 seconds after a bullet went through it.
+func _glass_sheet() -> void:
+	for map_name: String in MapDB.MAPS:
+		_map.queue_free()
+		_map = MapDB.instantiate(map_name)
+		root.add_child(_map)
+		if _map.panes.is_empty():
+			continue
+		for i in 4:
+			await process_frame
+		var pane := _map.panes[CmdArgs.get_int("pane", _map.panes.size() / 2) % _map.panes.size()]
+		var fx := Fx.new()
+		root.add_child(fx)
+		var side := pane.normal()
+		_cam.position = pane.position + side * 3.0 + pane.along() * 1.0 + Vector3(0.0, 0.25, 0.0)
+		_cam.look_at(pane.position)
+		await _grab()
+		fx.shatter(pane, pane.position + Vector3(0.0, 0.1, 0.0) + pane.along() * 0.15, -side)
+		_map.break_pane(pane.index)
+		var began := Time.get_ticks_msec()
+		for t: float in [0.03, 0.15, 0.4, 0.9]:
+			while Time.get_ticks_msec() - began < t * 1000.0:
+				await process_frame
+			await _grab()
+		_cam.position += side * 9.0 + Vector3(0.0, 1.5, 0.0)
+		_cam.look_at(pane.position)
+		await _grab()
+		fx.queue_free()
+
+
 func _ragdoll_sheet() -> void:
 	var at := Vector3(-30.0, 0.0, 0.0)
 	var slide := ALIVE | PlayerState.F_SLIDING | PlayerState.F_CROUCHED

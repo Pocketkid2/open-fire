@@ -225,7 +225,7 @@ func _hotspot_pair(pos: Vector3) -> void:
 ## A straight wall with openings cut in it. With `along_x` it runs from a0 to
 ## a1 in x at z = pos, otherwise from a0 to a1 in z at x = pos. An opening is
 ## [centre, width, head] for a doorway or [centre, width, head, sill] for a
-## window, heights measured from the foot of the wall; the wall is closed
+## window with glass in it, heights measured from the foot of the wall; the wall is closed
 ## above the head (in the `trim` colour, if one is given) and below the sill.
 func _wall(along_x: bool, pos: float, a0: float, a1: float, y0: float, y1: float, color: String,
 		openings := [], thick := 0.4, mirror := false, trim := "") -> void:
@@ -241,6 +241,14 @@ func _wall(along_x: bool, pos: float, a0: float, a1: float, y0: float, y1: float
 			_wall_piece(along_x, pos, lo, hi, y0 + o[2], y1, trim if trim != "" else color, thick, mirror)
 		if o.size() > 3:
 			_wall_piece(along_x, pos, lo, hi, y0, y0 + o[3], color, thick, mirror)
+			var middle := Vector3(o[0], y0 + (o[2] + o[3]) * 0.5, pos)
+			var gap := Vector3(o[1], o[2] - o[3], thick)
+			if not along_x:
+				middle = Vector3(middle.z, middle.y, middle.x)
+				gap = Vector3(gap.z, gap.y, gap.x)
+			window(middle, gap)
+			if mirror:
+				window(Vector3(-middle.x, middle.y, middle.z), gap)
 		at = hi
 	if a1 > at + 0.01:
 		_wall_piece(along_x, pos, at, a1, y0, y1, color, thick, mirror)

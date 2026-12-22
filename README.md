@@ -8,8 +8,9 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries. See
 `CREDITS.md`.
 
-Status: **0.5, first playable.** One game mode (team deathmatch), five maps,
-thirteen guns with sights, barrels and grips to fit, a knife, grenades, bots.
+Status: **0.6, first playable.** One game mode (team deathmatch), five maps,
+seventeen guns with sights, barrels and grips to fit, a knife, grenades, bots,
+ledges and windows to vault, and glass that breaks.
 Everything on screen is a placeholder built in code from simple shapes, on
 purpose: the first milestone is the feel of movement and the netcode, not art.
 Gunshots, weapon handling and footsteps are recordings; the rest of the sound
@@ -170,6 +171,15 @@ match, or on the command line:
 tools/play.sh --primary="Wasp SMG" --sidearm="Ridgeback Revolver" --attach="Reflex Sight,Suppressor"
 ```
 
+**Teams.** Pick a side next to your name on the main menu (or `--team=ember`,
+`--team=tide`), or leave it on "Any team" to go where a player is needed. You
+can change sides during a match in the Esc menu. Both work as long as there is
+a bot on the side you want: it trades places with you, so the teams stay as
+even as they were. With only people on that side you can still move to it if
+it is the smaller one. Changing sides takes you out of the field for as long
+as a death does, without counting as one, and you can do it once every ten
+seconds.
+
 ### Bullets
 
 Bullets are not instant. Each one leaves the barrel at its weapon's speed and
@@ -178,8 +188,11 @@ little height. How much depends on the gun:
 
 | Weapon | Speed (m/s) | Time to 50 m | Drop at 25 m | 50 m | 100 m |
 | --- | --- | --- | --- | --- | --- |
+| Condor Heavy Rifle | 1000 | 50 ms | 1 cm | 4 cm | 14 cm |
 | Goshawk Bolt Rifle | 940 | 53 ms | 1 cm | 5 cm | 16 cm |
+| Harrier Sniper Rifle | 880 | 57 ms | 2 cm | 5 cm | 18 cm |
 | Longreach DMR | 840 | 60 ms | 2 cm | 6 cm | 20 cm |
+| Merlin Scout Rifle | 800 | 63 ms | 2 cm | 6 cm | 22 cm |
 | Heron Battle Rifle | 720 | 69 ms | 2 cm | 7 cm | 26 cm |
 | Badger LMG | 680 | 74 ms | 2 cm | 8 cm | 29 cm |
 | Shrike Burst Rifle | 660 | 76 ms | 3 cm | 9 cm | 31 cm |
@@ -191,6 +204,7 @@ little height. How much depends on the gun:
 | Pocket Nine | 370 | 135 ms | 7 cm | 25 cm | 95 cm |
 | Gnat Machine Pistol | 350 | 143 ms | 8 cm | 28 cm | 106 cm |
 | Bramble Shotgun | 320 | 156 ms | 9 cm | 33 cm | 126 cm |
+| Nettle Pocket Shotgun | 300 | 167 ms | 10 cm | 37 cm | 143 cm |
 
 A long barrel adds 12% to the speed and a suppressor takes 10% off. The
 loadout screen shows each weapon's speed with the attachments you picked.
@@ -206,7 +220,9 @@ have, and nobody would ever need to aim high. Both numbers are per weapon
 | Move | W A S D |
 | Sprint | Shift, in any direction |
 | Crouch | C or Ctrl. Crouch while sprinting to slide |
-| Jump | Space. Hold it against a ledge to climb up |
+| Jump | Space |
+| Vault | Space, moving towards anything up to 1.5 m high: a low wall, a window sill, a crate. Thin things you go over without losing your pace, deep ones you end up standing on. A small arrow over the crosshair shows when you are close enough |
+| Climb | Hold Space in the air against a ledge up to 2 m above your feet |
 | Fire / aim | Left / right mouse |
 | Reload | R. With a round still in the chamber, a reload leaves you one over the magazine size |
 | Primary / sidearm / knife | 1 / 2 / 3 |
@@ -216,7 +232,7 @@ have, and nobody would ever need to aim high. Both numbers are per weapon
 | Scoreboard | Tab |
 | Network stats | F3 |
 | Fullscreen | F11 |
-| Menu (loadout, sensitivity, FOV, view bob, volume) | Esc |
+| Menu (team, loadout, sensitivity, FOV, view bob, volume) | Esc |
 
 Pick your primary, your sidearm and what is fitted to each (sight, barrel,
 grip) in the Esc menu. It applies from your next spawn. The knife is faster
@@ -228,8 +244,18 @@ through solid cover. Bots carry them but do not throw them.
 worth 100. If you hurt someone and another player finishes them, you get an
 assist worth the health you took (10 to 80), as long as they had not healed
 it back. Each award shows under the crosshair with the name of who it was
-for, and in small print what it added to your team's score. The scoreboard
-(Tab) lists players by points.
+for, and in small print what it added to your team's score. For a kill with a
+gun it also names the gun and says how far the bullet flew, and so does the
+list in the top right corner. The scoreboard (Tab) lists players by points.
+
+**Windows** have glass in them. A bullet, a thrown grenade, a blast close by
+or somebody going through one breaks it. Glass stops nothing: bullets go
+through it at full strength, and bots see through it. Broken windows are put
+back when the next round starts.
+
+**Names.** Teammates have their name over their head, through walls as well.
+Beyond about 25 m, where it would be too small to read, it is a white dot.
+Aiming brings names back from further away.
 
 ## Host a server
 
@@ -255,7 +281,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.5.2-5b0216de`: the version, then a fingerprint of
+build id when it starts (`0.6.0-5b0216de`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then
@@ -276,14 +302,15 @@ anything.
 | `--stats` | off | Print tick time and traffic every 5 seconds |
 
 The server is the same project run with `--headless`. It needs no GPU. On an
-Apple M4 a full 32-player match of bots costs about 3.3 ms of one core per
-tick (the budget at 60 ticks per second is 16.7 ms).
+Apple M4 a full 32-player match of bots has measured between 3 and 7 ms of one
+core per tick on different days (the budget at 60 ticks per second is 16.7 ms).
 
 ## Make it yours
 
 - **Weapons** are `.tres` files in `content/weapons/`. Each one holds the
   numbers for damage, range, fire rate, bullet speed and drop, spread, recoil, handling, the shape and
-  colours of the model, and which sounds it uses. Copy a file, change the
+  colours of the model (what kind of stock, fore-end, receiver and magazine it
+  has; the magazine also decides how it is reloaded), and which sounds it uses. Copy a file, change the
   numbers, and the weapon shows up in the game. The file name sets the order.
   A weapon with `burst = 3` and `automatic = false` fires three rounds for
   each pull of the trigger at its `rpm`, then waits `burst_delay` seconds
@@ -304,8 +331,10 @@ tick (the budget at 60 ticks per second is 16.7 ms).
   recordings have little below 90 Hz); `PUNCH_DB_LIGHT` and `PUNCH_DB_HEAVY`
   in `sfx.gd` set how loud it is, and a weapon's `sound_body` picks between
   them.
-- **Maps** are scripts in `content/maps/` that place boxes, ramps, spawns and
-  hotspots (see `range.gd` for a short one). Register a new map in
+- **Maps** are scripts in `content/maps/` that place boxes, ramps, spawns,
+  windows and hotspots (see `range.gd` for a short one). Ledges need no
+  marking: the game feels for them with the player's own outline, so anything
+  low enough can be vaulted or climbed. Register a new map in
   `shared/maps/map_db.gd`, with a title for the menu's map picker; the unit
   tests then check its navmesh, spawns and routes. The bot navigation mesh is baked from the map's
   collision when it loads, so there is nothing else to set up.
@@ -325,7 +354,9 @@ tick (the budget at 60 ticks per second is 16.7 ms).
   about 10 m with a bare barrel or any ordinary muzzle, 12 m with a
   duckbill, 13 m with a half choke and 20 m with a full choke.
 - **First-person animation** is procedural (springs, not keyframes) and lives
-  in `client/player/viewmodel.gd`.
+  in `client/player/viewmodel.gd`. Reloads are the exception: one short list
+  of keyframes for each kind of magazine, in `client/player/reload_motion.gd`,
+  used for your own hands and for the other players.
 
 ## Layout
 
@@ -359,10 +390,10 @@ godot --path . -- --quickplay --selftest-input              # keys and mouse thr
 godot --path . -- --quickplay --autopilot --duration=60 --hitch-log   # a match that plays itself, listing slow frames
 godot --headless --fixed-fps 15 --path . --script tests/ragdoll_bench.gd   # what fallen bodies cost the physics
 godot --headless --path . --script tests/sound_dump.gd -- --sound-dump=/tmp/sounds   # synthesized sounds as .wav
-godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=/tmp/gallery.png   # also --guns, --held, --characters, --ragdoll
+godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=/tmp/gallery.png   # also --guns, --held, --reloads, --characters, --glass, --ragdoll
 ```
 
-## Known limits in 0.5
+## Known limits in 0.6
 
 - Snapshots are sent whole, not as deltas: about 28 bytes per player, 30 times
   a second (roughly 29 KB/s per client in a 32-player match).
@@ -370,8 +401,7 @@ godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=
   Movement, fire rate, spread, ammo and damage are enforced by the server.
 - The first-person weapon is drawn in the world, so it can poke into a wall
   you are pressed against.
-- Bots do not climb onto container tops, do not swap guns and do not throw
-  grenades. They do pick up ammunition they walk over.
+- Bots do not vault or climb, do not swap guns and do not throw grenades. They do pick up ammunition they walk over.
 - Ridgeline, Coldstore and Vespers are new and have only been played by
   bots and test scripts, so their sightlines and balance are untested by
   people. Ridgeline is slow with fewer than about 24 players.

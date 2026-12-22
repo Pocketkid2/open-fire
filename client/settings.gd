@@ -15,6 +15,7 @@ static var primary := "" ## display name of the preferred primary weapon
 static var sidearm := ""
 ## Attachments chosen for each weapon: weapon name -> [sight, barrel, grip] names.
 static var attachments := {}
+static var team := -1 ## the side to ask for when joining; -1 is whichever needs a player
 static var bots := 10
 static var bot_skill := 0.5
 static var map := MapDB.DEFAULT ## the map quick play starts on
@@ -34,6 +35,7 @@ static func load_settings() -> void:
 	var saved: Variant = cfg.get_value("player", "attachments", {})
 	if saved is Dictionary:
 		attachments = saved
+	team = clampi(cfg.get_value("player", "team", team), -1, 1)
 	sensitivity = clampf(cfg.get_value("input", "sensitivity", sensitivity), 0.05, 10.0)
 	fov = clampf(cfg.get_value("video", "fov", fov), 60.0, 110.0)
 	volume = clampf(cfg.get_value("audio", "volume", volume), 0.0, 1.0)
@@ -52,6 +54,7 @@ static func save_settings() -> void:
 	cfg.set_value("player", "primary", primary)
 	cfg.set_value("player", "sidearm", sidearm)
 	cfg.set_value("player", "attachments", attachments)
+	cfg.set_value("player", "team", team)
 	cfg.set_value("input", "sensitivity", sensitivity)
 	cfg.set_value("video", "fov", fov)
 	cfg.set_value("audio", "volume", volume)

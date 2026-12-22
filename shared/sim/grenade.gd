@@ -23,6 +23,7 @@ var pos := Vector3.ZERO
 var vel := Vector3.ZERO
 var fuse := 0 ## ticks left
 var resting := false
+var dud := false ## goes off without hurting anyone (its thrower has changed sides)
 ## Speed into a surface on the last step(), for the clink. 0 when it hit nothing.
 var bounced := 0.0
 

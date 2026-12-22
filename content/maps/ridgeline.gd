@@ -106,6 +106,12 @@ func ramp(bottom: Vector3, top: Vector3, width: float, color: String, thickness 
 		super.ramp(Vector3(-bottom.x, bottom.y, bottom.z), Vector3(-top.x, top.y, top.z), width, MIRROR_COLOR.get(color, color), thickness)
 
 
+func window(center: Vector3, size: Vector3) -> void:
+	super.window(center, size)
+	if mirror and absf(center.x) > 0.001:
+		super.window(Vector3(-center.x, center.y, center.z), size)
+
+
 func _spawn_both(pos: Vector3, yaw_deg: float) -> void:
 	add_spawn(0, pos, yaw_deg)
 	add_spawn(1, Vector3(-pos.x, pos.y, pos.z), -yaw_deg)
@@ -171,7 +177,8 @@ func _mass(x0: float, x1: float, z0: float, z1: float, y0: float, y1: float, bod
 
 ## A straight wall between two ground points (x, z), from y0 up to y1, running
 ## along x or along z. Each opening is [distance from `a` to its centre, width,
-## bottom, top], heights measured from y0, listed in order along the wall.
+## bottom, top], heights measured from y0, listed in order along the wall. One
+## that starts above the ground is a window and gets glass.
 ## Walls along x cover the corners; walls along z stop at them.
 func _wall(a: Vector2, b: Vector2, y0: float, y1: float, color: String, openings: Array = [], thick := 0.4) -> void:
 	var length := a.distance_to(b)
@@ -184,6 +191,10 @@ func _wall(a: Vector2, b: Vector2, y0: float, y1: float, color: String, openings
 		_wall_piece(a, dir, cursor, o0, y0, y1, color, thick)
 		_wall_piece(a, dir, o0, o1, y0, y0 + o[2], color, thick)
 		_wall_piece(a, dir, o0, o1, y0 + o[3], y1, color, thick)
+		if o[2] > 0.0:
+			var mid := a + dir * float(o[0])
+			var gap := Vector3(o[1], o[3] - o[2], thick) if absf(dir.x) > 0.5 else Vector3(thick, o[3] - o[2], o[1])
+			window(Vector3(mid.x, y0 + (o[2] + o[3]) * 0.5, mid.y), gap)
 		cursor = o1
 	_wall_piece(a, dir, cursor, length + pad, y0, y1, color, thick)
 

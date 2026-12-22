@@ -1,6 +1,6 @@
 class_name PlayerMotor
 extends RefCounted
-## Player movement: walk, sprint, crouch, slide, jump, step-up and mantle.
+## Player movement: walk, sprint, crouch, slide, jump, step-up, vault and mantle.
 ##
 ## step() is a pure function of (state, input, static world). The client runs it
 ## to predict, the server runs it for the truth, and the client re-runs it to
@@ -50,11 +50,49 @@ const MANTLE_REACH := 0.6
 const MANTLE_BASE_TIME := 0.22
 const MANTLE_TIME_PER_M := 0.13
 const MANTLE_EXIT_SPEED := 3.0
+const CLIMB_EXIT_MAX := 5.5
+
+# Vaulting. Anything box-shaped that is low and thin enough is a ledge to
+# vault: it is found by feeling for it with the player's own hull, so a map
+# needs no markers and a ledge can never be marked wrongly or forgotten.
+## Tops this far above the feet can be vaulted or climbed straight from the
+## ground. Below that is a step, above it needs a jump first.
+const LEDGE_MIN := 0.5
+const LEDGE_MAX := 1.5
+## A ledge deeper than this is climbed onto instead of vaulted over.
+const VAULT_DEPTH := 0.95
+## How far ahead of the hull a ledge is felt for: this much standing still,
+## and this many seconds' worth of ground at speed, so that jumping on the
+## approach to a wall carries over it in one movement.
+const LEDGE_REACH := 0.4
+const LEDGE_REACH_TIME := 0.11
+## Jumping at a ledge and pushing on carries over it without holding jump, as
+## long as its top is no more than this far above the feet by then and the
+## fall has not got going.
+const LEDGE_CATCH := 0.75
+const LEDGE_CATCH_FALL := -4.0
+const VAULT_IN_MIN := 1.6
+const VAULT_OUT_MIN := 3.8
+const VAULT_OUT_MAX := 7.5
+const VAULT_FALL := 2.0 ## downward speed on the way off the far side
+## Seconds it takes to lift the body a metre onto a ledge, from a standstill
+## and at a run.
+const VAULT_LIFT_SLOW := 0.2
+const VAULT_LIFT_FAST := 0.14
+
+const LEDGE_NONE := 0
+const LEDGE_VAULT := 1
+const LEDGE_CLIMB := 2
 
 # Scratch outputs of the slide helpers (GDScript has no cheap multi-return).
 static var _out_pos := Vector3.ZERO
 static var _out_vel := Vector3.ZERO
 static var _out_blocked := false
+# What find_ledge() found: where the feet end up, how high they pass, and how
+# far along the way they have to be that high.
+static var _ledge_to := Vector3.ZERO
+static var _ledge_top := 0.0
+static var _ledge_near := 0.0
 
 
 static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, speed_mult: float) -> void:
@@ -63,7 +101,10 @@ static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, sp
 	var pressed := cmd.buttons & ~st.prev_buttons
 
 	if st.mantle_left > 0.0:
-		_step_mantle(st, dt)
+		if st.vaulting:
+			_step_vault(st, dt, cmd.buttons & InputCmd.SPRINT != 0)
+		else:
+			_step_mantle(st, dt)
 		return
 
 	var basis := Basis(Vector3.UP, st.yaw)
@@ -129,7 +170,12 @@ static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, sp
 		max_speed = SPRINT_SPEED
 	max_speed *= speed_mult
 
-	# --- jump
+	# --- jump, or go over whatever is in the way
+	if (pressed & InputCmd.JUMP) != 0 and my > 0.3:
+		var reach := LEDGE_REACH + maxf(st.vel.x * wish_dir.x + st.vel.z * wish_dir.z, 0.0) * LEDGE_REACH_TIME if grounded else LEDGE_REACH
+		if _try_ledge(st, wish_dir, probe, reach, LEDGE_MIN if grounded else 0.05, LEDGE_MAX, Vector3(st.vel.x, 0.0, st.vel.z)):
+			_step_vault(st, dt, st.sprinting)
+			return
 	if grounded and (pressed & InputCmd.JUMP) != 0:
 		st.vel.y = JUMP_SPEED
 		grounded = false
@@ -182,8 +228,12 @@ static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, sp
 		st.pos = _out_pos
 		st.vel = _out_vel
 		st.on_floor = false
-		if _out_blocked and (cmd.buttons & InputCmd.JUMP) != 0 and my > 0.3:
-			_try_mantle(st, fwd, probe)
+		if _out_blocked and my > 0.3:
+			if (cmd.buttons & InputCmd.JUMP) != 0:
+				if not _try_ledge(st, wish_dir, probe, 0.3, 0.05, LEDGE_MAX, vh):
+					_try_mantle(st, fwd, probe)
+			elif st.vel.y > LEDGE_CATCH_FALL:
+				_try_ledge(st, wish_dir, probe, 0.3, 0.05, LEDGE_CATCH, vh)
 
 
 static func _friction(vh: Vector3, friction: float, stop_speed: float, dt: float) -> Vector3:
@@ -294,6 +344,184 @@ static func _step_slide_move(pos: Vector3, vel: Vector3, dt: float, crouched: bo
 		_out_blocked = true
 
 
+## Feel for a ledge within `reach` metres of the hull along `dir` whose top is
+## between `low` and `high` metres above the feet. Returns LEDGE_VAULT if there is
+## a way over it, LEDGE_CLIMB if there is room to stand on it, or LEDGE_NONE.
+## A window is a ledge too: the sill is the top and the crouched hull has to
+## fit through the opening, a little to one side if need be.
+static func find_ledge(pos: Vector3, dir: Vector3, probe: MoveProbe, reach: float, low := LEDGE_MIN, high := LEDGE_MAX) -> int:
+	if not probe.cast(pos, dir * reach, true) or absf(probe.normal.y) > 0.3:
+		return LEDGE_NONE
+	var n := Vector3(probe.normal.x, 0.0, probe.normal.z).normalized()
+	var facing := -n.dot(dir)
+	if facing < 0.5:
+		return LEDGE_NONE
+	var gap := probe.travel.length()
+	var contact := pos + probe.travel
+	var face := contact - n * RADIUS
+
+	# How high is it...
+	var at := face - n * 0.08
+	var hit := probe.ray(Vector3(at.x, pos.y + high + 0.05, at.z), Vector3(at.x, pos.y + low, at.z))
+	if hit.is_empty() or hit.normal.y < 0.5:
+		return LEDGE_NONE
+	var top: float = hit.position.y
+	if top - pos.y > high:
+		return LEDGE_NONE
+
+	# ...and how deep?
+	var depth := -1.0
+	for k: float in [0.2, 0.35, 0.5, 0.65, 0.8, VAULT_DEPTH + 0.02]:
+		var q := face - n * k
+		if not probe.ray(Vector3(q.x, top + 0.25, q.z), Vector3(q.x, top - 0.3, q.z)).is_empty():
+			continue
+		# Past the far edge. Look back at it for the exact place.
+		var back := probe.ray(Vector3(q.x, top - 0.1, q.z), Vector3(face.x, top - 0.1, face.z))
+		depth = k if back.is_empty() else (back.position - face).dot(-n)
+		break
+
+	if depth >= 0.0:
+		# Straight on the way we are going if it fits, otherwise square through,
+		# a little to either side if the opening is not dead ahead.
+		var past := depth + RADIUS * 2.0 + 0.1
+		var side := Vector3(n.z, 0.0, -n.x)
+		var ends: Array[Vector3] = []
+		if facing > 0.7:
+			ends.append(contact + dir * (past / facing))
+		for off: float in [0.0, 0.25, -0.25, 0.5, -0.5]:
+			ends.append(contact - n * past + side * off)
+		for lift: float in [0.02, 0.2, 0.4]:
+			var over := Vector3(pos.x, top + lift, pos.z)
+			if probe.cast(pos, over - pos, true):
+				break # no headroom on this side
+			for end in ends:
+				if probe.cast(over, Vector3(end.x, over.y, end.z) - over, true):
+					continue
+				_ledge_top = over.y
+				_ledge_near = maxf(gap + RADIUS - 0.1, 0.2)
+				_ledge_to = Vector3(end.x, over.y, end.z)
+				return LEDGE_VAULT
+
+	# No way over. Is there somewhere to stand on top?
+	var up := Vector3(pos.x, top + 0.02, pos.z)
+	if probe.cast(pos, up - pos, true) or probe.cast(up, dir * (gap + MANTLE_REACH), true):
+		return LEDGE_NONE
+	var over := up + probe.travel
+	if not probe.cast(over, Vector3(0.0, -0.3, 0.0), true) or probe.normal.y < FLOOR_MIN_Y:
+		return LEDGE_NONE
+	_ledge_to = over + probe.travel
+	_ledge_top = _ledge_to.y
+	_ledge_near = maxf(gap + RADIUS - 0.1, 0.2)
+	return LEDGE_CLIMB
+
+
+## Vault or climb the ledge ahead if there is one. `moving` is the velocity to
+## carry over it. Climbing is the same motion as a vault, except that it ends
+## on top.
+static func _try_ledge(st: PlayerState, dir: Vector3, probe: MoveProbe, reach: float, low: float, high: float, moving: Vector3) -> bool:
+	if dir == Vector3.ZERO:
+		return false
+	var kind := find_ledge(st.pos, dir, probe, reach, low, high)
+	if kind == LEDGE_NONE:
+		return false
+	var way := _ledge_to - st.pos
+	way.y = 0.0
+	way = way.normalized()
+	var speed := maxf(moving.dot(way), 0.0)
+	st.mantle_from = st.pos
+	st.mantle_to = _ledge_to
+	st.vaulting = true
+	st.vault_top = _ledge_top
+	st.vault_near = _ledge_near
+	st.vault_in = clampf(speed, VAULT_IN_MIN, VAULT_OUT_MAX + 1.0)
+	st.vault_out = clampf(speed, MANTLE_EXIT_SPEED, CLIMB_EXIT_MAX)
+	if kind == LEDGE_VAULT:
+		st.vault_out = clampf(speed, VAULT_OUT_MIN, VAULT_OUT_MAX)
+		# Come off the far side already on the way down, or set down on
+		# whatever is there if it is nearly as high.
+		var drop := RADIUS * 0.5 * VAULT_FALL / st.vault_out
+		if probe.cast(_ledge_to, Vector3(0.0, -0.35, 0.0), true):
+			drop = minf(drop, -probe.travel.y)
+		st.mantle_to.y -= drop
+	st.mantle_left = vault_duration(st)
+	st.vel = Vector3.ZERO
+	st.on_floor = false
+	st.sliding = false
+	st.crouched = true
+	return true
+
+
+static func vault_duration(st: PlayerState) -> float:
+	var plan := _vault_plan(st)
+	return plan.x + plan.w
+
+
+## How a vault is paced, worked out from what the state carries, so that it
+## comes out the same on every machine: seconds spent coming up to the ledge
+## (x), the speed over the ground it starts at (y), the speed the edge is
+## crossed at (z), and seconds from there to the far side (w).
+##
+## Legs only lift a body so fast. Started a stride away at a run, a vault keeps
+## its pace all through. Started right up against the ledge, it slows while the
+## body rises and picks up again on the way across.
+static func _vault_plan(st: PlayerState) -> Vector4:
+	var flat := Vector2(st.mantle_to.x - st.mantle_from.x, st.mantle_to.z - st.mantle_from.z).length()
+	var height := maxf(st.vault_top - st.mantle_from.y, 0.0)
+	var lift := height * lerpf(VAULT_LIFT_SLOW, VAULT_LIFT_FAST, clampf(st.vault_in / VAULT_OUT_MAX, 0.0, 1.0))
+	var rise := maxf(maxf(st.vault_near / st.vault_in, lift), 0.05)
+	var pace := st.vault_near / rise
+	var from := minf(st.vault_in, pace * 3.0)
+	var edge := minf((st.vault_in + st.vault_out) * 0.5, pace * 3.0 - from * 0.5)
+	return Vector4(rise, from, edge, 2.0 * maxf(flat - st.vault_near, 0.0) / (edge + st.vault_out))
+
+
+## One tick of a vault: up in time to clear the near edge, level across the
+## top, and just starting to fall at the far edge, at a speed over the ground
+## that never jumps.
+static func _step_vault(st: PlayerState, dt: float, sprint_held: bool) -> void:
+	var way := st.mantle_to - st.mantle_from
+	way.y = 0.0
+	var length := way.length()
+	way /= maxf(length, 0.001)
+	var plan := _vault_plan(st)
+	var rise := plan.x
+	var over := maxf(plan.w, 0.001)
+	st.mantle_left = maxf(st.mantle_left - dt, 0.0)
+	var t := rise + plan.w - st.mantle_left
+	var y := st.vault_top
+	var s := 0.0
+	var speed := 0.0
+	if t < rise:
+		var u := t / rise
+		var v := 1.0 - u
+		var near := st.vault_near
+		s = near * u * u * (3.0 - 2.0 * u) + rise * u * v * (plan.y * v - plan.z * u)
+		speed = 6.0 * near * u * v / rise + plan.y * v * (1.0 - 3.0 * u) + plan.z * u * (3.0 * u - 2.0)
+		y = lerpf(st.mantle_from.y, st.vault_top, u * u * (3.0 - 2.0 * u))
+	else:
+		var after := t - rise
+		speed = lerpf(plan.z, st.vault_out, after / over)
+		s = st.vault_near + (plan.z + speed) * 0.5 * after
+		var off := clampf((s - length + RADIUS) / RADIUS, 0.0, 1.0)
+		y = lerpf(st.vault_top, st.mantle_to.y, off * off)
+	st.pos = Vector3(st.mantle_from.x + way.x * s, y, st.mantle_from.z + way.z * s)
+	st.vel = way * speed
+	st.crouched = true
+	# Folding up as the feet come up, so the eyes rise once and do not dip.
+	st.crouch_t = move_toward(st.crouch_t, 1.0, dt / rise)
+	st.sprinting = false
+	if not sprint_held:
+		st.sprint_t = move_toward(st.sprint_t, 0.0, dt / SPRINT_OUT)
+	st.on_floor = false
+	if st.mantle_left <= 0.0:
+		st.pos = st.mantle_to
+		st.vel = way * st.vault_out
+		st.on_floor = st.mantle_to.y >= st.vault_top
+		if not st.on_floor:
+			st.vel.y = -VAULT_FALL
+		st.vaulting = false
+
+
 ## Airborne, holding jump and pushing into a wall: look for a ledge to climb.
 static func _try_mantle(st: PlayerState, fwd: Vector3, probe: MoveProbe) -> void:
 	var f := Vector3(fwd.x, 0.0, fwd.z).normalized()
@@ -319,6 +547,8 @@ static func _try_mantle(st: PlayerState, fwd: Vector3, probe: MoveProbe) -> void
 	var height := target.y - st.pos.y
 	if height < MANTLE_MIN or height > MANTLE_MAX:
 		return
+	st.vaulting = false
+	st.vault_out = MANTLE_EXIT_SPEED
 	st.mantle_from = st.pos
 	st.mantle_to = target
 	st.mantle_left = mantle_duration(height)
@@ -352,5 +582,5 @@ static func _step_mantle(st: PlayerState, dt: float) -> void:
 		st.pos = st.mantle_to
 		var d := st.mantle_to - st.mantle_from
 		d.y = 0.0
-		st.vel = d.normalized() * MANTLE_EXIT_SPEED if d.length_squared() > 0.0001 else Vector3.ZERO
+		st.vel = d.normalized() * st.vault_out if d.length_squared() > 0.0001 else Vector3.ZERO
 		st.on_floor = true

@@ -4,10 +4,11 @@ extends RefCounted
 ## are little-endian. See docs/NETCODE.md for the reasoning behind the layout.
 
 # --- client to server
-const C_HELLO := 1 ## u16 protocol, string build id (BuildInfo.id), string name, loadout
+const C_HELLO := 1 ## u16 protocol, string build id (BuildInfo.id), string name, loadout, u8 team (ANY_TEAM = no preference)
 const C_INPUT := 2 ## u32 newest seq, u8 count, then `count` commands, newest first
 const C_PING := 3 ## u32 client msec
 const C_LOADOUT := 4 ## loadout, used from the next spawn
+const C_TEAM := 5 ## u8 team: asks to change sides
 
 # --- server to client
 const S_WELCOME := 16
@@ -18,7 +19,7 @@ const S_SNAPSHOT := 20
 const S_SHOT := 21 ## u8 pid, u8 weapon, v3 origin, u8 n, n x packed direction
 const S_HIT := 22 ## to the shooter: u8 victim, u8 damage, u8 zone, u8 killed
 const S_HURT := 23 ## to the victim: u8 attacker, u8 damage, v3 from
-const S_DEATH := 24 ## u8 victim, u8 killer (255 = none), u8 weapon, u8 headshot, u8 has drop, then the drop (AmmoDrop.write)
+const S_DEATH := 24 ## u8 victim, u8 killer (255 = none), u8 weapon, u8 headshot, distance, u8 has drop, then the drop (AmmoDrop.write)
 const S_PONG := 25 ## u32 client msec, echoed
 const S_SCORES := 26 ## u8 n, n x (u8 pid, u16 score, u16 kills, u16 deaths, u16 ping)
 const S_ROUND := 27 ## u8 phase, u8 winner (255 = draw), u16 seconds
@@ -26,9 +27,11 @@ const S_LOADOUT := 28 ## u8 pid, loadout: what that player spawned with
 const S_LOOT := 29 ## loose rounds picked up: u16 drop, u16 rounds left x2, u8 pid, u16 rounds taken x2
 const S_GRENADE := 30 ## a grenade leaving a hand (Grenade.write)
 const S_EXPLODE := 31 ## u16 grenade, v3 where
-const S_AWARD := 32 ## to the player who earned it: u8 reason, u16 points, u8 pid it was about
+const S_AWARD := 32 ## to the player who earned it: u8 reason, u16 points, u8 pid it was about, u8 weapon, distance
 const S_SWAP := 33 ## a gun exchanged with one on the ground: u8 pid, loadout they now carry, the drop as it now is
 const S_DROP_GONE := 34 ## u16 drop: cleared away before its time
+const S_GLASS := 35 ## a window breaking: u16 pane, v3 where, packed direction the pieces are thrown
+const S_TEAM := 36 ## the answer to C_TEAM, to whoever asked: u8 the side they are on now, string why not ("" when it was done)
 
 ## Why points were given (S_AWARD).
 const AWARD_KILL := 0
@@ -36,6 +39,8 @@ const AWARD_ASSIST := 1 ## hurt someone who then died to something else
 const AWARD_TEAM := 2 ## added to the team's score; `points` is the team's gain, the player's own score does not move
 
 const NO_PLAYER := 255
+const NO_WEAPON := 255
+const ANY_TEAM := 255
 
 const PHASE_PLAYING := 0
 const PHASE_INTERMISSION := 1
@@ -67,6 +72,15 @@ static func get_v3(r: StreamPeerBuffer) -> Vector3:
 	var y := r.get_float()
 	var z := r.get_float()
 	return Vector3(x, y, z)
+
+
+## How far a bullet flew, in tenths of a metre. 0 means it was not a bullet.
+static func put_distance(w: StreamPeerBuffer, metres: float) -> void:
+	w.put_u16(clampi(roundi(metres * 10.0), 0, 65535))
+
+
+static func get_distance(r: StreamPeerBuffer) -> float:
+	return r.get_u16() / 10.0
 
 
 ## Unit vector in 6 bytes.

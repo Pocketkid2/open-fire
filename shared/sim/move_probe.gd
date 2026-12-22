@@ -23,6 +23,8 @@ var _crouch: CharacterBody3D
 var _params := PhysicsTestMotionParameters3D.new()
 var _result := PhysicsTestMotionResult3D.new()
 var _ray := PhysicsRayQueryParameters3D.new()
+var _glass_ray := PhysicsRayQueryParameters3D.new()
+var _glass_body := PhysicsShapeQueryParameters3D.new()
 
 
 func _init() -> void:
@@ -32,12 +34,19 @@ func _init() -> void:
 	_params.max_collisions = 1
 	_ray.collision_mask = WORLD_MASK
 	_ray.hit_from_inside = false
+	_glass_ray.collision_mask = GlassPane.LAYER
+	_glass_ray.hit_from_inside = false
+	var body := CylinderShape3D.new()
+	body.radius = PlayerMotor.RADIUS - 0.04
+	body.height = PlayerMotor.CROUCH_HEIGHT
+	_glass_body.shape = body
+	_glass_body.collision_mask = GlassPane.LAYER
 
 
 func _make_hull(height: float) -> CharacterBody3D:
 	var body := CharacterBody3D.new()
 	body.collision_layer = PROBE_LAYER
-	body.collision_mask = WORLD_MASK
+	body.collision_mask = WORLD_MASK | MapBase.CLIP_LAYER
 	# A cylinder, not a capsule: the flat bottom lands squarely on step and
 	# ledge tops instead of balancing on their edges.
 	var shape := CylinderShape3D.new()
@@ -82,3 +91,35 @@ func line_clear(from: Vector3, to: Vector3) -> bool:
 	_ray.from = from
 	_ray.to = to
 	return get_world_3d().direct_space_state.intersect_ray(_ray).is_empty()
+
+
+## Every whole pane of glass on the straight line between two points, nearest
+## first, as [GlassPane, Vector3 where].
+func glass_between(from: Vector3, to: Vector3) -> Array:
+	var out: Array = []
+	var space := get_world_3d().direct_space_state
+	var seen: Array[RID] = []
+	_glass_ray.from = from
+	_glass_ray.to = to
+	# No line in any map crosses more windows than this in one tick.
+	for i in 8:
+		_glass_ray.exclude = seen
+		var hit_info := space.intersect_ray(_glass_ray)
+		if hit_info.is_empty():
+			break
+		seen.append(hit_info.rid)
+		var pane := hit_info.collider as GlassPane
+		if pane != null and not pane.broken:
+			out.append([pane, hit_info.position])
+	return out
+
+
+## Whole panes that somebody with their feet at `feet` is in the middle of.
+func glass_around(feet: Vector3) -> Array[GlassPane]:
+	var out: Array[GlassPane] = []
+	_glass_body.transform = Transform3D(Basis.IDENTITY, feet + Vector3(0.0, PlayerMotor.CROUCH_HEIGHT * 0.5, 0.0))
+	for found: Dictionary in get_world_3d().direct_space_state.intersect_shape(_glass_body, 4):
+		var pane := found.collider as GlassPane
+		if pane != null and not pane.broken:
+			out.append(pane)
+	return out

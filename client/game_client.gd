@@ -39,6 +39,8 @@ var player_name := "Player"
 ## Weapons and attachments asked for: [primary, mods, sidearm, mods]. A weapon
 ## of 255 lets the server choose.
 var loadout := PackedInt32Array([255, 0, 255, 0])
+## The side asked for on joining: 0, 1 or Protocol.ANY_TEAM.
+var wish_team := Protocol.ANY_TEAM
 var use_autopilot := false
 var autopilot_mode := ""
 var net_lag_ms := 0.0
@@ -52,6 +54,7 @@ var probe: MoveProbe
 var input: ClientInput
 var view: ViewRig
 var hud: Hud
+var tags: NameTags
 var fx: Fx
 var sfx: Sfx
 
@@ -71,13 +74,19 @@ var _noted_msec := 0
 var killer_pid := -1
 var killed_with := 0
 var killed_headshot := false
+var killed_from := 0.0 ## metres; 0 when it was not a bullet
 var respawn_at := 0.0
+## True from changing sides until the next spawn: out of the field, but nobody's kill.
+var switched := false
 ## Ammunition lying where players fell, by id, and the weapon marking each.
 var drops: Dictionary = {} # id -> AmmoDrop
 var guns: Dictionary = {} # id -> DroppedGun
 ## The drop the local player could take from right now, and what they would
 ## get for their primary and sidearm. Null when there is nothing in reach.
 var loot_drop: AmmoDrop
+## True when jumping now would carry the local player over or onto the ledge
+## in front of them. The HUD marks it by the crosshair.
+var ledge_ahead := false
 ## Grenades in the air or on the ground: id -> [Grenade, its node, where it was a tick ago].
 var grenades: Dictionary = {}
 
@@ -114,6 +123,9 @@ var stat_frame_max := 0.0
 var stat_looted := 0
 var stat_swaps := 0
 var stat_blasts := 0
+var stat_panes := 0
+var stat_vaults := 0
+var stat_switches := 0
 
 var _seq := 0
 var _pending: Array[InputCmd] = []
@@ -196,6 +208,7 @@ func _on_connected() -> void:
 	w.put_utf8_string(BuildInfo.id())
 	w.put_utf8_string(player_name)
 	Protocol.put_loadout(w, loadout[0], loadout[1], loadout[2], loadout[3])
+	w.put_u8(wish_team)
 	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
 	transport.flush()
 
@@ -269,9 +282,11 @@ func _process(delta: float) -> void:
 	if _loot_timer <= 0.0:
 		_loot_timer = 0.1
 		_update_loot()
+		_look_for_ledge()
 
 	if view:
 		view.update(delta, Engine.get_physics_interpolation_fraction())
+		tags.update()
 	if hud:
 		hud.update(delta)
 
@@ -414,6 +429,7 @@ func _on_spawned() -> void:
 	input.face(state.yaw, 0.0)
 	killed_by = ""
 	killer_pid = -1
+	switched = false
 	_step_acc = 0.0
 	if view:
 		view.on_spawn()
@@ -421,7 +437,8 @@ func _on_spawned() -> void:
 
 
 func _on_died() -> void:
-	stat_deaths += 1
+	if not switched:
+		stat_deaths += 1
 	respawn_at = Time.get_ticks_msec() / 1000.0 + float(GameServer.RESPAWN_TICKS) / TICK_RATE
 
 
@@ -432,6 +449,9 @@ func _after_tick(cmd: InputCmd) -> void:
 	if not st.alive:
 		return
 	stat_distance += Vector2(st.pos.x - prev.pos.x, st.pos.z - prev.pos.z).length()
+	if not st.on_floor and not map.panes.is_empty():
+		for pane in probe.glass_around(st.pos):
+			shatter(pane.index, pane.nearest(st.pos + Vector3(0.0, 0.6, 0.0)), st.vel)
 
 	var def := st.def()
 	if st.throw_left > 0.0 and prev.throw_left <= 0.0:
@@ -462,16 +482,21 @@ func _after_tick(cmd: InputCmd) -> void:
 		sfx.play("jump", -12.0)
 		if view:
 			view.viewmodel.on_jump()
-	elif not prev.on_floor and st.on_floor and prev.mantle_left <= 0.0:
+	elif not prev.on_floor and st.on_floor and (prev.mantle_left <= 0.0 or prev.vaulting):
 		var speed := maxf(-prev.vel.y, 0.0)
-		if speed > 2.0:
+		if speed > 2.0 or prev.vaulting:
 			sfx.play("land", clampf(-20.0 + speed * 1.4, -20.0, -4.0))
 			if view:
 				view.on_land(speed)
 	if st.sliding and not prev.sliding:
 		sfx.play("slide", -8.0)
 	if st.mantle_left > 0.0 and prev.mantle_left <= 0.0:
-		sfx.play("mantle", -8.0)
+		if st.vaulting:
+			# A hand slapped down on the ledge, a little brighter than a climb.
+			stat_vaults += 1
+			sfx.play("mantle", -8.0, randf_range(1.12, 1.24))
+		else:
+			sfx.play("mantle", -8.0)
 	if st.slot != prev.slot:
 		sfx.play("equip", -6.0)
 
@@ -480,13 +505,9 @@ func _after_tick(cmd: InputCmd) -> void:
 	if st.reload_left > 0.0:
 		var p := 1.0 - st.reload_left / def.reload_time
 		var p0 := 1.0 - prev.reload_left / def.reload_time if prev.reload_left > 0.0 else 0.0
-		if p0 < Viewmodel.RELOAD_MAG_OUT and p >= Viewmodel.RELOAD_MAG_OUT:
-			sfx.play("mag_out", -5.0, handling)
-		if p0 < Viewmodel.RELOAD_MAG_IN and p >= Viewmodel.RELOAD_MAG_IN:
-			sfx.play("mag_in", -4.0, handling)
-		# Only a reload from empty has a round to chamber.
-		if p0 < Viewmodel.RELOAD_CHAMBER and p >= Viewmodel.RELOAD_CHAMBER and WeaponSim.reload_chambers(st):
-			sfx.play(sfx.action_name(def), -3.0, handling)
+		for cue: Array in ReloadMotion.cues(def, WeaponSim.reload_chambers(st), ReloadMotion.shells_for(def, st)):
+			if p0 < cue[0] and p >= cue[0]:
+				sfx.play(sfx.action_name(def) if cue[1] == "action" else cue[1], cue[2], handling)
 	elif def.action != 0 and st.cooldown > 0.0 and st.ammo() > 0:
 		# Bolt and pump guns are worked by hand between shots.
 		var interval := def.shot_interval()
@@ -564,12 +585,14 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 				var reason := r.get_u8()
 				var points := r.get_u16()
 				var about: ClientPlayer = players.get(r.get_u8())
+				var with := r.get_u8()
+				var flown := Protocol.get_distance(r)
 				if reason != Protocol.AWARD_TEAM:
 					stat_score += points
 				if reason == Protocol.AWARD_ASSIST:
 					stat_assists += 1
 				if hud:
-					hud.award(reason, points, about)
+					hud.award(reason, points, about, with, flown)
 		Protocol.S_LOADOUT:
 			var pid := r.get_u8()
 			_player(pid).set_loadout(Protocol.get_loadout(r))
@@ -582,6 +605,14 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 		Protocol.S_DROP_GONE:
 			if in_game:
 				_forget_drop(r.get_u16())
+		Protocol.S_GLASS:
+			if in_game:
+				var index := r.get_u16()
+				var at := Protocol.get_v3(r)
+				shatter(index, at, Protocol.get_dir(r))
+		Protocol.S_TEAM:
+			if in_game:
+				_on_team_answer(r.get_u8(), r.get_utf8_string())
 		Protocol.S_GRENADE:
 			if in_game:
 				_on_grenade(r)
@@ -628,20 +659,28 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 	for i in r.get_u8():
 		var drop := AmmoDrop.read(r, tick)
 		drops[drop.id] = drop
-	# Teammates get name tags; that needs our own team, known only now.
+	# Windows broken before we got here.
+	for i in r.get_u16():
+		map.break_pane(r.get_u16())
 	for p: ClientPlayer in players.values():
-		_refresh_tag(p)
+		if p.model == null:
+			_make_model(p)
 
 	if MapBase.is_visual():
 		view = ViewRig.new()
 		view.client = self
 		add_child(view)
+		tags = NameTags.new()
+		tags.client = self
+		add_child(tags)
 		hud = Hud.new()
 		hud.client = self
 		hud.resume_requested.connect(_set_paused.bind(false))
 		add_child(hud)
 		if not use_autopilot:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		if wish_team <= 1 and wish_team != my_team:
+			hud.note("%s was full, so you are on %s" % [NetConfig.TEAM_NAMES[wish_team], NetConfig.TEAM_NAMES[my_team]], 5.0)
 		_prewarm()
 	in_game = true
 	# Weapons already lying about when we arrived.
@@ -659,6 +698,11 @@ func _prewarm() -> void:
 	const HOLD := 0.2
 	# The cover outlasts the props by enough for the particle burst to finish.
 	hud.cover(HOLD + 0.3)
+	# Every gun's mesh, about a millisecond each, so that nobody turning up
+	# with a new one costs a frame later.
+	for def: WeaponDef in WeaponDB.defs:
+		if def.slot_type != WeaponDef.SLOT_GRENADE:
+			GunBuilder.build(def).free()
 	var rig := Node3D.new()
 	view.camera.add_child(rig)
 	rig.position = Vector3(0.0, -1.0, -6.0)
@@ -667,7 +711,6 @@ func _prewarm() -> void:
 		rig.add_child(model)
 		model.position.x = team * 1.4 - 0.7
 		model.set_weapon(0 if team == 0 else WeaponDB.melee_id)
-		model.set_tag("Open Fire", true)
 		model.flash()
 	var pineapple := GunBuilder.grenade(WeaponDB.get_def(WeaponDB.grenade_id))
 	pineapple.position.y = 2.3
@@ -711,9 +754,57 @@ func _read_roster_entry(r: StreamPeerBuffer) -> void:
 	p.kills = kills
 	p.deaths = deaths
 	if p.team != team or (p.model == null and pid != my_pid):
+		if p.known and p.team != team:
+			# Changed sides: gone from where they stood until they start again.
+			p.mark_dead()
 		p.team = team
 		_make_model(p)
-	_refresh_tag(p)
+	p.known = true
+	if pid == my_pid and team != my_team:
+		my_team = team
+		if in_game:
+			_on_switched()
+
+
+## The local player is on the other side now, and out of the field until the
+## next spawn.
+func _on_switched() -> void:
+	var died_at := respawn_at - float(GameServer.RESPAWN_TICKS) / TICK_RATE
+	if view and (state.alive or Time.get_ticks_msec() / 1000.0 - died_at < 0.5):
+		view.on_death(state.pos + Basis(Vector3.UP, state.yaw) * Vector3.FORWARD)
+	switched = true
+	killed_by = ""
+	killer_pid = -1
+	stat_switches += 1
+	if hud:
+		hud.refresh_team()
+
+
+## Ask to play for the other side. The server answers either way.
+func ask_team(team: int) -> void:
+	var w := Protocol.writer(Protocol.C_TEAM)
+	w.put_u8(team)
+	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
+
+
+func _on_team_answer(_team: int, refused: String) -> void:
+	if hud:
+		hud.team_answer(refused)
+
+
+## Whether the other side has room for the local player, as far as this client
+## can tell: a bot there to trade places with, or fewer players than here.
+func other_side_open() -> bool:
+	var here := 0
+	var there := 0
+	for p: ClientPlayer in players.values():
+		if p.team == my_team:
+			here += 1
+		elif p.is_bot:
+			return true
+		else:
+			there += 1
+	return there < here
 
 
 func _player(pid: int) -> ClientPlayer:
@@ -734,13 +825,6 @@ func _make_model(p: ClientPlayer) -> void:
 	p.model = CharacterModel.new(p.team)
 	p.model.visible = false
 	add_child(p.model)
-
-
-func _refresh_tag(p: ClientPlayer) -> void:
-	if p.model == null and p.pid != my_pid and map != null:
-		_make_model(p)
-	if p.model:
-		p.model.set_tag(p.label(), p.team == my_team)
 
 
 func _remove_player(pid: int) -> void:
@@ -851,6 +935,7 @@ func _on_death(r: StreamPeerBuffer) -> void:
 	var killer_id := r.get_u8()
 	var weapon := r.get_u8()
 	var headshot := r.get_u8() == 1
+	var flown := Protocol.get_distance(r)
 	var drop: AmmoDrop = null
 	if r.get_u8() == 1:
 		drop = AmmoDrop.read(r, _last_snap_tick)
@@ -877,7 +962,7 @@ func _on_death(r: StreamPeerBuffer) -> void:
 			_drop_gun(WeaponDB.get_def(drop.held_weapon(), drop.held_mods),
 					Transform3D(Basis(Vector3.UP, randf() * TAU), drop.pos + Vector3(0.0, 0.9, 0.0)), Vector3.ZERO, drop.id)
 	if hud:
-		hud.feed(killer, victim, weapon, headshot)
+		hud.feed(killer, victim, weapon, headshot, flown)
 	victim.mark_dead()
 	if killer_id == my_pid and victim_id != my_pid:
 		stat_kills += 1
@@ -888,6 +973,7 @@ func _on_death(r: StreamPeerBuffer) -> void:
 		killer_pid = killer_id if killer != null and killer_id != my_pid else -1
 		killed_with = weapon
 		killed_headshot = headshot
+		killed_from = flown
 		if view:
 			# Leave our own body behind too: stand a figure where we were for
 			# an instant, just long enough to hand its pose to the ragdoll.
@@ -929,8 +1015,10 @@ func _on_round(r: StreamPeerBuffer) -> void:
 				if winner == my_team:
 					title = "Victory — " + title
 			hud.banner(title, "Next round in %d seconds" % seconds, float(seconds))
-	elif hud:
-		hud.banner("Round start", "First to the score limit wins", 2.5)
+	else:
+		map.restore_glass()
+		if hud:
+			hud.banner("Round start", "First to the score limit wins", 2.5)
 
 
 ## Ask for these weapons and attachments from the next spawn on.
@@ -939,6 +1027,20 @@ func choose_loadout(lo: PackedInt32Array) -> void:
 	var w := Protocol.writer(Protocol.C_LOADOUT)
 	Protocol.put_loadout(w, lo[0], lo[1], lo[2], lo[3])
 	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
+
+
+## Break a window: the pane goes, pieces fall, it makes its noise. Called when
+## the server says so and also the moment one of the bullets drawn here (or the
+## local player) goes through the glass, so your own shot breaks it without
+## waiting on the network. Nothing in the game depends on whether a pane is
+## whole, so being early costs nothing.
+func shatter(index: int, at: Vector3, along: Vector3) -> void:
+	var pane := map.break_pane(index)
+	if pane == null:
+		return
+	stat_panes += 1
+	fx.shatter(pane, at, along)
+	sfx.play_at("glass", at, 0.0, randf_range(0.92, 1.08))
 
 
 # ------------------------------------------------------------------ grenades
@@ -1147,6 +1249,17 @@ func _update_loot() -> void:
 				loot_drop = drop
 
 
+## Feel for a ledge the way the simulation will when jump is pressed.
+func _look_for_ledge() -> void:
+	ledge_ahead = false
+	if not state.alive or not state.on_floor or state.sliding or state.mantle_left > 0.0 or phase != Protocol.PHASE_PLAYING:
+		return
+	var ahead := Basis(Vector3.UP, state.yaw) * Vector3.FORWARD
+	var speed := maxf(state.vel.dot(ahead), 0.0)
+	var reach := PlayerMotor.LEDGE_REACH + speed * PlayerMotor.LEDGE_REACH_TIME + 0.15
+	ledge_ahead = PlayerMotor.find_ledge(state.pos, ahead, probe, reach) != PlayerMotor.LEDGE_NONE
+
+
 func debug_text() -> String:
 	var avg := stat_correction_sum / maxi(stat_corrections, 1)
 	return "ping %d ms   fps %d\nsnapshots %.0f/s   in %.1f KB/s\npending inputs %d   interp %.0f ms\ncorrections %d (avg %.3f m, max %.3f m)\nspeed %.1f m/s   %s\nphysics %.2f ms   ragdoll pieces moving %d" % [
@@ -1158,8 +1271,8 @@ func debug_text() -> String:
 
 ## One line of numbers for automated tests to parse.
 func stats_line() -> String:
-	return "CLIENT_STATS name=%s ticks=%d snapshots=%d corrections=%d corr_avg=%.4f corr_max=%.4f pending_max=%d shots=%d hits=%d headshots=%d kills=%d deaths=%d distance=%.1f ping=%.0f fps=%.0f worst_frame_ms=%.1f looted=%d blasts=%d score=%d assists=%d swaps=%d" % [
+	return "CLIENT_STATS name=%s ticks=%d snapshots=%d corrections=%d corr_avg=%.4f corr_max=%.4f pending_max=%d shots=%d hits=%d headshots=%d kills=%d deaths=%d distance=%.1f ping=%.0f fps=%.0f worst_frame_ms=%.1f looted=%d blasts=%d score=%d assists=%d swaps=%d panes=%d vaults=%d switches=%d" % [
 		player_name, stat_ticks, stat_snapshots, stat_corrections, stat_correction_sum / maxi(stat_corrections, 1),
 		stat_correction_max, stat_pending_max, stat_shots, stat_hits, stat_headshots, stat_kills, stat_deaths, stat_distance, ping_ms,
 		stat_frames / maxf(stat_frame_time, 0.001), stat_frame_max * 1000.0, stat_looted, stat_blasts,
-		stat_score, stat_assists, stat_swaps]
+		stat_score, stat_assists, stat_swaps, stat_panes, stat_vaults, stat_switches]

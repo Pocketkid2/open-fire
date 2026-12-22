@@ -9,8 +9,8 @@ extends RefCounted
 
 const DT := NetConfig.TICK_DT
 const NAMES: Array[String] = [
-	"Alder", "Birch", "Cedar", "Dune", "Fennel", "Gale", "Heron", "Iris",
-	"Juniper", "Kite", "Lark", "Moss", "Nettle", "Onyx", "Pike", "Quill",
+	"Alder", "Birch", "Cedar", "Dune", "Fennel", "Gale", "Hazel", "Iris",
+	"Juniper", "Kite", "Lark", "Moss", "Nimbus", "Onyx", "Pike", "Quill",
 	"Rowan", "Sorrel", "Thistle", "Umber", "Vale", "Wren", "Yarrow", "Zinc",
 ]
 const VIEW_RANGE := 110.0

@@ -1,0 +1,55 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Condor Heavy Rifle"
+slot_type = 0
+weapon_class = 3
+summary = "Enormous. One shot to the body, if you are ever ready to fire."
+ammo_type = "12.7 mm"
+automatic = false
+action = 1
+rpm = 32.0
+mag_size = 4
+reserve = 16
+reload_time = 4.0
+equip_time = 0.95
+damage_near = 120.0
+damage_far = 104.0
+range_near = 80.0
+range_far = 220.0
+head_mult = 2.0
+legs_mult = 0.65
+muzzle_velocity = 1000.0
+spread_hip = 7.0
+spread_ads = 0.0
+spread_move = 4.5
+spread_air = 9.0
+ads_time = 0.46
+ads_fov = 42.0
+ads_move_mult = 0.36
+move_mult = 0.84
+recoil_pitch = 5.4
+recoil_yaw = 1.0
+recoil_recover = 4.0
+kick_back = 0.17
+kick_up = 7.5
+body_size = Vector3(0.066, 0.104, 0.54)
+barrel_length = 0.7
+barrel_radius = 0.02
+stock_length = 0.33
+mag_dims = Vector3(0.042, 0.1, 0.12)
+color_body = Color(0.16, 0.16, 0.165, 1)
+color_furniture = Color(0.46, 0.385, 0.27, 1)
+color_accent = Color(0.85, 0.25, 0.18, 1)
+stock_style = 2
+bipod = true
+sound_set = "bolt"
+sound_rate = 0.78
+sound_pitch = 0.55
+sound_body = 1.0
+sound_tail = 0.8
+attach_slots = 3
+attach_default = PackedStringArray("Long Scope")

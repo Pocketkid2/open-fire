@@ -29,7 +29,6 @@ const SLAB := 0.3 # thickness of upper floors
 # between are avoided: the navmesh would climb what the player motor cannot.
 
 var _roofs: Array[StaticBody3D] = []
-var _glass_material: StandardMaterial3D
 
 
 func build() -> void:
@@ -133,39 +132,20 @@ func rail(bottom: Vector3, top: Vector3, color: String) -> void:
 	ramp(bottom + Vector3(0, 0.9, 0), top + Vector3(0, 0.9, 0), 0.12, color, 1.0)
 
 
-## A pane of glass in an outside window. It stops players, bullets and
-## grenades, so nobody leaves the building that way, and lets the sun through.
-func glass(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float) -> void:
+## The same as window(), given by the extents of the opening.
+func glaze(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float) -> void:
+	window(Vector3(x0 + x1, y0 + y1, z0 + z1) * 0.5, Vector3(absf(x1 - x0), absf(y1 - y0), absf(z1 - z0)))
+
+
+## There is nothing outside the building to stand on. The glass in an outside
+## window breaks like any other, so behind it goes something that lets bullets
+## through and nobody who tries to follow them.
+func keep_in(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float) -> void:
 	var center := Vector3(x0 + x1, y0 + y1, z0 + z1) * 0.5
 	var size := Vector3(absf(x1 - x0), absf(y1 - y0), absf(z1 - z0))
-	_add_glass(center, size)
+	add_clip(center, size)
 	if symmetric:
-		_add_glass(Vector3(-center.x, center.y, -center.z), size)
-
-
-func _add_glass(center: Vector3, size: Vector3) -> void:
-	var body := StaticBody3D.new()
-	body.collision_layer = MoveProbe.WORLD_MASK
-	body.collision_mask = 0
-	body.position = center
-	var shape := BoxShape3D.new()
-	shape.size = size
-	var cs := CollisionShape3D.new()
-	cs.shape = shape
-	body.add_child(cs)
-	if _visual:
-		if _glass_material == null:
-			_glass_material = StandardMaterial3D.new()
-			_glass_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			_glass_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			_glass_material.albedo_color = Color(0.66, 0.82, 0.9, 0.24)
-		var mi := MeshInstance3D.new()
-		mi.mesh = _unit_box
-		mi.scale = size
-		mi.material_override = _glass_material
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		body.add_child(mi)
-	_geometry.add_child(body)
+		add_clip(Vector3(-center.x, center.y, -center.z), size)
 
 
 ## A flat roof whose underside is at y. Roofs stop bullets and grenades but are
@@ -243,7 +223,14 @@ func _nave() -> void:
 		fill(-59.4, -9, 13.0, 14.2, z - 0.3, z + 0.3, "stone")
 		for x: float in [-42.0, -30.0, -18.0]:
 			fill(x - 0.3, x + 0.3, 10.8, 13.0, z - 0.25, z + 0.25, "stone")
-		glass(-59.4, -9.0, 10.8, 13.0, z - 0.05, z + 0.05)
+		# The clerestory windows are the gaps between all of those.
+		var from := -59.4
+		for solid: Vector2 in [Vector2(-50.5, -49.5), Vector2(-45.6, -44.4), Vector2(-42.3, -41.7), Vector2(-39.6, -38.4),
+				Vector2(-33.6, -32.4), Vector2(-30.3, -29.7), Vector2(-27.6, -26.4), Vector2(-21.6, -20.4),
+				Vector2(-18.3, -17.7), Vector2(-15.6, -14.4), Vector2(-9.0, -9.0)]:
+			glaze(from, solid.x, 10.8, 13.0, z - 0.25, z + 0.25)
+			from = solid.y
+		keep_in(-59.4, -9.0, 10.8, 13.0, z - 0.05, z + 0.05)
 		# Pews in two blocks: cover when crouched, and they can be vaulted.
 		for x: float in [-42.0, -40.0, -38.0, -36.0, -24.0, -22.0, -20.0, -18.0, -16.0]:
 			fill(x - 0.28, x + 0.28, 0, 0.95, 1.6 * side, 5.2 * side, "oak")
@@ -366,6 +353,8 @@ func _tower_room() -> void:
 	fill(-9.3, -8.7, 11.1, 13.2, -2.4, -1.4, "stone")
 	fill(-9.3, -8.7, 11.1, 13.2, 1.4, 2.4, "stone")
 	fill(-9.3, -8.7, 13.2, 19.0, -5.9, 5.9, "stone")
+	for span: Vector2 in [Vector2(-5.9, -2.4), Vector2(-1.4, 1.4), Vector2(2.4, 5.9)]:
+		glaze(-9.3, -8.7, 11.1, 13.2, span.x, span.y)
 	# South wall: windows over the transept and the door from the landing.
 	fill(-7.9, 2.0, LANTERN - SLAB, 11.1, 6.7, 7.3, "stone")
 	fill(3.8, 7.9, LANTERN - SLAB, 11.1, 6.7, 7.3, "stone")
@@ -373,6 +362,8 @@ func _tower_room() -> void:
 	fill(1.0, 2.0, 11.1, 13.2, 6.7, 7.3, "stone")
 	fill(3.8, 4.8, 11.1, 13.2, 6.7, 7.3, "stone")
 	fill(-7.9, 7.9, 13.2, 16.3, 6.7, 7.3, "stone")
+	for span: Vector2 in [Vector2(-7.9, -3.5), Vector2(-2.5, 1.0), Vector2(4.8, 7.9)]:
+		glaze(span.x, span.y, 11.1, 13.2, 6.7, 7.3)
 	# The bell hangs from a beam over the well.
 	symmetric = false
 	fill(-7.9, 7.9, 14.6, 15.0, -0.25, 0.25, "oak")
@@ -395,7 +386,10 @@ func _transept() -> void:
 		var w := 4.6 if absf(x) > 5.0 else 1.6
 		fill(x - w * 0.5, x + w * 0.5, 6.0, 12.0, 28.0, 28.6, "stone")
 	fill(-9.6, 9.6, 12.0, 14.3, 28.0, 28.6, "stone")
-	glass(-9.6, 9.6, 6.0, 12.0, 28.25, 28.35)
+	glaze(-5.0, -3.3, 6.0, 12.0, 28.0, 28.6)
+	glaze(-1.7, 1.7, 6.0, 12.0, 28.0, 28.6)
+	glaze(3.3, 5.0, 6.0, 12.0, 28.0, 28.6)
+	keep_in(-9.6, 9.6, 6.0, 12.0, 28.25, 28.35)
 
 	# Upper level: a bridge between the galleries, a walkway along the west
 	# wall and a balcony across the end, reached by a ramp from the floor.

@@ -28,13 +28,19 @@ Two things make the client and the server agree bit for bit:
 
 - **No physics bodies per player.** Movement sweeps a shared cylinder through
   the static world (`MoveProbe`, using `body_test_motion`) and does its own
-  slide, step-up, ground snap, slide and mantle. Nothing depends on engine
+  slide, step-up, ground snap, slide, vault and mantle. Nothing depends on engine
   state from the previous frame, so any tick can be replayed from a saved
   `PlayerState`.
 - **Everything is rounded to 32-bit floats** at the same points on both sides:
   inputs before use (`InputCmd.quantize`) and all state after each step
   (`PlayerState.snap_floats`). State travels as 32-bit floats, so without this
   a timer could cross a threshold one tick apart on the two machines.
+
+A vault is planned once, on the tick it starts: where from, where to, how high
+the top is and at what speed it is entered and left. That plan is part of
+`PlayerState`, and every later tick works out the position from it and the
+time left (`PlayerMotor._vault_plan`), so a client that is corrected halfway
+over a wall carries on from the same place as the server.
 
 Random spread comes from an integer hash of the player, the command number and
 the pellet (`DetRng`), so the client draws the same tracer the server fires.
@@ -72,8 +78,8 @@ is covered by the copies in the next packet.
 ## Server: hit registration
 
 Bullets are projectiles with travel time and drop, not instant rays. Each
-leaves at its weapon's `muzzle_velocity` (320 m/s for the shotgun up to 940
-for the bolt rifle) and falls at `bullet_gravity`, 24.5 m/s² unless the weapon
+leaves at its weapon's `muzzle_velocity` (300 m/s for the pocket shotgun up to
+1000 for the heaviest rifle) and falls at `bullet_gravity`, 24.5 m/s² unless the weapon
 says otherwise; `Projectile.advance()` moves it one tick at a time on the
 server, and the client runs the same code to draw the tracer. Bots and the
 self-playing test client aim with `WeaponDef.flight_time()` and `drop_at()`,
@@ -123,13 +129,33 @@ to draw the flight, then show the blast where the server says it happened.
 The same goes for ammunition left by fallen players: the server keeps the
 piles and decides who took what.
 
+### Glass
+
+Every pane of glass is numbered in the order its map is built, which is the
+same on every machine. The server decides when one breaks and says which,
+where and in which direction; a client joining later is sent the numbers of
+the ones already gone. Panes sit on a physics layer that movement, bullets and
+sight all ignore. Nothing depends on whether a pane is whole, so a client may
+break one the moment its own bullet or body goes through it, without waiting
+to be told and without any risk of a wrong prediction.
+
+### Changing sides
+
+A client asks (`C_TEAM`); the server checks that a bot there can trade places
+or that the side is the smaller one, moves both, and sends out their entries
+in the player list again. Whoever moves is taken out of the field without a
+death being recorded, and bullets and grenades they still had in the air no
+longer hurt anyone. The answer goes back with the reason if it was refused.
+
 ### Points
 
 The server remembers who took how much of each player's health and forgets
 it again as that health comes back. When a player dies the killer gets 100
 points and everyone else who still has a share gets an assist worth that
 share (`GameServer._kill`). Each award is sent only to the player who earned
-it; the totals travel with the scoreboard.
+it; the totals travel with the scoreboard. Awards and death notices carry
+how far the bullet flew, in tenths of a metre, measured along its path by the
+server.
 
 ## What the server trusts
 
@@ -146,7 +172,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.3.1-3fa91c07`: the project version followed by a fingerprint of every
+`0.6.0-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu.
@@ -161,15 +187,16 @@ starts. Exported builds have no script sources to fingerprint, so run
 Every packet starts with a type byte (`shared/net/protocol.gd`).
 
 - **Hello** (client to server, once): protocol number, build id, name, chosen
-  weapons and attachments.
+  weapons and attachments, the team they would like.
 - **Input** (client to server, unreliable, 60/s): newest command number, a
   count, then that many 17-byte commands.
 - **Snapshot** (server to client, unreliable, 30/s): tick, last command
-  processed, round phase, scores, time left, your own full state (114 bytes),
+  processed, round phase, scores, time left, your own full state (130 bytes),
   then 28 bytes for each other player.
 - **Events** (reliable): shots, hits, hurt, deaths (with the ammunition left
   behind), ammunition taken, grenades thrown and going off, points awarded,
-  loadouts, joins, leaves, scores, round changes.
+  windows breaking, loadouts, joins, leaves, team changes, scores, round
+  changes.
 
 Snapshots are sent whole. With 8 players a client receives about 10 KB/s;
 with 32 it is about 29 KB/s. Delta compression against the last acknowledged

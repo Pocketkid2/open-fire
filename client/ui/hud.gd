@@ -7,6 +7,7 @@ signal leave_requested
 signal resume_requested
 signal quit_requested
 signal loadout_chosen(loadout: PackedInt32Array)
+signal team_chosen(team: int)
 
 const FEED_LIFE := 6.5
 const FEED_MAX := 6
@@ -44,6 +45,10 @@ var _board: PanelContainer
 var _board_grids: Array[GridContainer] = []
 var _pause: PanelContainer
 var resume_button: Button
+var team_buttons: Array[Button] = []
+var _team_note: Label
+var _team_refused := ""
+var _team_refresh := 0.0
 var _prompt: Label
 var _awards: VBoxContainer
 var _note: Label
@@ -311,6 +316,23 @@ func _build_pause() -> void:
 	resume_button = UiKit.button("Resume", func() -> void: resume_requested.emit(), 360.0)
 	col.add_child(resume_button)
 
+	var sides := HBoxContainer.new()
+	sides.add_theme_constant_override("separation", 8)
+	col.add_child(sides)
+	for team in 2:
+		var b := UiKit.button(NetConfig.TEAM_NAMES[team], func() -> void: _choose_team(team), 0.0)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.toggle_mode = true
+		var paint := NetConfig.TEAM_COLORS[team]
+		b.add_theme_stylebox_override("pressed", UiKit.box(paint.darkened(0.3), 5, 12))
+		b.add_theme_color_override("font_color", paint.lightened(0.35))
+		sides.add_child(b)
+		team_buttons.append(b)
+	_team_note = UiKit.label("", 13, UiKit.MUTED)
+	_team_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_team_note.custom_minimum_size = Vector2(360, 0)
+	col.add_child(_team_note)
+
 	var kit := VBoxContainer.new()
 	kit.custom_minimum_size.x = 430
 	kit.add_theme_constant_override("separation", 8)
@@ -332,12 +354,50 @@ func _build_pause() -> void:
 				Settings.apply_volume()))
 	col.add_child(UiKit.button("Leave match", func() -> void: leave_requested.emit(), 360.0))
 	col.add_child(UiKit.button("Quit to desktop", func() -> void: quit_requested.emit(), 360.0))
-	col.add_child(UiKit.label("WASD move · Shift sprint · C crouch / slide\nSpace jump / climb · LMB fire · RMB aim\nR reload · E swap gun · 1 / 2 guns · 3 knife\nG grenade · Tab scores · F3 net", 13, UiKit.MUTED))
+	col.add_child(UiKit.label("WASD move · Shift sprint · C crouch / slide\nSpace jump / vault / climb · LMB fire · RMB aim\nR reload · E swap gun · 1 / 2 guns · 3 knife\nG grenade · Tab scores · F3 net", 13, UiKit.MUTED))
+
+
+func _choose_team(team: int) -> void:
+	_team_refused = ""
+	if team != client.my_team:
+		team_chosen.emit(team)
+	refresh_team()
+
+
+## What the server said to a request to change sides: "" when it was done.
+func team_answer(refused: String) -> void:
+	_team_refused = refused
+	if refused != "":
+		note(refused)
+	refresh_team()
+
+
+## The two team buttons in the pause menu: which side you are on, and whether
+## the other one has room.
+func refresh_team() -> void:
+	_team_refresh = 0.5
+	if client == null or not client.in_game:
+		return
+	var other := 1 - client.my_team
+	var open := client.other_side_open()
+	for team in 2:
+		team_buttons[team].set_pressed_no_signal(team == client.my_team)
+		team_buttons[team].disabled = team == other and not open
+	if _team_refused != "":
+		_team_note.text = _team_refused
+	elif client.switched:
+		_team_note.text = "You play for %s from your next spawn." % NetConfig.TEAM_NAMES[client.my_team]
+	elif open:
+		_team_note.text = "You are on %s. Press %s to change sides; a bot takes your place." % [NetConfig.TEAM_NAMES[client.my_team], NetConfig.TEAM_NAMES[other]]
+	else:
+		_team_note.text = "You are on %s. %s has no bot to trade places with." % [NetConfig.TEAM_NAMES[client.my_team], NetConfig.TEAM_NAMES[other]]
 
 
 func set_paused(p: bool) -> void:
 	paused = p
 	_pause.visible = p
+	_team_refused = ""
+	refresh_team()
 	if not p:
 		Settings.save_settings()
 
@@ -365,6 +425,7 @@ func _show_killer(dead: bool) -> void:
 	_killer_name.add_theme_color_override("font_color", NetConfig.TEAM_COLORS[killer.team].lightened(0.3))
 	var fitted := WeaponDB.mods_text(killer.mods_for(client.killed_with))
 	_killer_info.text = WeaponDB.get_def(client.killed_with).display_name + (" · headshot" if client.killed_headshot else "") \
+			+ (" · " + distance_text(client.killed_from) if client.killed_from > 0.0 else "") \
 			+ ("\n" + fitted if fitted != "" else "")
 	var health := killer.health if killer.alive else 0
 	_killer_bar.value = health
@@ -378,10 +439,15 @@ func note(text: String, seconds := 2.2) -> void:
 	_note_until = _clock + seconds
 
 
+## How far a bullet flew, as text. "" when it was not a bullet.
+static func distance_text(metres: float) -> String:
+	return "%d m" % maxi(roundi(metres), 1) if metres > 0.0 else ""
+
+
 ## A line under the crosshair for points the server just gave us: who we
-## eliminated or helped eliminate and what it was worth, and in small print
-## what it added to the team's score.
-func award(reason: int, points: int, about: ClientPlayer) -> void:
+## eliminated or helped eliminate, with what, from how far and what it was
+## worth, and in small print what it added to the team's score.
+func award(reason: int, points: int, about: ClientPlayer, weapon_id := Protocol.NO_WEAPON, metres := 0.0) -> void:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 4)
@@ -390,10 +456,14 @@ func award(reason: int, points: int, about: ClientPlayer) -> void:
 		var team_name: String = NetConfig.TEAM_NAMES[client.my_team] if client else "Team"
 		row.add_child(UiKit.styled("%s score +%d" % [team_name, points], CROSSHAIR_SMALL, UiKit.MUTED, false, true))
 	else:
-		# What happened plain, who in bold, the points in italic.
+		# What happened plain, who and how far in bold, the points in italic.
 		row.add_child(UiKit.label("Eliminated" if reason == Protocol.AWARD_KILL else "Assist", CROSSHAIR_TEXT))
 		if about != null:
 			row.add_child(UiKit.styled(about.label(), CROSSHAIR_TEXT, UiKit.TEXT, true))
+		if weapon_id != Protocol.NO_WEAPON:
+			row.add_child(UiKit.label(WeaponDB.get_def(weapon_id).display_name, CROSSHAIR_TEXT, UiKit.MUTED))
+		if metres > 0.0:
+			row.add_child(UiKit.styled(distance_text(metres), CROSSHAIR_TEXT, UiKit.TEXT, true))
 		row.add_child(UiKit.styled("+%d" % points, CROSSHAIR_TEXT, UiKit.TEXT, false, true))
 	row.set_meta("born", _clock)
 	_awards.add_child(row)
@@ -403,7 +473,7 @@ func award(reason: int, points: int, about: ClientPlayer) -> void:
 		old.queue_free()
 
 
-func feed(killer: ClientPlayer, victim: ClientPlayer, weapon_id: int, headshot: bool) -> void:
+func feed(killer: ClientPlayer, victim: ClientPlayer, weapon_id: int, headshot: bool, metres := 0.0) -> void:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_END
 	row.add_theme_constant_override("separation", 8)
@@ -420,6 +490,8 @@ func feed(killer: ClientPlayer, victim: ClientPlayer, weapon_id: int, headshot: 
 		var how := WeaponDB.get_def(weapon_id).display_name
 		if headshot:
 			how += " · headshot"
+		if metres > 0.0:
+			how += " · " + distance_text(metres)
 		row.add_child(UiKit.label(how, 13, UiKit.MUTED))
 	else:
 		row.add_child(UiKit.label("fell", 13, UiKit.MUTED))
@@ -496,6 +568,8 @@ func update(delta: float) -> void:
 	elif not st.alive:
 		var wait := maxf(client.respawn_at - _clock_now(), 0.0)
 		_banner.text = "Eliminated by %s" % client.killed_by if client.killed_by != "" else "Eliminated"
+		if client.switched:
+			_banner.text = "You play for %s now" % NetConfig.TEAM_NAMES[client.my_team]
 		_sub_banner.text = "Respawning in %d" % ceili(wait) if wait > 0.0 else "Respawning"
 		_banner_until = _clock + 0.1
 	_show_killer(not st.alive and client.phase != Protocol.PHASE_INTERMISSION)
@@ -518,6 +592,11 @@ func update(delta: float) -> void:
 		if _board_refresh <= 0.0:
 			_board_refresh = 0.5
 			_fill_board()
+
+	if paused:
+		_team_refresh -= delta
+		if _team_refresh <= 0.0:
+			refresh_team()
 
 	if Input.is_action_just_pressed("net_stats"):
 		_show_net = not _show_net
@@ -573,6 +652,7 @@ class Overlay:
 	var hurts: Array = [] # [world position, seconds left]
 	var flash := 0.0
 	var _gap := 10.0
+	var _ledge := 0.0
 	## While true, every kind of shape this control ever draws is drawn (behind
 	## the join fade), so none of them compiles a shader mid-fight.
 	var warm := false
@@ -580,6 +660,7 @@ class Overlay:
 	func tick(delta: float) -> void:
 		hit_t = maxf(hit_t - delta, 0.0)
 		flash = maxf(flash - delta * 1.4, 0.0)
+		_ledge = move_toward(_ledge, 1.0 if hud.client.ledge_ahead else 0.0, delta * 8.0)
 		var i := 0
 		while i < hurts.size():
 			hurts[i][1] -= delta
@@ -600,6 +681,7 @@ class Overlay:
 			draw_arc(c, 118.0, 0.0, 0.6, 14, faint, 7.0, true)
 			draw_line(c, c + Vector2(9, 9), faint, 2.5)
 			draw_circle(c, 2.6, faint)
+			draw_polyline(PackedVector2Array([c, c + Vector2(6, 4), c + Vector2(12, 0)]), faint, 1.7, true)
 
 		# Hurt vignette: stronger the lower your health, with a pulse on each hit.
 		var low := 1.0 - clampf(st.health / 60.0, 0.0, 1.0)
@@ -687,6 +769,15 @@ class Overlay:
 		if scope < 0.5:
 			draw_circle(c, 2.6, Color(0, 0, 0, 0.45))
 			draw_circle(c, 1.6, Color(1, 1, 1, 0.95))
+
+		# A small arrow over the crosshair: jump here goes over or up.
+		if _ledge > 0.01 and scope < 0.5:
+			var clear := (_gap - 4.0) * def.spread_tall + 4.0 + 9.0 if cross_a > 0.02 else 10.0
+			var at := c + Vector2(0.0, -clear - 12.0 - 3.0 * _ledge)
+			var fade := _ledge * (1.0 - 0.6 * st.aim_t)
+			var chevron := PackedVector2Array([at + Vector2(-6.0, 4.0), at, at + Vector2(6.0, 4.0)])
+			draw_polyline(chevron, Color(0, 0, 0, 0.4 * fade), 3.6, true)
+			draw_polyline(chevron, Color(1, 1, 1, 0.75 * fade), 1.7, true)
 
 		if hit_t > 0.0:
 			var a := clampf(hit_t / 0.18, 0.0, 1.0)

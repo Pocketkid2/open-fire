@@ -100,16 +100,31 @@ extends Resource
 @export var barrel_radius := 0.014
 @export var stock_length := 0.22
 @export var mag_dims := Vector3(0.035, 0.16, 0.07)
-## Auto picks a box, or a tube under the barrel when the magazine is long and flat.
-@export_enum("Auto", "Box", "Tube", "Drum", "Cylinder") var mag_style := 0
+## Auto picks a box, or a tube under the barrel when the magazine is long and
+## flat. It also decides how the gun is reloaded: a box, belt box or drum is
+## swapped, a tube takes one shell at a time, a cylinder swings out and a
+## break-action hinges open.
+@export_enum("Auto", "Box", "Tube", "Drum", "Cylinder", "Break-action", "Belt box") var mag_style := 0
+## Degrees a box magazine bends forward along its length.
+@export var mag_curve := 0.0
+@export_enum("Fixed", "Adjustable", "Skeleton", "Thumbhole", "Wire") var stock_style := 0
+@export_enum("Slotted", "Smooth", "Vented") var guard_style := 0
+@export_enum("Flat top", "Stepped", "Boxy") var receiver_style := 0
+## A folded bipod under the barrel.
+@export var bipod := false
 @export var color_body := Color(0.17, 0.18, 0.2)
 @export var color_accent := Color(0.85, 0.5, 0.2)
+## Grip, stock and handguard. Left see-through they are a darker shade of the body.
+@export var color_furniture := Color(0, 0, 0, 0)
+@export var wooden := false
 
 @export_group("Sound")
 ## Which recorded gunshots to use, if any exist: "rifle" plays the takes of
 ## "shot_rifle" in assets/audio/sfx/. Without recordings the shot is
 ## synthesized from the three numbers below.
 @export var sound_set := ""
+## How fast those recordings are played: under 1 is deeper and longer.
+@export var sound_rate := 1.0
 @export var sound_pitch := 1.0
 @export var sound_body := 0.5
 @export var sound_tail := 0.25
@@ -135,6 +150,12 @@ const SLOT_MELEE := 2
 const SLOT_GRENADE := 3
 const ACTION_BOLT := 1
 const ACTION_PUMP := 2
+const MAG_BOX := 1
+const MAG_TUBE := 2
+const MAG_DRUM := 3
+const MAG_CYLINDER := 4
+const MAG_BREAK := 5
+const MAG_BELT := 6
 
 ## Assigned by WeaponDB at load.
 var id := 0
@@ -145,6 +166,13 @@ var sight: AttachmentDef
 var barrel: AttachmentDef
 var grip: AttachmentDef
 var suppressed := false
+
+
+## The kind of magazine, with "auto" worked out.
+func mag_kind() -> int:
+	if mag_style != 0:
+		return mag_style
+	return MAG_TUBE if mag_dims.z > mag_dims.y * 2.0 else MAG_BOX
 
 
 func shot_interval() -> float:

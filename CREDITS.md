@@ -18,16 +18,16 @@ interface are its own. Nothing in this repository is taken from another game.
 ### What is in the repository today
 
 Everything you see is built by code when the game starts. The gunshots,
-footsteps and most weapon-handling sounds are recordings (listed further
+footsteps, breaking glass and most weapon-handling sounds are recordings (listed further
 down); every other sound is synthesized:
 
 | What | Where it comes from |
 | --- | --- |
 | Maps (Crossdock, Ridgeline, Coldstore, Vespers, Range) | Boxes and ramps placed by `content/maps/*.gd` |
-| Grid surface look | `shared/maps/blockout.gdshader` |
+| Grid surface look, window glass | `shared/maps/blockout.gdshader`, `shared/maps/glass.gdshader`, `client/fx/shatter.gdshader` |
 | Weapons and first-person arms | Built from the numbers in `content/weapons/*.tres` by `client/player/gun_builder.gd` |
 | Player characters | `client/player/character_model.gd` |
-| Gunshots, footsteps, magazine, slide, pump and bolt sounds | Recordings in `assets/audio/sfx/`, cut and mixed by `tools/make_sfx.py` |
+| Gunshots, footsteps, breaking glass, magazine, slide, pump and bolt sounds | Recordings in `assets/audio/sfx/`, cut and mixed by `tools/make_sfx.py` |
 | The low thump under each gunshot | Synthesized by `client/audio/sfx.gd` and played with the recording |
 | Every other sound (hits, explosion, knife, interface) | Synthesized at startup by `client/audio/sfx.gd`, which also stands in for any recording that is missing |
 | Interface | Godot's built-in font, laid out in `client/ui/` |
@@ -49,6 +49,7 @@ Add a row to the table below for every file or pack that you did not make.
 | `assets/audio/sfx/pump.wav` | zer0_sol, *Shotgun Reload Sound Effects* | CC0 1.0 | <https://opengameart.org/content/shotgun-reload-sound-effects> |
 | `assets/audio/sfx/bolt_action.wav` | Gary, *Handling Guns* (made for PARPG, submitted by qubodup) | CC BY-SA 3.0, adapted here under CC BY-SA 4.0 | <https://opengameart.org/content/handling-guns> |
 | `assets/audio/sfx/step_*.wav` (footsteps) | Fantozzi, *Fantozzi's Footsteps (Grass/Sand & Stone)*, the stone steps (submitted by qubodup) | CC0 1.0 | <https://opengameart.org/content/fantozzis-footsteps-grasssand-stone> |
+| `assets/audio/sfx/glass_*.wav` (windows breaking) | rubberduck, *75 CC0 breaking / falling / hit sfx* | CC0 1.0 | <https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx> |
 
 All of these were changed: cut to single events, mixed to one channel, faded,
 filtered and levelled. `tools/make_sfx.py` holds every step and the exact

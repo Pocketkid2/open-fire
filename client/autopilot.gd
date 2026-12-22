@@ -38,6 +38,8 @@ func drive(input: ClientInput, cmd: InputCmd) -> void:
 	var buttons := _buttons
 	if rng.randf() < 0.02:
 		buttons |= InputCmd.JUMP
+	elif client.ledge_ahead and rng.randf() < 0.2:
+		buttons |= InputCmd.JUMP # over it, or onto it
 	if rng.randf() < 0.004:
 		buttons |= InputCmd.RELOAD
 	if rng.randf() < 0.002:

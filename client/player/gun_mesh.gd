@@ -1,0 +1,210 @@
+class_name GunMesh
+extends RefCounted
+## Collects shaped parts into one mesh. A gun drawn as thirty separate boxes
+## costs thirty draw calls; collected here it costs one, however much detail
+## it has, because the colour and finish of each part travel in its vertices
+## (see gun.gdshader).
+##
+## Guns point down -Z with Y up. Most parts are a side view: an outline drawn
+## in (z, y) and given a width, with its edges bevelled and the bevels a shade
+## lighter, the way finish wears off an edge.
+
+## Finishes: how rough, how metallic.
+const STEEL := Vector2(0.34, 0.45)
+const METAL := Vector2(0.5, 0.25)
+const POLYMER := Vector2(0.8, 0.0)
+const WOOD := Vector2(0.58, 0.0)
+const BRASS := Vector2(0.3, 0.55)
+
+## Turns an outline's own X, Y and depth into Z, Y and width.
+const SIDE := Basis(Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(-1, 0, 0))
+
+var _v := PackedVector3Array()
+var _n := PackedVector3Array()
+var _c := PackedColorArray()
+var _u := PackedVector2Array()
+var _color := Color.WHITE
+var _edge := Color.WHITE
+var _uv := Vector2.ZERO
+
+static var _material: ShaderMaterial
+
+
+static func material() -> ShaderMaterial:
+	if _material == null:
+		_material = ShaderMaterial.new()
+		_material.shader = load("res://client/player/gun.gdshader")
+	return _material
+
+
+func is_empty() -> bool:
+	return _v.is_empty()
+
+
+## Colour and finish of the parts added from here on.
+func paint(color: Color, finish := METAL, glow := 0.0) -> GunMesh:
+	_color = Color(color.r, color.g, color.b, finish.x)
+	var worn := color.lerp(Color(0.75, 0.76, 0.78), 0.16)
+	_edge = Color(worn.r, worn.g, worn.b, finish.x * 0.85)
+	_uv = Vector2(finish.y, glow)
+	return self
+
+
+## A side view: `outline` in (z, y), `width` across the gun, centred on `x`.
+func side(outline: Array, width: float, bevel := 0.0, x := 0.0) -> void:
+	prism(outline, width, bevel, Transform3D(SIDE, Vector3(x, 0.0, 0.0)))
+
+
+## The same seen from the front: `outline` in (x, y), raised by `y`, running
+## from `z0` to `z1`.
+func along(outline: Array, z0: float, z1: float, bevel := 0.0, y := 0.0) -> void:
+	prism(outline, absf(z1 - z0), bevel, Transform3D(Basis.IDENTITY, Vector3(0.0, y, (z0 + z1) * 0.5)))
+
+
+## A box, optionally turned about its own middle.
+func box(at: Vector3, size: Vector3, bevel := 0.0, turned := Vector3.ZERO) -> void:
+	var z := size.z * 0.5
+	var y := size.y * 0.5
+	prism([Vector2(-z, -y), Vector2(z, -y), Vector2(z, y), Vector2(-z, y)], size.x, bevel,
+			Transform3D(Basis.from_euler(turned) * SIDE, at))
+
+
+## Any flat outline given a depth.
+func prism(outline: Array, depth: float, bevel: float, xf: Transform3D) -> void:
+	var pts := PackedVector2Array(outline)
+	var area := 0.0
+	var n := pts.size()
+	for i in n:
+		area += pts[i].cross(pts[(i + 1) % n])
+	if area < 0.0:
+		pts.reverse()
+	var half := depth * 0.5
+	bevel = minf(bevel, half * 0.9)
+	var inner := _shrunk(pts, bevel) if bevel > 0.0 else pts
+	var tris := Geometry2D.triangulate_polygon(inner)
+	# Where a side is shorter than the bevel needs, use a finer one.
+	while tris.is_empty() and bevel > 0.0:
+		bevel = bevel * 0.6 if bevel > 0.0006 else 0.0
+		inner = _shrunk(pts, bevel)
+		tris = Geometry2D.triangulate_polygon(inner)
+	if tris.is_empty():
+		push_error("GunMesh: an outline crosses itself: %s" % str(outline))
+	var hb := half - bevel
+	for i in n:
+		var a := pts[i]
+		var b := pts[(i + 1) % n]
+		var way := (b - a).normalized()
+		var out := Vector3(way.y, -way.x, 0.0)
+		_quad(xf * Vector3(a.x, a.y, hb), xf * Vector3(b.x, b.y, hb), xf * Vector3(b.x, b.y, -hb), xf * Vector3(a.x, a.y, -hb),
+				xf.basis * out, _color)
+		if bevel > 0.0:
+			var c := inner[i]
+			var d := inner[(i + 1) % n]
+			for s: float in [1.0, -1.0]:
+				_quad(xf * Vector3(a.x, a.y, s * hb), xf * Vector3(b.x, b.y, s * hb), xf * Vector3(d.x, d.y, s * half), xf * Vector3(c.x, c.y, s * half),
+						xf.basis * Vector3(out.x * 0.7071, out.y * 0.7071, s * 0.7071), _edge)
+	for s: float in [1.0, -1.0]:
+		var face := xf.basis * Vector3(0.0, 0.0, s)
+		for i in range(0, tris.size(), 3):
+			_tri(xf * Vector3(inner[tris[i]].x, inner[tris[i]].y, s * half), xf * Vector3(inner[tris[i + 1]].x, inner[tris[i + 1]].y, s * half),
+					xf * Vector3(inner[tris[i + 2]].x, inner[tris[i + 2]].y, s * half), face, _color)
+
+
+## A round bar from `a` to `b`. With `bore` it is a pipe you can see through.
+func rod(a: Vector3, b: Vector3, r: float, sides := 10, r_end := -1.0, bore := 0.0) -> void:
+	var r1 := r if r_end < 0.0 else r_end
+	var axis := (b - a).normalized()
+	var u := axis.cross(Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT).normalized()
+	var w := axis.cross(u)
+	var slope := axis * ((r - r1) / maxf(a.distance_to(b), 0.0001))
+	for i in sides:
+		var a0 := TAU * (i + 0.5) / sides
+		var a1 := TAU * (i + 1.5) / sides
+		var d0 := u * cos(a0) + w * sin(a0)
+		var d1 := u * cos(a1) + w * sin(a1)
+		_smooth(a + d0 * r, a + d1 * r, b + d1 * r1, b + d0 * r1, (d0 + slope).normalized(), (d1 + slope).normalized())
+		if bore > 0.0:
+			_smooth(a + d0 * bore, a + d1 * bore, b + d1 * bore, b + d0 * bore, -d0, -d1)
+			_quad(a + d0 * bore, a + d1 * bore, a + d1 * r, a + d0 * r, -axis, _edge)
+			_quad(b + d0 * bore, b + d1 * bore, b + d1 * r1, b + d0 * r1, axis, _edge)
+		else:
+			_tri(a, a + d0 * r, a + d1 * r, -axis, _color)
+			_tri(b, b + d0 * r1, b + d1 * r1, axis, _color)
+
+
+## A flat bar bent through `points`, in (z, y): trigger guards, wire stocks.
+func strip(points: Array, width: float, thick: float) -> void:
+	for i in points.size() - 1:
+		var a: Vector2 = points[i]
+		var b: Vector2 = points[i + 1]
+		var way := (b - a).normalized() * thick * 0.5
+		var off := Vector2(-way.y, way.x)
+		side([a - way + off, b + way + off, b + way - off, a - way - off], width)
+
+
+## Shift everything collected so far.
+func moved(by: Vector3) -> GunMesh:
+	for i in _v.size():
+		_v[i] += by
+	return self
+
+
+## Everything collected so far as one mesh.
+func commit() -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	if _v.is_empty():
+		return mesh
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = _v
+	arrays[Mesh.ARRAY_NORMAL] = _n
+	arrays[Mesh.ARRAY_COLOR] = _c
+	arrays[Mesh.ARRAY_TEX_UV] = _u
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(0, material())
+	return mesh
+
+
+## The outline with every side moved in by `by`.
+static func _shrunk(pts: PackedVector2Array, by: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var n := pts.size()
+	for i in n:
+		var e0 := (pts[i] - pts[(i + n - 1) % n]).normalized()
+		var e1 := (pts[(i + 1) % n] - pts[i]).normalized()
+		var n0 := Vector2(e0.y, -e0.x)
+		var n1 := Vector2(e1.y, -e1.x)
+		out.append(pts[i] - (n0 + n1) * (by / maxf(1.0 + n0.dot(n1), 0.35)))
+	return out
+
+
+func _quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, normal: Vector3, color: Color) -> void:
+	_tri(a, b, c, normal, color)
+	_tri(a, c, d, normal, color)
+
+
+func _tri(a: Vector3, b: Vector3, c: Vector3, normal: Vector3, color: Color) -> void:
+	_v.append(a)
+	# Godot's front faces are clockwise.
+	if (b - a).cross(c - a).dot(normal) > 0.0:
+		_v.append(c)
+		_v.append(b)
+	else:
+		_v.append(b)
+		_v.append(c)
+	for i in 3:
+		_n.append(normal)
+		_c.append(color)
+		_u.append(_uv)
+
+
+## A quad whose two long edges (a-d and b-c) have their own normals.
+func _smooth(a: Vector3, b: Vector3, c: Vector3, d: Vector3, na: Vector3, nb: Vector3) -> void:
+	var flip := (b - a).cross(c - a).dot(na) > 0.0
+	var vs := [a, c, b, a, d, c] if flip else [a, b, c, a, c, d]
+	var ns := [na, nb, nb, na, na, nb] if flip else [na, nb, nb, na, nb, na]
+	for i in 6:
+		_v.append(vs[i])
+		_n.append(ns[i])
+		_c.append(_color)
+		_u.append(_uv)

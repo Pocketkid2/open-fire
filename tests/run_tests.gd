@@ -40,6 +40,8 @@ func _run() -> void:
 	_test_bot_trigger()
 	_test_bot_shotgun_range()
 	_test_server_rules()
+	_test_teams()
+	_test_name_tags()
 	_test_build_id()
 	_test_server_help()
 	_test_standing()
@@ -50,6 +52,7 @@ func _run() -> void:
 	_test_jump()
 	_test_slide()
 	_test_mantle()
+	_test_vault()
 	_test_crouch_headroom()
 	_test_determinism()
 	_test_serialization()
@@ -301,7 +304,7 @@ func _test_attachments() -> void:
 		for id in WeaponDB.defs.size():
 			var d := WeaponDB.get_def(id)
 			for choke: AttachmentDef in [half, full, duck]:
-				if WeaponDB.fits(d, choke) != (d.weapon_class == WeaponDef.CLASS_SHOTGUN):
+				if WeaponDB.fits(d, choke) != (d.weapon_class == WeaponDef.CLASS_SHOTGUN and d.attach_slots & 2 != 0):
 					only_shotguns = false
 		check(only_shotguns, "chokes fit shotguns and nothing else")
 		var with_half := WeaponDB.get_def(shotgun, WeaponDB.with_mod(0, half.slot, half.index))
@@ -409,7 +412,7 @@ func _test_ballistics() -> void:
 		if def.bullet_gravity <= 0.0:
 			slowest = -1
 	check(seen.size() == guns.size(), "all %d guns fire at different speeds" % guns.size())
-	check(slowest == shotgun, "the shotgun's is the slowest, and every gun's bullets fall")
+	check(slowest == WeaponDB.find("Nettle Pocket Shotgun"), "a two-shell pocket shotgun's is the slowest, and every gun's bullets fall")
 
 	# One bullet, fired level.
 	var def := WeaponDB.get_def(carbine)
@@ -1061,8 +1064,103 @@ func _test_server_rules() -> void:
 	check(guests.call() == 0 and srv.total_refused == 3, "and one that speaks a different protocol")
 	hello.call(904, NetConfig.PROTOCOL_VERSION, BuildInfo.id())
 	check(guests.call() == 1 and srv.total_refused == 3, "a client running the same build is let in")
-	srv.transport.queue_free()
-	srv.queue_free()
+	srv.free()
+
+
+func _test_teams() -> void:
+	print("teams")
+	var srv := GameServer.new()
+	srv.port = 27932
+	srv.fill = 6
+	root.add_child(srv)
+	srv.set_physics_process(false)
+	var hello := func(peer: int, team: int) -> ServerPlayer:
+		var w := Protocol.writer(Protocol.C_HELLO)
+		w.put_u16(NetConfig.PROTOCOL_VERSION)
+		w.put_utf8_string(BuildInfo.id())
+		w.put_utf8_string("Guest")
+		Protocol.put_loadout(w, WeaponDB.primaries[0], 0, WeaponDB.sidearms[0], 0)
+		w.put_u8(team)
+		var r := Protocol.reader(w.data_array)
+		r.get_u8()
+		srv._on_hello(peer, r)
+		return srv.players[srv._peer_pid[peer]]
+	var sizes := func() -> Array[int]:
+		return [srv._team_size(0), srv._team_size(1)] as Array[int]
+	check(sizes.call() == [3, 3], "six bots, three a side")
+
+	# --- choosing on the way in
+	var a: ServerPlayer = hello.call(911, 1)
+	check(a.team == 1 and sizes.call() == [3, 3], "a player who asks for the second team gets it, in place of a bot there")
+	var b: ServerPlayer = hello.call(912, 1)
+	var c: ServerPlayer = hello.call(913, 1)
+	check(b.team == 1 and c.team == 1 and sizes.call() == [3, 3], "so do their friends, for as long as it has bots")
+	var d: ServerPlayer = hello.call(914, 1)
+	check(d.team == 0 and sizes.call() == [3, 3], "with only people left there, the next goes to the other side")
+	check(d.want_primary == WeaponDB.primaries[0], "and the loadout sent with the request still arrives")
+
+	# --- changing during the match
+	srv.tick = 1000
+	for p: ServerPlayer in srv.players.values():
+		srv._spawn(p)
+	srv._on_team(d, 1)
+	check(d.team == 0 and d.state.alive, "changing to a side full of people is refused, and nothing happens to you")
+	var bots_there := 0
+	a.kills = 4
+	a.deaths = 2
+	a.score = 400
+	d.took_from(a.pid, 40)
+	var g := Grenade.new()
+	g.owner = a.pid
+	g.team = a.team
+	g.weapon = WeaponDB.grenade_id
+	g.pos = b.state.pos + Vector3(0.4, 0.3, 0.0)
+	g.fuse = 1
+	g.resting = true
+	srv.grenades.append(g)
+	srv._on_team(a, 0)
+	for p: ServerPlayer in srv.players.values():
+		if p.is_bot and p.team == 1:
+			bots_there += 1
+	check(a.team == 0 and sizes.call() == [3, 3] and bots_there == 1, "changing to a side with a bot trades places with it")
+	check(not a.state.alive and a.deaths == 2 and a.kills == 4 and a.score == 400 and srv.total_kills == 0, "it takes you out of the field without counting as a death, and your score stays")
+	check(a.respawn_tick == srv.tick + GameServer.RESPAWN_TICKS and d.hurt_by.is_empty(), "you wait as long as after a death, and past damage earns no assist")
+	b.protect_until = 0
+	srv.tick += 1
+	srv._step_grenades()
+	check(srv.grenades.is_empty() and b.state.health == PlayerState.MAX_HEALTH, "a grenade thrown just before does not hurt old friends")
+	srv._on_team(a, 1)
+	check(a.team == 0, "changing straight back is refused")
+	srv.tick += GameServer.SWITCH_TICKS
+	srv._on_team(a, 1)
+	check(a.team == 1 and sizes.call() == [3, 3], "and allowed ten seconds later")
+	srv._on_team(a, 7)
+	check(a.team == 1, "a team that does not exist is refused")
+	srv.tick += GameServer.SWITCH_TICKS
+
+	# --- without bots
+	srv.fill = 0
+	srv._balance_bots()
+	check(sizes.call() == [1, 3], "no bots left: one against three")
+	srv._on_team(d, 1)
+	check(d.team == 0, "nobody may leave the smaller side")
+	srv._on_team(b, 0)
+	check(b.team == 0 and sizes.call() == [2, 2], "but the bigger side may even things out")
+	srv.tick += GameServer.SWITCH_TICKS
+	srv._on_team(b, 1)
+	check(b.team == 0, "and even sides stay even")
+	srv.free()
+
+
+func _test_name_tags() -> void:
+	print("name tags")
+	check(NameTags.blend(10.0) == Vector2(1, 0), "a teammate 10 m away has a name")
+	check(NameTags.blend(60.0) == Vector2(0, 1), "one 60 m away has a dot")
+	var mid := NameTags.blend((NameTags.NAME_FADE + NameTags.NAME_GONE) * 0.5)
+	check(mid.x > 0.4 and mid.y > 0.4, "in between, one fades into the other")
+	check(NameTags.blend(60.0, 0.25).x == 1.0, "looking through a scope brings the name back")
+	check(NameTags.text_size(720.0) >= 9 and NameTags.text_size(2160.0) > NameTags.text_size(1080.0), "letters are never under 9 pixels, and grow with the screen")
+	check(Hud.distance_text(0.0) == "" and Hud.distance_text(0.3) == "1 m" and Hud.distance_text(41.6) == "42 m", "distances read in whole metres")
 
 
 func _test_build_id() -> void:
@@ -1252,6 +1350,83 @@ func _test_mantle() -> void:
 	PlayerSim.step(st, c, _probe, DT, 0, [])
 	run(st, 120, 127, 0, InputCmd.JUMP)
 	check(st.pos.y < 0.1, "cannot mantle a 5.2 m stack (y=%.3f)" % st.pos.y)
+
+
+## Walk or run at something, press jump on the approach, and report how it went.
+func _go_over(st: PlayerState, probe: MoveProbe, run_up: int, buttons: int, ticks := 60) -> Dictionary:
+	var out := {"vaulted": false, "climbed": false, "slowest": INF, "jerk": 0.0, "top": -INF, "ticks": 0, "replayed": true}
+	var shots: Array = []
+	for i in run_up:
+		PlayerSim.step(st, make_cmd(st, 127, 0, buttons), probe, DT, 0, shots)
+	var last_v := Vector2(st.vel.x, st.vel.z)
+	var last := st.pos
+	for i in ticks:
+		var c := make_cmd(st, 127, 0, buttons | (InputCmd.JUMP if i < 3 else 0))
+		# Every state on the way has to survive the wire, or prediction fails.
+		var w := StreamPeerBuffer.new()
+		st.write(w)
+		var twin := PlayerState.new()
+		twin.read(Protocol.reader(w.data_array))
+		PlayerSim.step(twin, c, probe, DT, 0, [])
+		PlayerSim.step(st, c, probe, DT, 0, shots)
+		if twin.mispredicted(st) or twin.pos != st.pos:
+			out.replayed = false
+		if st.mantle_left > 0.0:
+			# Both are the same movement; a climb ends on top.
+			out.vaulted = out.vaulted or st.mantle_to.y < st.vault_top
+			out.climbed = out.climbed or st.mantle_to.y >= st.vault_top
+			out.ticks += 1
+			out.slowest = minf(out.slowest, Vector2(st.pos.x - last.x, st.pos.z - last.z).length() / DT)
+			var v := Vector2(st.pos.x - last.x, st.pos.z - last.z) / DT
+			out.jerk = maxf(out.jerk, v.distance_to(last_v))
+			last_v = v
+		out.top = maxf(out.top, st.pos.y)
+		last = st.pos
+	return out
+
+
+func _test_vault() -> void:
+	print("vault")
+	# A low wall 1.1 m high and 0.4 m thick at x -27, z -10.5 to -5.5.
+	var st := make_state(Vector3(-31.6, 0, -8.0))
+	var r := _go_over(st, _probe, 24, InputCmd.SPRINT, 40)
+	check(r.vaulted and not r.climbed and st.pos.x > -25.5, "a sprint and a jump go over a low wall (x=%.2f)" % st.pos.x)
+	check(r.slowest > 5.5 and r.jerk < 1.6, "without losing its pace (slowest %.1f m/s, sharpest change %.2f m/s in a tick)" % [r.slowest, r.jerk])
+	check(r.top < 1.4 and r.ticks < 26, "low and quick: feet reach %.2f m, %.2f s" % [r.top, r.ticks * DT])
+	check(r.replayed, "a vault carries on the same from a state sent over the wire")
+	check(near(st.pos.y, 0.0, 0.01) and st.on_floor and not st.crouched and st.sprinting, "and lands standing, still sprinting")
+	# From a standstill, touching it.
+	st = make_state(Vector3(-27.56, 0, -8.0))
+	r = _go_over(st, _probe, 10, 0, 60)
+	check(r.vaulted and st.pos.x > -26.0, "the same from a standstill against it (x=%.2f, %.2f s)" % [st.pos.x, r.ticks * DT])
+	# At an angle it keeps going the way it was going.
+	st = make_state(Vector3(-28.9, 0, -9.4), -125.0)
+	r = _go_over(st, _probe, 14, 0, 40)
+	check(r.vaulted and st.pos.x > -26.0 and st.pos.z > -8.6, "and at an angle (%.1f, %.1f)" % [st.pos.x, st.pos.z])
+	# Facing away or standing still, jump is a jump.
+	st = make_state(Vector3(-27.56, 0, -8.0), 90.0)
+	r = _go_over(st, _probe, 0, 0, 30)
+	check(not r.vaulted and r.top > 1.0, "facing the other way, jump just jumps")
+	st = make_state(Vector3(-27.56, 0, -8.0))
+	run(st, 4)
+	run(st, 20, 0, 0, InputCmd.JUMP)
+	check(st.mantle_left <= 0.0 and st.pos.y > 0.8, "and so it does without pushing forwards")
+	# A crate a metre deep is something to stand on, not to clear.
+	st = make_state(Vector3(-9, 0, 12.6), 0.0)
+	r = _go_over(st, _probe, 6, 0, 26)
+	check(r.climbed and not r.vaulted and near(r.top, 1.0, 0.03), "a crate is climbed onto (feet %.2f m)" % r.top)
+	# Wherever on the approach the jump comes, pushing on gets you over.
+	var short: Array[String] = []
+	for step in 16:
+		for buttons: int in [0, InputCmd.SPRINT]:
+			st = make_state(Vector3(-31.6 - step * 0.12, 0, -8.0))
+			var run_up := 40 if buttons == 0 else 26
+			r = _go_over(st, _probe, run_up, buttons, 70)
+			if st.pos.x < -26.0:
+				short.append("%.2f/%d" % [-31.6 - step * 0.12, buttons])
+	check(short.is_empty(), "a jump taken anywhere in the last two metres gets over (%s)" % ("all 32" if short.is_empty() else ", ".join(short)))
+	# Something 2.6 m high cannot be reached from the ground.
+	check(PlayerMotor.find_ledge(Vector3(-22, 0, 7.8), Vector3.FORWARD, _probe, 0.6, PlayerMotor.LEDGE_MIN) == PlayerMotor.LEDGE_NONE, "a container is no ledge from the ground")
 
 
 func _test_crouch_headroom() -> void:
@@ -1621,8 +1796,67 @@ func _test_maps() -> void:
 			if route.size() < 2 or route[route.size() - 1].distance_to(h) > 2.0:
 				unreachable += 1
 		check(unreachable == 0, "%s: every hotspot can be walked to (%d of %d cannot)" % [map_name, unreachable, map.hotspots.size()])
+		await _check_windows(map_name, map, world)
 		world.queue_free()
 		await physics_frame
+
+
+## Every window has glass thinner than its wall, and every one low and wide
+## enough for a person can be vaulted from either side that has a floor.
+func _check_windows(map_name: String, map: MapBase, world: Node) -> void:
+	if map.panes.is_empty():
+		return
+	var probe := MoveProbe.new()
+	world.add_child(probe)
+	await physics_frame
+	var thick := 0
+	var loose := 0
+	var tried := 0
+	var stuck: Array[String] = []
+	var escaped := 0
+	var clip := PhysicsRayQueryParameters3D.new()
+	clip.collision_mask = MapBase.CLIP_LAYER
+	for pane in map.panes:
+		var n := pane.normal()
+		# The wall it sits in: feel for the sill just below the pane.
+		var under := pane.position - Vector3(0.0, pane.size.y * 0.5 + 0.05, 0.0)
+		var front := probe.ray(under + n * 0.6, under)
+		var back := probe.ray(under - n * 0.6, under)
+		if front.is_empty() or back.is_empty():
+			loose += 1
+		elif front.position.distance_to(back.position) < minf(pane.size.x, pane.size.z) * 2.0:
+			thick += 1
+		if pane.width() < 0.75 or pane.size.y < PlayerMotor.CROUCH_HEIGHT + 0.03:
+			continue
+		for side: float in [1.0, -1.0]:
+			var at := pane.position + n * side * 0.85
+			var ground := probe.ray(at, at - Vector3(0.0, 4.0, 0.0))
+			if ground.is_empty():
+				continue
+			var sill: float = pane.position.y - pane.size.y * 0.5 - ground.position.y
+			if sill < PlayerMotor.LEDGE_MIN or sill > PlayerMotor.LEDGE_MAX:
+				continue
+			for off: float in [0.0, 0.4]:
+				var from: Vector3 = ground.position + pane.along() * off + Vector3(0.0, 0.01, 0.0)
+				if probe.cast(from, Vector3(0.0, 0.05, 0.0), false):
+					continue # furniture in the way of standing here
+				var facing := -n * side
+				var st := make_state(from, rad_to_deg(atan2(-facing.x, -facing.z)))
+				var r := _go_over(st, probe, 4, 0, 45)
+				# An outside window of a map with nothing outside is closed off.
+				clip.from = at
+				clip.to = pane.position - n * side
+				if not map.get_world_3d().direct_space_state.intersect_ray(clip).is_empty():
+					escaped += 1 if (st.pos - pane.position).dot(facing) > 0.0 else 0
+					continue
+				tried += 1
+				if not r.vaulted or (st.pos - pane.position).dot(facing) < 0.3 or not r.replayed:
+					stuck.append("%s side %d off %.1f sill %.2f -> %s %s" % [pane.position, side, off, sill, st.pos, r])
+	check(loose == 0 and thick == 0, "%s: all %d panes sit on a sill thicker than the glass (%d do not)" % [map_name, map.panes.size(), loose + thick])
+	check(stuck.is_empty(), "%s: windows can be vaulted from both sides (%d of %d tries failed)" % [map_name, stuck.size(), tried])
+	check(escaped == 0, "%s: no window lets anyone out of the map" % map_name)
+	for line in stuck.slice(0, 12):
+		print("          ", line)
 
 
 # ---------------------------------------------------------------- transport

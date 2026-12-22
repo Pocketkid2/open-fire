@@ -1,0 +1,54 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Merlin Scout Rifle"
+slot_type = 0
+weapon_class = 3
+summary = "Light bolt action. Quick to aim and quick on its feet."
+ammo_type = "5.56 mm"
+automatic = false
+action = 1
+rpm = 66.0
+mag_size = 8
+reserve = 40
+reload_time = 2.5
+equip_time = 0.5
+damage_near = 70.0
+damage_far = 56.0
+range_near = 45.0
+range_far = 150.0
+head_mult = 2.0
+legs_mult = 0.8
+muzzle_velocity = 800.0
+spread_hip = 4.0
+spread_ads = 0.0
+spread_move = 2.2
+spread_air = 6.0
+ads_time = 0.23
+ads_fov = 48.0
+ads_move_mult = 0.68
+move_mult = 1.0
+recoil_pitch = 2.3
+recoil_yaw = 0.4
+recoil_recover = 6.5
+kick_back = 0.09
+kick_up = 4.0
+body_size = Vector3(0.05, 0.082, 0.43)
+barrel_length = 0.44
+barrel_radius = 0.0125
+stock_length = 0.27
+mag_dims = Vector3(0.026, 0.075, 0.062)
+color_body = Color(0.2, 0.205, 0.215, 1)
+color_furniture = Color(0.25, 0.29, 0.255, 1)
+color_accent = Color(0.92, 0.72, 0.3, 1)
+stock_style = 2
+sound_set = "bolt"
+sound_rate = 1.16
+sound_pitch = 0.95
+sound_body = 0.65
+sound_tail = 0.45
+attach_slots = 3
+attach_default = PackedStringArray("Ranger Scope")
