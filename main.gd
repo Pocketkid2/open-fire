@@ -20,6 +20,8 @@ extends Node
 ##     --name=Player
 ##     --team=orange          the side to ask for (orange or blue)
 ##     --primary="Wasp SMG" --sidearm="Pocket Nine" --attach="Reflex Sight,Suppressor"
+##   --sounds=/path/to/folder use the sound files in it instead of the game's own
+##                            of the same names (several folders: a,b)
 ##   --build-id               print this copy's build id and quit (a server only
 ##                            admits clients with the same one)
 ##   --write-build-id         also save it to build_id.txt, for exported builds

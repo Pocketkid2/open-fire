@@ -424,7 +424,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.17.0-5b0216de`: the version, then a fingerprint of
+build id when it starts (`0.17.1-5b0216de`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then
@@ -479,6 +479,11 @@ core per tick on different days (the budget at 60 ticks per second is 16.7 ms).
   in `sfx.gd` set how loud it is, and a weapon's `sound_body` picks between
   them. A grenade far off plays `explosion_far` in place of `explosion`, fading
   from one to the other between `BLAST_NEAR` and `BLAST_FAR` metres.
+  To try sounds without touching the project, start the game with
+  `--sounds=/path/to/folder` (after the bare `--`, or straight after
+  `tools/play.sh`): `.wav`, `.ogg` and `.mp3` files in it, named the same way,
+  are used instead of the game's own. Only you hear them, so you can still join
+  anyone running the same build.
 - **Maps** are scripts in `content/maps/` that place boxes, ramps, spawns,
   windows and hotspots (see `range.gd` for a short one). Ledges need no
   marking: the game feels for them with the player's own outline, so anything

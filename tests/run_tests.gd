@@ -2498,6 +2498,24 @@ func _test_long_sounds() -> void:
 		smooth = smooth and share >= last and share - last < 0.06
 		last = share
 	check(smooth, "and in between one gives way to the other without a step")
+	# Your own sounds, out of a folder.
+	var folder := OS.get_user_data_dir().path_join("own_sounds_test")
+	DirAccess.make_dir_recursive_absolute(folder)
+	var beep := AudioStreamWAV.new()
+	beep.format = AudioStreamWAV.FORMAT_16_BITS
+	beep.mix_rate = 8000
+	beep.data = PackedByteArray([0, 0, 0, 64, 0, 0, 0, 192])
+	for f: String in ["glass_1.wav", "glass_2.wav", "kill.wav"]:
+		beep.save_to_wav(folder.path_join(f))
+	var own := Sfx.new()
+	var found := own.load_folder(folder)
+	own._load_files()
+	check(found == 3 and own._streams["glass"].size() == 2 and own._streams["kill"].size() == 1 and own._streams["explosion"].size() == 4 and own._streams["kill_head"].size() == 1, "sounds from a folder replace the game's own of the same name and no others")
+	check(own.load_folder(folder.path_join("nowhere")) == 0, "a folder that is not there changes nothing")
+	own.free()
+	for f in DirAccess.get_files_at(folder):
+		DirAccess.remove_absolute(folder.path_join(f))
+	DirAccess.remove_absolute(folder)
 	var kills_ok := true
 	for n in ["kill", "kill_head"]:
 		var stream := load("%s/%s.wav" % [Sfx.AUDIO_DIR, n]) as AudioStreamWAV

@@ -10,6 +10,7 @@ extends Node
 ## ("mag_in.wav", or "mag_in_1.wav", "mag_in_2.wav" for several takes) is used
 ## for it. Whatever has no file is synthesized at startup from noise and
 ## decaying tones, so the game is never silent and needs no assets to run.
+## --sounds=<folder> puts your own files, named the same way, in front of both.
 ## The gunshots and most of the weapon handling are recordings of real
 ## firearms, and blasts and breaking windows are made from recordings of those
 ## (CREDITS.md says whose; tools/make_sfx.py is how they were cut).
@@ -50,6 +51,7 @@ const KILL_STEPS: Array[int] = [0, 4, 7, 12]
 
 var _streams := {} # name -> Array of AudioStream
 var _recorded := {} # names that came from files
+var _own := {} # and those that came from the player's own
 var _pool2d: Array[AudioStreamPlayer] = []
 var _pool3d: Array[AudioStreamPlayer3D] = []
 var _pool_long: Array[AudioStreamPlayer3D] = []
@@ -82,6 +84,9 @@ func _ready() -> void:
 		# Louder than this and the limiter flattens the bang into the roll.
 		p.max_db = 4.0
 		_pool_long.append(p)
+	for folder in CmdArgs.get_string("sounds").split(",", false):
+		if load_folder(folder) == 0:
+			push_warning("--sounds: no sounds in %s" % folder)
 	_load_files()
 	_build()
 
@@ -242,6 +247,43 @@ func is_recorded(sound: String) -> bool:
 
 # ---------------------------------------------------------------- files
 
+## Use the sound files in `folder`, anywhere on disk, instead of whatever else
+## there is under their names. Returns how many there were.
+func load_folder(folder: String) -> int:
+	var took: PackedStringArray = []
+	var n := 0
+	var files := Array(DirAccess.get_files_at(folder)) if DirAccess.dir_exists_absolute(folder) else []
+	files.sort()
+	for f: String in files:
+		var path := folder.path_join(f)
+		var stream: AudioStream = null
+		match f.get_extension().to_lower():
+			"wav":
+				stream = AudioStreamWAV.load_from_file(path)
+			"ogg":
+				stream = AudioStreamOggVorbis.load_from_file(path)
+			"mp3":
+				stream = AudioStreamMP3.load_from_file(path)
+		if stream == null:
+			continue
+		var sound := _sound_of(f)
+		if not took.has(sound):
+			took.append(sound)
+			_streams[sound] = []
+		_streams[sound].append(stream)
+		_recorded[sound] = true
+		_own[sound] = true
+		n += 1
+	return n
+
+
+## Which sound a file is for: "mag_in_2.wav" is a take of "mag_in".
+static func _sound_of(file: String) -> String:
+	var sound := file.get_basename()
+	var cut := sound.rfind("_")
+	return sound.substr(0, cut) if cut > 0 and sound.substr(cut + 1).is_valid_int() else sound
+
+
 func _load_files() -> void:
 	var dir := DirAccess.open(AUDIO_DIR)
 	if dir == null:
@@ -255,6 +297,9 @@ func _load_files() -> void:
 	files.sort()
 	var placeholders := 0
 	for n in files:
+		var sound := _sound_of(n)
+		if _own.has(sound):
+			continue
 		# A copy fetched without Git LFS has a few lines of text where each
 		# sound should be. Those are left alone and the sound is synthesized.
 		var raw := FileAccess.open("%s/%s" % [AUDIO_DIR, n], FileAccess.READ)
@@ -264,11 +309,6 @@ func _load_files() -> void:
 		var stream := load("%s/%s" % [AUDIO_DIR, n]) as AudioStream
 		if stream == null:
 			continue
-		# "mag_in_2" is a take of "mag_in".
-		var sound := n.get_basename()
-		var cut := sound.rfind("_")
-		if cut > 0 and sound.substr(cut + 1).is_valid_int():
-			sound = sound.substr(0, cut)
 		if not _streams.has(sound):
 			_streams[sound] = []
 		_streams[sound].append(stream)
