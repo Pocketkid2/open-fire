@@ -47,6 +47,8 @@ func _run() -> void:
 	_test_spawning()
 	_test_name_tags()
 	_test_stats_bar()
+	_test_mac_clicks()
+	_test_figure()
 	_test_health_bar()
 	_test_build_id()
 	_test_server_help()
@@ -1458,6 +1460,104 @@ func _test_stats_bar() -> void:
 	check(not process_frame.is_connected(bar._script_begins), "and off again it lets go")
 	Settings.stats_bar = was
 	bar.free()
+
+
+## The figure on the screen has to be where the server's hit shapes are.
+func _test_figure() -> void:
+	print("player figure")
+	var ground := PlayerState.F_ALIVE | PlayerState.F_ON_FLOOR
+	var low := ground | PlayerState.F_CROUCHED
+	var off := 0.0
+	var where := ""
+	var belt := 0.0
+	# [flags, crouch, speed]
+	for pose: Array in [[ground, 0.0, 0.0], [ground, 0.0, 5.0], [ground | PlayerState.F_SPRINTING, 0.0, PlayerMotor.SPRINT_SPEED],
+			[low, 0.5, 2.5], [low, 1.0, 0.0], [low, 1.0, 2.5], [low | PlayerState.F_SLIDING, 1.0, 9.0]]:
+		for pitch: float in [-1.2, 0.0, 1.2]:
+			var figure := CharacterModel.new()
+			root.add_child(figure)
+			figure.set_weapon(0)
+			for i in 90:
+				var at := Vector3(0.0, 0.0, -float(pose[2]) * i / 60.0)
+				figure.apply(1.0 / 60.0, at, Vector3(0.0, 0.0, -float(pose[2])), 0.0, pitch, pose[0], pose[1], true)
+				var head: Node3D = figure.segments().head
+				var miss := head.global_position.distance_to(at + Vector3(0.0, Hitbox.head_y(pose[1]), 0.0))
+				if miss > off:
+					off = miss
+					where = "crouch %.1f, speed %.1f, pitch %.1f" % [pose[1], pose[2], pitch]
+			if pose == [ground, 0.0, 0.0] and pitch == 0.0:
+				var spine: Node3D = figure.segments().spine
+				belt = spine.global_position.y - 0.015
+			figure.free()
+	check(off < 0.05, "the head is drawn on its hit shape in every pose: never more than %.3f m off (%s)" % [off, where])
+	check(near(belt, CharacterModel.TORSO.y, 0.01), "the torso (%.2f m) is as tall as the legs under it (%.2f m)" % [CharacterModel.TORSO.y, belt])
+	var zones: Array[int] = []
+	for y: float in [belt - 0.03, belt + 0.03]:
+		Hitbox.test(Vector3.ZERO, 0.0, Vector3(0.0, y, 5.0), Vector3(0.0, y, -5.0))
+		zones.append(Hitbox.hit_zone)
+	check(zones == [Hitbox.ZONE_LEGS, Hitbox.ZONE_TORSO], "a shot just under the belt hits the legs, one just over it the torso")
+
+
+## Plays hands on a Mac: every click made with Ctrl held is reported as a right
+## one, and the fixer has to work out what was really pressed.
+func _test_mac_clicks() -> void:
+	print("Ctrl and the mouse on a Mac")
+	var mouse := MacMouse.new()
+	var heard := {MOUSE_BUTTON_LEFT: false, MOUSE_BUTTON_RIGHT: false}
+	var clicks := [0]
+	# As the engine does it: each event changes what it takes to be held.
+	var hear := func(event: InputEventMouseButton) -> void:
+		var all: Array[InputEventMouseButton] = [event]
+		all.append_array(mouse.sort_out(event))
+		for e in all:
+			if e.button_index == MOUSE_BUTTON_LEFT and e.pressed and not heard[MOUSE_BUTTON_LEFT]:
+				clicks[0] += 1
+			heard[e.button_index] = e.pressed
+	var report := func(button: MouseButton, pressed: bool, ctrl: bool, mask: int) -> void:
+		var e := InputEventMouseButton.new()
+		e.button_index = button
+		e.pressed = pressed
+		e.ctrl_pressed = ctrl
+		e.button_mask = mask
+		hear.call(e)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var left := false
+	var right := false
+	var ctrl := false
+	var as_right := false
+	var wrong := 0
+	var disguised := 0
+	for i in 4000:
+		match rng.randi() % 3:
+			0:
+				ctrl = not ctrl
+				continue
+			1:
+				left = not left
+				if left:
+					as_right = ctrl
+					disguised += int(ctrl)
+				report.call(MOUSE_BUTTON_RIGHT if as_right else MOUSE_BUTTON_LEFT, left, ctrl, int(left) | int(right) << 1)
+			2:
+				right = not right
+				report.call(MOUSE_BUTTON_RIGHT, right, ctrl, int(left) | int(right) << 1)
+		wrong += int(heard[MOUSE_BUTTON_LEFT] != left or heard[MOUSE_BUTTON_RIGHT] != right)
+	check(wrong == 0 and disguised > 300, "both buttons are always known for what they are, through %d Ctrl clicks (%d wrong)" % [disguised, wrong])
+	# Clicks so quick that the button is up again before the first word of them.
+	for aiming: bool in [false, true]:
+		mouse._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+		heard[MOUSE_BUTTON_LEFT] = false
+		heard[MOUSE_BUTTON_RIGHT] = false
+		clicks[0] = 0
+		var mask := MOUSE_BUTTON_MASK_RIGHT if aiming else 0
+		if aiming:
+			report.call(MOUSE_BUTTON_RIGHT, true, true, mask)
+		report.call(MOUSE_BUTTON_RIGHT, true, true, mask)
+		var fired: bool = heard[MOUSE_BUTTON_LEFT]
+		report.call(MOUSE_BUTTON_RIGHT, false, true, mask)
+		check(fired and clicks[0] == 1 and not heard[MOUSE_BUTTON_LEFT] and heard[MOUSE_BUTTON_RIGHT] == aiming, "a very quick Ctrl click is one shot%s" % (", and we go on aiming" if aiming else ""))
+	mouse.free()
 
 
 func _test_health_bar() -> void:

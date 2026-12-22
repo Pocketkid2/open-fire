@@ -11,17 +11,19 @@ extends Node3D
 ## that can fall out of sync with the simulation. Heights follow the server's
 ## hitboxes. When the player dies, Ragdoll takes these same pieces over.
 
+## The torso is as tall as the legs you see under it.
+const TORSO := Vector3(0.62, 0.71, 0.35)
 ## From the hip hinge to the sole. The hinge is HIP_INSET inside the torso.
-const LEG := 0.915
+## With the torso and the head on top it comes to the height of the hitboxes.
+const LEG := 0.805
 const ARM := 0.6
 const HIP_INSET := 0.06
 ## The legs run this far past their hinge, which keeps the torso closed
 ## underneath when they swing.
 const LEG_TOP := 0.05
 const SPINE_Y := -0.015 - HIP_INSET # the torso block starts 0.015 below the spine
-const HEAD_Y := 0.76 # above the spine
-const SHOULDER_Y := 0.47 # above the spine
-const TORSO := Vector3(0.62, 0.6, 0.35)
+const HEAD_Y := TORSO.y + 0.16 # above the spine
+const SHOULDER_Y := TORSO.y - 0.13 # above the spine
 const HEAD_WIDTH := 0.2 # radius
 const ARM_WIDTH := 0.29
 const LEG_WIDTH := Vector2(0.302, 0.33)
@@ -37,13 +39,13 @@ const LONG_GUN_TWIST := -0.7
 const CROUCH_SPLIT := 0.85
 const HAND_REACH := ARM * 0.96
 
-## Everyone looks the same: one skin colour and one dark uniform. What tells
+## Everyone looks the same: one face colour and one dark uniform. What tells
 ## a teammate from an enemy is the name over a teammate's head.
 const SKIN := Color(0.93, 0.78, 0.4)
-const UNIFORM := Color(0.2, 0.21, 0.22) # jersey and sleeves
+const UNIFORM := Color(0.2, 0.21, 0.22) # jersey
 const PLATE := Color(0.12, 0.115, 0.11) # chest plate
 const HELMET := Color(0.25, 0.21, 0.17)
-const TROUSERS := Color(0.24, 0.215, 0.185)
+const LIMBS := Color(0.24, 0.215, 0.185) # sleeves and trousers alike
 
 var team := 0
 var weapon_id := -1
@@ -94,26 +96,20 @@ func _init(p_team := 0) -> void:
 	team = p_team
 
 
-## Shared by the figure and by the first-person arms.
-static func skin_material() -> StandardMaterial3D:
-	var key := "skin"
-	if _mats.has(key):
-		return _mats[key]
-	var m := StandardMaterial3D.new()
-	m.albedo_color = SKIN
-	m.roughness = 0.9
-	# Skin seen edge-on (a first-person forearm) would otherwise mirror the sky.
+## The sleeves of the first-person arms: the figure's, without the shine. Seen
+## edge-on, right in front of the eye, they would mirror the sky.
+static func sleeve_material() -> StandardMaterial3D:
+	var m := _mat(LIMBS, 0.9)
 	m.metallic_specular = 0.08
-	_mats[key] = m
 	return m
 
 
 func _ready() -> void:
 	var jersey := _mat(UNIFORM, 0.8)
 	var helmet := _mat(HELMET, 0.6)
-	var trousers := _mat(TROUSERS, 0.85)
+	var cloth := _mat(LIMBS, 0.85)
 	var dark := _mat(PLATE, 0.7)
-	var skin := skin_material()
+	var skin := _mat(SKIN, 0.9)
 
 	_hips = Node3D.new()
 	_hips.position.y = Hitbox.head_y(0.0) - SPINE_Y - HEAD_Y
@@ -124,9 +120,9 @@ func _ready() -> void:
 	_hips.add_child(_spine)
 	_chest = Node3D.new()
 	_spine.add_child(_chest)
-	_part(_chest, RoundMesh.box(TORSO, 0.08, 2), Vector3(0.0, 0.285, 0.0), jersey)
+	_part(_chest, RoundMesh.box(TORSO, 0.08, 2), Vector3(0.0, TORSO.y * 0.5 - 0.015, 0.0), jersey)
 	# Armour: one plate front and back, standing a little proud of the jersey.
-	_part(_chest, RoundMesh.box(Vector3(TORSO.x - 0.13, 0.37, TORSO.z + 0.04), 0.055, 1), Vector3(0.0, 0.33, 0.0), dark)
+	_part(_chest, RoundMesh.box(Vector3(TORSO.x - 0.13, TORSO.y * 0.62, TORSO.z + 0.04), 0.055, 1), Vector3(0.0, TORSO.y * 0.55, 0.0), dark)
 
 	_head = Node3D.new()
 	_head.position.y = HEAD_Y
@@ -159,15 +155,14 @@ func _ready() -> void:
 	for side in 2:
 		var arm := Node3D.new()
 		_spine.add_child(arm)
-		_part(arm, RoundMesh.box(Vector3(ARM_WIDTH, ARM + 0.1, ARM_WIDTH), 0.065, 2), Vector3(0.0, -ARM * 0.5 + 0.05, 0.0), skin)
-		_part(arm, RoundMesh.box(Vector3(ARM_WIDTH + 0.014, 0.294, ARM_WIDTH + 0.014), 0.07, 2), Vector3(0.0, -0.036, 0.0), jersey) # sleeve
+		_part(arm, RoundMesh.box(Vector3(ARM_WIDTH, ARM + 0.1, ARM_WIDTH), 0.065, 2), Vector3(0.0, -ARM * 0.5 + 0.05, 0.0), cloth)
 		_arms.append(arm)
 
 	for side in [-1.0, 1.0]:
 		var leg := Node3D.new()
 		leg.position = Vector3(LEG_X * side, 0.0, 0.0)
 		_hips.add_child(leg)
-		_part(leg, RoundMesh.box(Vector3(LEG_WIDTH.x, LEG + LEG_TOP, LEG_WIDTH.y), 0.065, 2), Vector3(0.0, (LEG_TOP - LEG) * 0.5, 0.0), trousers)
+		_part(leg, RoundMesh.box(Vector3(LEG_WIDTH.x, LEG + LEG_TOP, LEG_WIDTH.y), 0.065, 2), Vector3(0.0, (LEG_TOP - LEG) * 0.5, 0.0), cloth)
 		_legs.append(leg)
 
 	_flash = MeshInstance3D.new()
@@ -322,9 +317,10 @@ func apply(delta: float, pos: Vector3, vel: Vector3, yaw: float, pitch: float, f
 	var sprinting := flags & PlayerState.F_SPRINTING != 0
 
 	# Lean: the hips tip with speed and in a slide; the spine adds a share of
-	# the aim pitch and bends forward into a crouch. Positive leans back.
+	# the aim pitch, less so when already bent forward in a crouch. Positive
+	# leans back.
 	var hips_lean := -_lean.y * 0.5 + 0.5 * slide
-	var spine_lean := clampf(pitch * 0.15, -0.2, 0.2) - _lean.y * 0.5 - 0.55 * slide - 0.3 * c * (1.0 - slide)
+	var spine_lean := clampf(pitch * 0.15, -0.2, 0.2) * (1.0 - 0.7 * c) - _lean.y * 0.5 - 0.55 * slide - 0.3 * c * (1.0 - slide)
 	# Whatever the lean, the hips go wherever keeps the head on the server's
 	# head hitbox, so the head you see is the head you can hit.
 	var up := SPINE_Y * cos(hips_lean) + HEAD_Y * cos(hips_lean + spine_lean)
@@ -332,7 +328,7 @@ func apply(delta: float, pos: Vector3, vel: Vector3, yaw: float, pitch: float, f
 	# Going over a ledge the body tips towards the hand planted on it.
 	var tip := 0.34 * over
 	var hip_y := Hitbox.head_y(c) - up * cos(tip)
-	_hips.position = Vector3(up * sin(tip), hip_y - bob, clampf(-back, -0.26, 0.26))
+	_hips.position = Vector3(up * sin(tip), hip_y - bob, clampf(-back, -0.4, 0.4))
 	_hips.rotation = Vector3(hips_lean, 0.0, -_lean.x + tip)
 
 	# Legs swing from the hip as one piece. Positive swings a leg forward.

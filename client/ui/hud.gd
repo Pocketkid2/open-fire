@@ -83,6 +83,10 @@ func _ready() -> void:
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.theme = UiKit.theme()
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Nothing in here is for clicking but the menu, which turns this back on. A
+	# button pressed over any of it, like the scoreboard, would be remembered as
+	# held there and keep every click from the menu until it is let go.
+	_root.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
 	add_child(_root)
 
 	_overlay = Overlay.new()
@@ -356,6 +360,7 @@ func _build_pause() -> void:
 	_pause.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_pause.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_pause.visible = false
+	_pause.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_ENABLED
 	_root.add_child(_pause)
 	var halves := HBoxContainer.new()
 	halves.add_theme_constant_override("separation", 28)

@@ -30,9 +30,10 @@ static func chest_y(crouch_t: float) -> float:
 	return lerpf(1.2, 0.7, crouch_t)
 
 
-## Heights of the two ends of the torso and legs capsules.
+## Heights of the two ends of the torso and legs capsules. Seen from the front
+## the one gives way to the other where the figure's torso ends.
 static func torso_lo_y(crouch_t: float) -> float:
-	return lerpf(1.0, 0.56, crouch_t)
+	return lerpf(0.93, 0.48, crouch_t)
 
 
 static func torso_hi_y(crouch_t: float) -> float:
@@ -40,7 +41,7 @@ static func torso_hi_y(crouch_t: float) -> float:
 
 
 static func legs_hi_y(crouch_t: float) -> float:
-	return lerpf(0.82, 0.4, crouch_t)
+	return lerpf(0.75, 0.32, crouch_t)
 
 
 ## Test segment a→b against a player standing at `feet`. Returns the distance

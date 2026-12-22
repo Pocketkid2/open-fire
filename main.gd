@@ -81,6 +81,8 @@ func _ready() -> void:
 	get_tree().set_auto_accept_quit(false)
 	_stats_bar = StatsBar.new()
 	add_child(_stats_bar)
+	if OS.has_feature("macos"):
+		add_child(MacMouse.new())
 
 	var duration := CmdArgs.get_float("duration")
 	if duration > 0.0:

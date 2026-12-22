@@ -72,7 +72,7 @@ func build(model: CharacterModel, vel: Vector3, push: Vector3, headshot: bool) -
 	# --- torso: pelvis, chest and neck move as one piece. The chest is a slab
 	# that lies flat on its front or back; the pelvis under it is a ball.
 	var torso := _body(torso_xf, 28.0, [hips, chest, spine])
-	_shape_box(torso, torso_xf.affine_inverse() * chest.global_transform * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.33, 0.0)), Vector3(CharacterModel.TORSO.x - 0.02, 0.48, CharacterModel.TORSO.z - 0.02))
+	_shape_box(torso, torso_xf.affine_inverse() * chest.global_transform * Transform3D(Basis.IDENTITY, Vector3(0.0, CharacterModel.TORSO.y * 0.5 + 0.03, 0.0)), Vector3(CharacterModel.TORSO.x - 0.02, CharacterModel.TORSO.y - 0.12, CharacterModel.TORSO.z - 0.02))
 	var pelvis := SphereShape3D.new()
 	pelvis.radius = 0.16
 	_shape(torso, torso_xf.affine_inverse() * hips.global_transform * Transform3D(Basis.IDENTITY, Vector3(0.0, CharacterModel.SPINE_Y - 0.03, 0.0)), pelvis)

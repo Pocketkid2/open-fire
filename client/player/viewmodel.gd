@@ -109,12 +109,12 @@ func set_weapon(p_def: WeaponDef) -> void:
 
 
 func _build_arms() -> void:
-	var skin := CharacterModel.skin_material()
+	var cloth := CharacterModel.sleeve_material()
 	# Right arm: from the grip back towards the shoulder.
 	_right_arm = Node3D.new()
 	_right_arm.position = RIGHT_REST
 	_right_arm.rotation = RIGHT_TURN
-	_arm_mesh(_right_arm, skin, 0.75)
+	_arm_mesh(_right_arm, cloth, 0.75)
 	gun.add_child(_right_arm)
 	if _melee:
 		_left_arm = null # the other hand stays out of it
@@ -135,16 +135,16 @@ func _build_arms() -> void:
 		_left_rest_rot = Vector3(deg_to_rad(48.0), deg_to_rad(-30.0), 0.0)
 	_left_arm.position = _left_rest
 	_left_arm.rotation = _left_rest_rot
-	_arm_mesh(_left_arm, skin, 1.0)
+	_arm_mesh(_left_arm, cloth, 1.0)
 	gun.add_child(_left_arm)
 
 
-## A bare arm like the figure's: one rounded block, long enough to run off the
+## An arm like the figure's: one rounded block, long enough to run off the
 ## bottom of the screen. It holds things with its end.
-func _arm_mesh(arm: Node3D, skin: Material, length: float) -> void:
+func _arm_mesh(arm: Node3D, cloth: Material, length: float) -> void:
 	var block := MeshInstance3D.new()
 	block.mesh = RoundMesh.box(Vector3(0.11, 0.11, length), 0.032, 2)
-	block.material_override = skin
+	block.material_override = cloth
 	block.position = Vector3(0.0, -0.004, length * 0.5 - 0.055)
 	arm.add_child(block)
 
@@ -359,7 +359,7 @@ func stow() -> void:
 func _pose_vault(u: float) -> void:
 	if _vault_arm == null:
 		_vault_arm = Node3D.new()
-		_arm_mesh(_vault_arm, CharacterModel.skin_material(), 0.7)
+		_arm_mesh(_vault_arm, CharacterModel.sleeve_material(), 0.7)
 		get_parent().add_child(_vault_arm)
 		_no_shadows(_vault_arm)
 	_vault_arm.visible = true
@@ -372,7 +372,7 @@ func _pose_vault(u: float) -> void:
 func _pose_throw(u: float, holding: bool) -> void:
 	if _throw_arm == null:
 		_throw_arm = Node3D.new()
-		_arm_mesh(_throw_arm, CharacterModel.skin_material(), 0.6)
+		_arm_mesh(_throw_arm, CharacterModel.sleeve_material(), 0.6)
 		get_parent().add_child(_throw_arm)
 		if WeaponDB.grenade_id >= 0:
 			_throw_grenade = GunBuilder.grenade(WeaponDB.get_def(WeaponDB.grenade_id))

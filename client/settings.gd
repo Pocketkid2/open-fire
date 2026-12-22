@@ -53,6 +53,10 @@ static func load_settings() -> void:
 
 
 static func save_settings() -> void:
+	# Without a screen there is no player, only a test. It must not replace what
+	# the person at this computer has chosen.
+	if DisplayServer.get_name() == "headless":
+		return
 	var cfg := ConfigFile.new()
 	cfg.set_value("player", "name", player_name)
 	cfg.set_value("player", "primary", primary)
