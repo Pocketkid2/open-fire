@@ -71,6 +71,12 @@ const FIRE_SETTLED := 4 ## sniper rifles: stop, steady the sights, one careful s
 const SETTLED_STEADINESS := 0.35
 ## It stands still for this many ticks before a shot.
 const SETTLE_TICKS := 24
+## A shotgun is held until the shell will land: the distance at which its
+## aimed pattern has spread to a circle of this radius (metres), about a body
+## across. A choke tightens the pattern, so it reaches further.
+const SHOTGUN_PATTERN_RADIUS := 0.44
+## Further out than its range by this much, a bot with a shotgun runs.
+const CLOSING_SPRINT_MARGIN := 3.0
 
 
 static func fire_style(def: WeaponDef) -> int:
@@ -82,6 +88,18 @@ static func fire_style(def: WeaponDef) -> int:
 		WeaponDef.CLASS_SNIPER:
 			return FIRE_SETTLED
 	return FIRE_RANGE_BURSTS if def.automatic else FIRE_SINGLE
+
+
+## How close the target has to be before a bot fires this weapon. Only a
+## shotgun has a limit. It follows from the pattern, not from which muzzle is
+## fitted: the bare gun 10 m, a duckbill 12 m (the same pellets over three
+## quarters of the area), a half choke 13 m, a full choke 20 m. Never past
+## the range at which the pellets have nothing left.
+static func engage_range(def: WeaponDef) -> float:
+	if def.weapon_class != WeaponDef.CLASS_SHOTGUN:
+		return INF
+	var across := tan(deg_to_rad(maxf(def.spread_ads, 0.05))) * sqrt(maxf(def.spread_wide * def.spread_tall, 0.01))
+	return minf(SHOTGUN_PATTERN_RADIUS / across, def.range_far)
 
 
 func on_spawn() -> void:
@@ -152,6 +170,9 @@ func think(tick: int) -> InputCmd:
 		var aim_at := ts.pos + Vector3(0.0, Hitbox.chest_y(ts.crouch_t), 0.0) if visible else _last_seen + Vector3(0.0, 1.2, 0.0)
 		var dist := eye.distance_to(aim_at)
 		var style := fire_style(def)
+		# Out of a shotgun's range: no shooting, close the distance.
+		var engage := engage_range(def)
+		var closing := visible and dist > engage
 		if visible:
 			# Lead a moving target and hold over for bullet drop.
 			aim_at += ts.vel * def.flight_time(dist) * lerpf(0.5, 1.0, skill)
@@ -197,7 +218,11 @@ func think(tick: int) -> InputCmd:
 			if rng.randf() < 0.15 * skill and dist > 12.0:
 				_crouch_until = tick + rng.randi_range(40, 90)
 		move.x = _strafe
-		if tick < _crouch_until:
+		if closing:
+			move.y = 1.0
+			if dist > engage + CLOSING_SPRINT_MARGIN:
+				buttons |= InputCmd.SPRINT
+		elif tick < _crouch_until:
 			buttons |= InputCmd.CROUCH
 			move.x *= 0.3
 		# A sniper stops dead to take the shot.
@@ -206,7 +231,11 @@ func think(tick: int) -> InputCmd:
 			move = Vector2.ZERO
 
 		if visible:
-			if (dist > 11.0 or style == FIRE_SETTLED) and not melee:
+			var aim := dist > 11.0 or style == FIRE_SETTLED
+			if def.weapon_class == WeaponDef.CLASS_SHOTGUN:
+				# From the hip up close, sights up for the far half of its range.
+				aim = dist > def.range_near and not closing
+			if aim and not melee:
 				buttons |= InputCmd.AIM
 			# Shoot when the crosshair is actually close to the target.
 			var view_dir := Basis.from_euler(Vector3(_pitch, _yaw, 0.0)) * Vector3.FORWARD
@@ -221,7 +250,7 @@ func think(tick: int) -> InputCmd:
 			if melee:
 				if tick >= _react_tick and dist < def.reach + 0.3 and off < 0.5:
 					buttons |= InputCmd.FIRE
-			elif tick >= _react_tick and off < tolerance and steady and st.reload_left <= 0.0:
+			elif not closing and tick >= _react_tick and off < tolerance and steady and st.reload_left <= 0.0:
 				if pull_trigger(tick, def, dist):
 					buttons |= InputCmd.FIRE
 	else:
@@ -316,7 +345,8 @@ func pull_trigger(tick: int, def: WeaponDef, dist: float) -> bool:
 			return true
 	if tick < _semi_next:
 		return false
-	_semi_next = tick + maxi(2, int(per_shot) + rng.randi_range(1, int(lerpf(14.0, 4.0, skill))))
+	# One pull at a time; a burst-fire weapon gets through its burst in between.
+	_semi_next = tick + maxi(2, int(def.cycle_time() / DT) + rng.randi_range(1, int(lerpf(14.0, 4.0, skill))))
 	return true
 
 

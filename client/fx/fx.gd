@@ -313,9 +313,17 @@ func _process(delta: float) -> void:
 		var length := clampf(b.distance, 0.3, clampf(b.vel.length() * 0.011, 1.2, 8.0))
 		node.visible = b.distance > 0.8
 		node.global_position = head - dir * length * 0.5
-		var up := Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT
-		node.global_transform.basis = Basis.looking_at(dir, up).scaled(Vector3(1.0, 1.0, length))
+		node.global_transform.basis = streak_basis(dir, length)
 		i += 1
+
+
+## Orientation for a tracer `length` metres long flying along `dir`: the
+## mesh's own long axis (z) points along the flight and only that axis is
+## stretched. (Basis.scaled() would stretch along the world's z instead, which
+## made every tracer not flying north or south short and fat.)
+static func streak_basis(dir: Vector3, length: float) -> Basis:
+	var up := Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT
+	return Basis.looking_at(dir, up) * Basis.from_scale(Vector3(1.0, 1.0, length))
 
 
 func puff(at: Vector3, normal: Vector3, color: Color, strength := 1.0) -> void:

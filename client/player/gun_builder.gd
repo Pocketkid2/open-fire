@@ -212,19 +212,10 @@ static func _muzzle_device(gun: Node3D, def: WeaponDef, at: Vector3, mat: Materi
 			_cylinder(gun, "ChokeCollar", at + Vector3(0.0, 0.0, -0.009), r * 1.45, 0.018, mat, 10)
 			_cylinder(gun, "Choke", at + Vector3(0.0, 0.0, -att.length * 0.5), r * 1.2, att.length, mat, 10)
 			return at.z - att.length
-		5: # duckbill: two jaws, one above and one below, flaring apart towards the mouth
-			var port_mat := _mat(Color(0.03, 0.03, 0.035), 0.9)
+		5: # duckbill: a straight-sided mouth slotted across, the slot opening out towards the muzzle
 			_cylinder(gun, "DuckbillCollar", at + Vector3(0.0, 0.0, -0.01), r * 1.4, 0.02, mat, 10)
-			# Built lying on its side, then turned a quarter turn about the barrel.
-			var bill := Node3D.new()
-			bill.name = "Duckbill"
-			bill.position = at
-			bill.rotation.z = PI * 0.5
-			gun.add_child(bill)
 			for side: float in [-1.0, 1.0]:
-				var jaw := _box(bill, "DuckbillJaw", Vector3(side * r * 1.5, 0.0, -att.length * 0.55), Vector3(r * 0.5, r * 1.5, att.length * 0.9), mat)
-				jaw.rotation.y = side * deg_to_rad(-16.0)
-			_box(bill, "DuckbillMouth", Vector3(0.0, 0.0, -att.length * 0.4), Vector3(r * 2.6, r * 0.7, att.length * 0.5), port_mat)
+				_jaw(gun, "DuckbillJaw", at, side, r * 2.4, r * 1.2, r * 0.5, r * 0.95, att.length, mat)
 			return at.z - att.length
 	return at.z
 
@@ -378,6 +369,44 @@ static func _tube_mesh(outer: float, inner: float, length: float) -> ArrayMesh:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	_tubes[key] = mesh
 	return mesh
+
+
+## One jaw of a duckbill, above (`side` 1) or below (-1) the bore, running
+## forward from `pos`. Its outside is straight along the barrel; its inside
+## slopes away from the bore, from `inner_base` at the back to `inner_tip` at
+## the lip, so the slot between two jaws widens towards the muzzle.
+static func _jaw(parent: Node3D, node_name: String, pos: Vector3, side: float, width: float, outer: float, inner_base: float, inner_tip: float, length: float, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var key := "jaw|%.0f|%.4f|%.4f|%.4f|%.4f|%.4f" % [side, width, outer, inner_base, inner_tip, length]
+	if not _tubes.has(key):
+		var verts := PackedVector3Array()
+		var normals := PackedVector3Array()
+		var corners := []
+		for x: float in [-width * 0.5, width * 0.5]:
+			corners.append([
+				Vector3(x, side * outer, 0.0), Vector3(x, side * outer, -length),
+				Vector3(x, side * inner_tip, -length), Vector3(x, side * inner_base, 0.0)])
+		var l: Array = corners[0]
+		var h: Array = corners[1]
+		_quad(verts, normals, l[0], h[0], h[1], l[1], Vector3(0.0, side, 0.0))
+		_quad(verts, normals, l[3], h[3], h[2], l[2], Vector3(0.0, -side * length, inner_base - inner_tip).normalized())
+		_quad(verts, normals, l[1], h[1], h[2], l[2], Vector3.FORWARD)
+		_quad(verts, normals, l[0], h[0], h[3], l[3], Vector3.BACK)
+		_quad(verts, normals, l[0], l[1], l[2], l[3], Vector3.LEFT)
+		_quad(verts, normals, h[0], h[1], h[2], h[3], Vector3.RIGHT)
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		_tubes[key] = mesh
+	mi.mesh = _tubes[key]
+	mi.material_override = mat
+	mi.position = pos
+	mi.name = node_name
+	parent.add_child(mi)
+	return mi
 
 
 ## Two triangles for a flat four-sided face, wound to face along `normal`.

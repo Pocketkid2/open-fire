@@ -1,0 +1,46 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Shrike Burst Rifle"
+slot_type = 0
+weapon_class = 0
+summary = "Three rounds a pull, tightly grouped. A pause between bursts."
+ammo_type = "5.56 mm"
+automatic = false
+rpm = 900.0
+burst = 3
+burst_delay = 0.22
+mag_size = 30
+reserve = 120
+reload_time = 2.4
+equip_time = 0.46
+damage_near = 31.0
+damage_far = 21.0
+range_near = 28.0
+range_far = 90.0
+head_mult = 1.5
+muzzle_velocity = 660.0
+spread_hip = 2.3
+spread_ads = 0.08
+spread_move = 1.4
+ads_time = 0.22
+ads_fov = 56.0
+ads_move_mult = 0.7
+recoil_pitch = 0.5
+recoil_yaw = 0.2
+recoil_recover = 10.0
+kick_back = 0.045
+kick_up = 1.6
+body_size = Vector3(0.056, 0.1, 0.42)
+barrel_length = 0.32
+stock_length = 0.24
+mag_dims = Vector3(0.034, 0.16, 0.07)
+color_body = Color(0.2, 0.22, 0.17, 1)
+color_accent = Color(0.75, 0.82, 0.3, 1)
+sound_set = "carbine"
+sound_pitch = 1.08
+sound_body = 0.5
+sound_tail = 0.24

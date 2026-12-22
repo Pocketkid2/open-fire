@@ -1,0 +1,46 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Cicada SMG"
+slot_type = 0
+weapon_class = 1
+summary = "Very fast, forty rounds. Sprays wide and pulls sideways."
+ammo_type = "9 mm"
+automatic = true
+rpm = 1140.0
+mag_size = 40
+reserve = 160
+reload_time = 2.2
+equip_time = 0.38
+damage_near = 20.0
+damage_far = 11.0
+range_near = 9.0
+range_far = 38.0
+head_mult = 1.4
+muzzle_velocity = 420.0
+spread_hip = 2.3
+spread_ads = 0.5
+spread_move = 0.9
+spread_air = 2.6
+ads_time = 0.16
+ads_fov = 60.0
+ads_move_mult = 0.85
+move_mult = 1.04
+recoil_pitch = 0.4
+recoil_yaw = 0.62
+recoil_recover = 11.0
+kick_back = 0.03
+kick_up = 1.0
+body_size = Vector3(0.055, 0.105, 0.27)
+barrel_length = 0.1
+stock_length = 0.15
+mag_dims = Vector3(0.03, 0.26, 0.045)
+color_body = Color(0.23, 0.2, 0.18, 1)
+color_accent = Color(0.3, 0.75, 0.7, 1)
+sound_set = "smg"
+sound_pitch = 1.42
+sound_body = 0.3
+sound_tail = 0.14

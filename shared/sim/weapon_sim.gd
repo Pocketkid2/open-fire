@@ -29,6 +29,7 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 		st.reload_left = 0.0
 		st.cooldown = 0.0
 		st.aim_t = 0.0
+		st.burst_left = 0
 	st.equip_left = maxf(st.equip_left - dt, 0.0)
 
 	var mantling := st.mantle_left > 0.0
@@ -71,11 +72,22 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 	# --- fire
 	st.cooldown -= dt
 	var trigger := (cmd.buttons & InputCmd.FIRE) != 0 if def.automatic else (pressed & InputCmd.FIRE) != 0
-	if trigger and ready and st.reload_left <= 0.0 and st.cooldown <= 0.0 \
-			and (st.sprint_t <= SPRINT_FIRE_GATE or def.is_melee()) and st.ammo() > 0:
+	var can_fire := ready and st.reload_left <= 0.0 and (st.sprint_t <= SPRINT_FIRE_GATE or def.is_melee()) and st.ammo() > 0
+	# A burst under way finishes by itself. Anything that stops the gun firing
+	# (empty, a reload, a switch, a sprint) ends it there.
+	if st.burst_left > 0:
+		if can_fire and def.burst > 1:
+			trigger = true
+		else:
+			st.burst_left = 0
+	if trigger and can_fire and st.cooldown <= 0.0:
 		var sub_t := clampf(-st.cooldown, 0.0, dt)
 		st.cooldown = -sub_t + def.shot_interval()
 		st.set_ammo(st.ammo() - 1)
+		if def.burst > 1:
+			st.burst_left = (st.burst_left if st.burst_left > 0 else def.burst) - 1
+			if st.burst_left == 0:
+				st.cooldown += def.burst_delay
 
 		var angle := deg_to_rad(spread_degrees(st, def))
 		var eye := st.eye_pos()

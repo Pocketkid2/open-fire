@@ -31,10 +31,14 @@ func _run() -> void:
 	_test_attachments()
 	_test_ballistics()
 	_test_locust()
+	_test_burst_fire()
+	_test_cicada()
 	_test_ammo_drops()
 	_test_melee()
 	_test_grenades()
+	_test_tracers()
 	_test_bot_trigger()
+	_test_bot_shotgun_range()
 	_test_server_rules()
 	_test_build_id()
 	_test_standing()
@@ -449,6 +453,118 @@ func _test_ballistics() -> void:
 ## Bullets to the torso it takes to bring a full-health player down from `metres` away.
 func _to_kill(def: WeaponDef, metres: float) -> int:
 	return ceili(float(PlayerState.MAX_HEALTH) / maxi(1, roundi(def.damage_at(metres))))
+
+
+## The Shrike: one pull of the trigger fires three rounds.
+func _test_burst_fire() -> void:
+	print("burst fire")
+	var id := WeaponDB.find("Shrike Burst Rifle")
+	check(WeaponDB.primaries.has(id), "the Shrike Burst Rifle is a primary")
+	if id < 0:
+		return
+	var def := WeaponDB.get_def(id)
+	check(def.burst == 3 and not def.automatic, "it fires three rounds a pull")
+	var fresh := func() -> PlayerState:
+		var st := PlayerState.new()
+		PlayerSim.spawn(st, Vector3(-46, 0, 0), 0.0, id, WeaponDB.sidearms[0])
+		st.equip_left = 0.0
+		run(st, 5)
+		return st
+	# One tap: the trigger is down for a single tick.
+	var st: PlayerState = fresh.call()
+	var shots: Array = []
+	var when: Array[int] = []
+	for tick in 60:
+		var before := shots.size()
+		PlayerSim.step(st, make_cmd(st, 0, 0, InputCmd.FIRE if tick == 0 else 0), _probe, DT, 0, shots)
+		if shots.size() > before:
+			when.append(tick)
+	check(shots.size() == 3 and st.ammo() == def.mag_size - 3 and st.burst_left == 0, "one tap fires exactly three rounds (%d)" % shots.size())
+	var gap := def.shot_interval() / DT
+	check(when.size() == 3 and absf((when[2] - when[0]) - 2.0 * gap) <= 1.0, "at %d rounds a minute within the burst (ticks %s)" % [def.rpm, str(when)])
+	# Holding the trigger down is still one burst.
+	st = fresh.call()
+	shots.clear()
+	run(st, 90, 0, 0, InputCmd.FIRE, shots)
+	check(shots.size() == 3, "holding the trigger down fires one burst, not more (%d rounds)" % shots.size())
+	# Hammering the trigger: bursts come no faster than the pause allows.
+	st = fresh.call()
+	shots.clear()
+	for tick in 120:
+		PlayerSim.step(st, make_cmd(st, 0, 0, InputCmd.FIRE if tick % 2 == 0 else 0), _probe, DT, 0, shots)
+	var most := ceili(120.0 * DT / def.cycle_time()) * 3
+	check(shots.size() % 3 == 0 and shots.size() <= most and shots.size() >= most - 3, "hammering it for two seconds gives %d rounds, the most the pause between bursts allows" % shots.size())
+	check(def.sustained_rpm() < def.rpm * 0.6, "so its rate over time (%d a minute) is well under its rate within a burst" % def.sustained_rpm())
+	# Two rounds left: it fires those and stops.
+	st = fresh.call()
+	st.ammo_a = 2
+	st.reserve_a = 0
+	shots.clear()
+	run(st, 1, 0, 0, InputCmd.FIRE, shots)
+	run(st, 40, 0, 0, 0, shots)
+	check(shots.size() == 2 and st.ammo() == 0 and st.burst_left == 0, "with two rounds left a burst is two rounds")
+	# Switching weapons part-way through ends the burst.
+	st = fresh.call()
+	shots.clear()
+	run(st, 1, 0, 0, InputCmd.FIRE, shots)
+	check(st.burst_left == 2, "after the first round two are still to come")
+	var w := StreamPeerBuffer.new()
+	st.write(w)
+	var back := PlayerState.new()
+	var r := StreamPeerBuffer.new()
+	r.data_array = w.data_array
+	back.read(r)
+	check(back.burst_left == 2 and not back.mispredicted(st), "a burst in progress survives the wire")
+	back.burst_left = 1
+	check(back.mispredicted(st), "and a client that lost count of it is corrected")
+	run(st, 1, 0, 0, InputCmd.SLOT_B, shots)
+	run(st, 60, 0, 0, 0, shots)
+	check(shots.size() == 1 and st.burst_left == 0 and st.slot == 1, "switching weapons part-way through ends it")
+	run(st, 1, 0, 0, InputCmd.SLOT_A, shots)
+	run(st, 60, 0, 0, 0, shots)
+	check(shots.size() == 1, "and it does not pick up again when the rifle comes back out")
+	# One burst up close leaves a full-health player just alive; the fourth round finishes it.
+	var burst_damage := roundi(def.damage_at(5.0)) * 3
+	check(burst_damage < PlayerState.MAX_HEALTH and burst_damage + roundi(def.damage_at(5.0)) >= PlayerState.MAX_HEALTH, "one burst to the body takes %d of 100, so a kill needs a second pull or a headshot" % burst_damage)
+	# Bots pull once per burst.
+	var brain := BotBrain.new()
+	brain.rng.seed = 3
+	var pulls: Array[int] = []
+	for tick in range(1, 601):
+		if brain.pull_trigger(tick, def, 20.0):
+			pulls.append(tick)
+	var spaced := BotBrain.fire_style(def) == BotBrain.FIRE_SINGLE and pulls.size() > 5
+	for i in range(1, pulls.size()):
+		if pulls[i] - pulls[i - 1] < int(def.cycle_time() / DT):
+			spaced = false
+	check(spaced, "a bot pulls the trigger once a burst and waits for it to finish (%d pulls in ten seconds)" % pulls.size())
+
+
+## The Cicada: a second SMG, faster and bigger than the Wasp but wilder.
+func _test_cicada() -> void:
+	print("cicada")
+	var id := WeaponDB.find("Cicada SMG")
+	check(WeaponDB.primaries.has(id), "the Cicada SMG is a primary")
+	if id < 0:
+		return
+	var def := WeaponDB.get_def(id)
+	var wasp := WeaponDB.get_def(WeaponDB.find("Wasp SMG"))
+	check(def.weapon_class == WeaponDef.CLASS_SMG and def.automatic and def.ammo_type == wasp.ammo_type, "it is an automatic SMG in the Wasp's calibre")
+	check(def.rpm > wasp.rpm, "it fires faster than the Wasp (%d against %d a minute)" % [def.rpm, wasp.rpm])
+	check(def.mag_size > wasp.mag_size, "and holds more (%d against %d)" % [def.mag_size, wasp.mag_size])
+	check(def.spread_hip > wasp.spread_hip and def.spread_ads > wasp.spread_ads, "its spread is wider from the hip and aimed (%.1f and %.2f against %.1f and %.2f degrees)" % [def.spread_hip, def.spread_ads, wasp.spread_hip, wasp.spread_ads])
+	check(def.recoil_yaw > wasp.recoil_yaw * 1.5 and def.recoil_yaw > def.recoil_pitch, "it kicks sideways more than the Wasp, and more sideways than up (%.2f against %.2f)" % [def.recoil_yaw, wasp.recoil_yaw])
+	var mine := ceili(PlayerState.MAX_HEALTH / maxf(roundf(def.damage_at(5.0)), 1.0))
+	var theirs := ceili(PlayerState.MAX_HEALTH / maxf(roundf(wasp.damage_at(5.0)), 1.0))
+	check(mine == theirs, "up close it takes as many rounds to kill as the Wasp (%d)" % mine)
+	var st := PlayerState.new()
+	PlayerSim.spawn(st, Vector3(-46, 0, 0), 0.0, id, WeaponDB.sidearms[0])
+	st.equip_left = 0.0
+	run(st, 5)
+	var shots: Array = []
+	run(st, 60, 0, 0, InputCmd.FIRE, shots)
+	# The first round leaves at once, then one every 60 / rpm seconds.
+	check(absi(shots.size() - roundi(def.rpm / 60.0)) <= 1, "held down for a second it fires %d rounds" % shots.size())
 
 
 ## The Locust: a fast, light machine gun with a big box of rounds and one spare.
@@ -1284,6 +1400,24 @@ func _test_navigation() -> void:
 			check(false, "hotspot %s is off the navmesh (nearest %s)" % [h, q])
 
 
+## A tracer is a thin box stretched along the bullet's flight, whichever way
+## that is.
+func _test_tracers() -> void:
+	print("tracers")
+	var ok := true
+	var worst := ""
+	for dir: Vector3 in [Vector3.FORWARD, Vector3.BACK, Vector3.RIGHT, Vector3.LEFT, Vector3(1, 0, 1), Vector3(1, 0.3, -0.2), Vector3(-0.4, -0.6, 0.7), Vector3.UP, Vector3.DOWN]:
+		var d := dir.normalized()
+		var basis := Fx.streak_basis(d, 6.0)
+		var along := absf(basis.z.dot(d))
+		# 6 m long down the flight path, and as thin as the mesh across it.
+		if absf(along - 6.0) > 0.001 or absf(basis.z.length() - 6.0) > 0.001 or absf(basis.x.length() - 1.0) > 0.001 or absf(basis.y.length() - 1.0) > 0.001 \
+				or absf(basis.x.dot(d)) > 0.001 or absf(basis.y.dot(d)) > 0.001:
+			ok = false
+			worst = str(dir)
+	check(ok, "a tracer is long in the direction it flies and thin across it, in every direction%s" % ("" if ok else " (wrong for %s)" % worst))
+
+
 ## Bots work the trigger to suit the weapon: held down for an assault rifle,
 ## short bursts for an SMG, single shots for a marksman rifle, and one slow
 ## careful shot at a time for a sniper rifle.
@@ -1346,6 +1480,69 @@ func _test_bot_trigger() -> void:
 	check(BotBrain.fire_style(WeaponDB.get_def(WeaponDB.find("Badger LMG"))) == BotBrain.FIRE_RANGE_BURSTS and BotBrain.fire_style(WeaponDB.get_def(WeaponDB.find("Bramble Shotgun"))) == BotBrain.FIRE_SINGLE, "other automatics burst by range; other single-shot guns fire singly")
 	var lmg: Array = pattern.call("Badger LMG")
 	check(lmg[0] > 20 and lmg[1] >= 8, "a machine gun at 20 m fires long bursts with pauses (longest burst %d ticks)" % lmg[0])
+
+
+func _test_bot_shotgun_range() -> void:
+	print("bot shotgun range")
+	var gun := WeaponDB.find("Bramble Shotgun")
+	var fitted := func(barrel: String) -> int:
+		if barrel == "":
+			return 0
+		var att := WeaponDB.find_attachment(barrel)
+		return WeaponDB.with_mod(0, att.slot, att.index)
+	var reach := func(barrel: String) -> float:
+		return BotBrain.engage_range(WeaponDB.get_def(gun, fitted.call(barrel)))
+	var bare: float = reach.call("")
+	var duck: float = reach.call("Duckbill Choke")
+	var half: float = reach.call("Half Choke")
+	var full: float = reach.call("Full Choke")
+	check(near(bare, 10.0, 0.5), "a bot fires a bare shotgun from %.1f m in" % bare)
+	check(full > half and half > duck and duck > bare, "further with a choke: full %.1f m, half %.1f m, duckbill %.1f m" % [full, half, duck])
+	var others_same := true
+	for att: AttachmentDef in WeaponDB.options(WeaponDB.get_def(gun), AttachmentDef.SLOT_BARREL):
+		if att != null and not att.display_name.ends_with("Choke") and not is_equal_approx(reach.call(att.display_name), bare):
+			others_same = false
+	check(others_same, "every other muzzle leaves it at the shortest range")
+	check(full <= WeaponDB.get_def(gun).range_far, "never past the range where the pellets are spent")
+	check(BotBrain.engage_range(WeaponDB.get_def(WeaponDB.find("Kestrel Carbine"))) == INF and BotBrain.engage_range(WeaponDB.get_def(WeaponDB.find("Goshawk Bolt Rifle"))) == INF, "other guns have no such limit")
+
+	# A bot facing a standing enemy `dist` metres off for three seconds:
+	# [shots it tried, ticks it sprinted, ticks it aimed].
+	var face_off := func(barrel: String, dist: float) -> Array:
+		var mods: int = fitted.call(barrel)
+		var bot := ServerPlayer.new()
+		bot.pid = 1
+		bot.team = 0
+		PlayerSim.spawn(bot.state, Vector3.ZERO, 0.0, gun, WeaponDB.sidearms[0], mods, 0)
+		bot.state.equip_left = 0.0
+		var foe := ServerPlayer.new()
+		foe.pid = 2
+		foe.team = 1
+		PlayerSim.spawn(foe.state, Vector3(0.0, 0.0, -dist), PI, WeaponDB.primaries[0], WeaponDB.sidearms[0])
+		var brain := BotBrain.new()
+		brain.me = bot
+		brain.skill = 1.0
+		brain.rng.seed = 5
+		brain.on_spawn()
+		brain._target = foe
+		var out := [0, 0, 0]
+		# Ticks on which the bot does not look around (that needs a world).
+		for i in 180:
+			var cmd := brain.think(i * BotBrain.PERCEIVE_EVERY)
+			out[0] += 1 if cmd.buttons & InputCmd.FIRE else 0
+			out[1] += 1 if cmd.buttons & InputCmd.SPRINT else 0
+			out[2] += 1 if cmd.buttons & InputCmd.AIM else 0
+		return out
+	var close: Array = face_off.call("", bare - 2.0)
+	var far: Array = face_off.call("", bare + 2.0)
+	check(close[0] > 0, "inside its range the bot shoots (%d pulls in three seconds)" % close[0])
+	check(far[0] == 0 and far[2] == 0, "two metres outside it holds its fire and keeps the sights down")
+	var far_full: Array = face_off.call("Full Choke", bare + 2.0)
+	check(far_full[0] > 0 and far_full[2] > 0, "with a full choke it shoots from there, sights up (%d pulls)" % far_full[0])
+	var way_off: Array = face_off.call("Full Choke", 40.0)
+	check(way_off[0] == 0 and way_off[1] == 180, "at 40 m even a full choke holds fire, and the bot runs in")
+	var point_blank: Array = face_off.call("", 4.0)
+	check(point_blank[0] > 0 and point_blank[2] == 0, "up close it fires from the hip")
 
 
 ## Every registered map, each in a world of its own: it must bake a navmesh,

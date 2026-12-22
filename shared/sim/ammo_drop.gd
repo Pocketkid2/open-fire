@@ -148,6 +148,7 @@ func swap(st: PlayerState, tick: int) -> void:
 	st.reload_left = 0.0
 	st.cooldown = 0.0
 	st.aim_t = 0.0
+	st.burst_left = 0
 	st.snap_floats()
 	pos = st.pos
 	born_tick = tick

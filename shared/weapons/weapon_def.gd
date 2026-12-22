@@ -21,6 +21,11 @@ extends Resource
 ## set by rpm.
 @export_enum("Self-loading", "Bolt", "Pump") var action := 0
 @export var rpm := 600.0
+## Rounds one pull of the trigger fires. 3 makes a burst-fire weapon (leave
+## `automatic` off): the rounds of a burst leave at `rpm`, and after the last
+## one `burst_delay` more seconds pass before the next pull is answered.
+@export var burst := 1
+@export var burst_delay := 0.0
 @export var pellets := 1
 @export var mag_size := 30
 ## Keeps a round in the chamber as well as the magazine. Swapping magazines
@@ -148,6 +153,16 @@ func shot_interval() -> float:
 
 func is_melee() -> bool:
 	return slot_type == SLOT_MELEE
+
+
+## Seconds from one pull of the trigger to when the next is answered.
+func cycle_time() -> float:
+	return shot_interval() * maxi(burst, 1) + (burst_delay if burst > 1 else 0.0)
+
+
+## Rounds a minute with the trigger worked as fast as the gun allows.
+func sustained_rpm() -> float:
+	return 60.0 * maxi(burst, 1) / cycle_time()
 
 
 ## Rounds the gun and its reserve hold between them at most.

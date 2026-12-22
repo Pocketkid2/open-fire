@@ -8,8 +8,8 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries. See
 `CREDITS.md`.
 
-Status: **0.4, first playable.** One game mode (team deathmatch), five maps,
-eleven guns with sights, barrels and grips to fit, a knife, grenades, bots.
+Status: **0.5, first playable.** One game mode (team deathmatch), five maps,
+thirteen guns with sights, barrels and grips to fit, a knife, grenades, bots.
 Everything on screen is a placeholder built in code from simple shapes, on
 purpose: the first milestone is the feel of movement and the netcode, not art.
 Gunshots, weapon handling and footsteps are recordings; the rest of the sound
@@ -182,8 +182,10 @@ little height. How much depends on the gun:
 | Longreach DMR | 840 | 60 ms | 2 cm | 6 cm | 20 cm |
 | Heron Battle Rifle | 720 | 69 ms | 2 cm | 7 cm | 26 cm |
 | Badger LMG | 680 | 74 ms | 2 cm | 8 cm | 29 cm |
+| Shrike Burst Rifle | 660 | 76 ms | 3 cm | 9 cm | 31 cm |
 | Kestrel Carbine | 640 | 78 ms | 3 cm | 9 cm | 33 cm |
 | Wasp SMG | 430 | 116 ms | 5 cm | 19 cm | 71 cm |
+| Cicada SMG | 420 | 119 ms | 6 cm | 20 cm | 74 cm |
 | Ridgeback Revolver | 410 | 122 ms | 6 cm | 21 cm | 78 cm |
 | Locust LMG | 390 | 128 ms | 6 cm | 23 cm | 86 cm |
 | Pocket Nine | 370 | 135 ms | 7 cm | 25 cm | 95 cm |
@@ -251,7 +253,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.4.1-3fa91c07`: the version, then a fingerprint of
+build id when it starts (`0.5.0-5f9b998e`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then
@@ -281,6 +283,9 @@ tick (the budget at 60 ticks per second is 16.7 ms).
   numbers for damage, range, fire rate, bullet speed and drop, spread, recoil, handling, the shape and
   colours of the model, and which sounds it uses. Copy a file, change the
   numbers, and the weapon shows up in the game. The file name sets the order.
+  A weapon with `burst = 3` and `automatic = false` fires three rounds for
+  each pull of the trigger at its `rpm`, then waits `burst_delay` seconds
+  before it will fire again (the Shrike Burst Rifle is the one that ships).
   Server and clients must have the same files (the build id checks this).
 - **Attachments** are `.tres` files in `content/attachments/`: a slot (sight,
   barrel or grip), what it adds to or takes from the weapon's numbers, and
@@ -308,11 +313,15 @@ tick (the budget at 60 ticks per second is 16.7 ms).
   as a player, so they obey the same movement and weapon rules. How they
   work the trigger depends on the weapon's class (`fire_style()`): an
   assault rifle is held down, an SMG fires bursts of three to six rounds, a
-  marksman rifle, shotgun or pistol fires single shots, a sniper rifle
+  marksman rifle, shotgun or pistol fires single shots (one pull for each
+  burst of a burst-fire rifle), a sniper rifle
   stops, steadies and takes one careful shot with a long wait before the
   next, and other automatics fire long bursts up close and short ones far
   off. Every shot knocks a bot's aim up a little, so long bursts climb off
-  distant targets.
+  distant targets. A bot with a shotgun holds its fire and runs in until
+  the target is close enough for the pattern to land (`engage_range()`):
+  about 10 m with a bare barrel or any ordinary muzzle, 12 m with a
+  duckbill, 13 m with a half choke and 20 m with a full choke.
 - **First-person animation** is procedural (springs, not keyframes) and lives
   in `client/player/viewmodel.gd`.
 
@@ -351,7 +360,7 @@ godot --headless --path . --script tests/sound_dump.gd -- --sound-dump=/tmp/soun
 godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=/tmp/gallery.png   # also --guns, --held, --characters, --ragdoll
 ```
 
-## Known limits in 0.4
+## Known limits in 0.5
 
 - Snapshots are sent whole, not as deltas: about 28 bytes per player, 30 times
   a second (roughly 29 KB/s per client in a 32-player match).

@@ -165,7 +165,7 @@ Every packet starts with a type byte (`shared/net/protocol.gd`).
 - **Input** (client to server, unreliable, 60/s): newest command number, a
   count, then that many 17-byte commands.
 - **Snapshot** (server to client, unreliable, 30/s): tick, last command
-  processed, round phase, scores, time left, your own full state (113 bytes),
+  processed, round phase, scores, time left, your own full state (114 bytes),
   then 28 bytes for each other player.
 - **Events** (reliable): shots, hits, hurt, deaths (with the ammunition left
   behind), ammunition taken, grenades thrown and going off, points awarded,

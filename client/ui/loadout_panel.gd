@@ -190,7 +190,7 @@ func _refresh() -> void:
 static func stats_of(def: WeaponDef) -> Array[float]:
 	return [
 		clampf(def.damage_near * def.pellets / 100.0, 0.0, 1.0),
-		clampf(def.rpm / 1000.0, 0.0, 1.0),
+		clampf(def.sustained_rpm() / 1000.0, 0.0, 1.0),
 		clampf(def.range_far / 200.0, 0.0, 1.0),
 		clampf(def.muzzle_velocity / 1000.0, 0.0, 1.0),
 		clampf(1.0 - def.spread_hip / 5.5, 0.0, 1.0),

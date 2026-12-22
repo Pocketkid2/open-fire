@@ -51,6 +51,8 @@ var reload_left := 0.0
 var equip_left := 0.0
 var aim_t := 0.0
 var shots := 0 ## wrapping counter that seeds deterministic spread
+## Rounds of a burst still to come. They fire by themselves, trigger or no trigger.
+var burst_left := 0
 var grenades := 0
 ## Counts down through a throw. The grenade leaves the hand part-way, and
 ## nothing else can be done with the hands until it reaches zero.
@@ -180,6 +182,7 @@ func copy_from(o: PlayerState) -> void:
 	equip_left = o.equip_left
 	aim_t = o.aim_t
 	shots = o.shots
+	burst_left = o.burst_left
 	grenades = o.grenades
 	throw_left = o.throw_left
 	health = o.health
@@ -250,6 +253,7 @@ func write(w: StreamPeerBuffer) -> void:
 	w.put_float(equip_left)
 	w.put_float(aim_t)
 	w.put_u16(shots)
+	w.put_u8(burst_left)
 	w.put_u8(grenades)
 	w.put_float(throw_left)
 	w.put_u8(clampi(health, 0, 255))
@@ -288,6 +292,7 @@ func read(r: StreamPeerBuffer) -> void:
 	equip_left = r.get_float()
 	aim_t = r.get_float()
 	shots = r.get_u16()
+	burst_left = r.get_u8()
 	grenades = r.get_u8()
 	throw_left = r.get_float()
 	health = r.get_u8()
@@ -313,6 +318,8 @@ func mispredicted(server: PlayerState) -> bool:
 	if wpn_a != server.wpn_a or wpn_b != server.wpn_b or mods_a != server.mods_a or mods_b != server.mods_b:
 		return true
 	if grenades != server.grenades or absf(throw_left - server.throw_left) > 0.004:
+		return true
+	if burst_left != server.burst_left:
 		return true
 	return false
 
