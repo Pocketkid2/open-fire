@@ -305,6 +305,7 @@ func _spawn(p: ServerPlayer) -> void:
 		sidearm = WeaponDB.sidearms[0]
 		sidearm_mods = WeaponDB.default_mods(sidearm)
 	p.spawn_asked = false
+	p.entered = true
 	var spot := _pick_spawn(p.team)
 	PlayerSim.spawn(p.state, spot[0], spot[1], primary, sidearm, primary_mods, sidearm_mods)
 	p.hurt_by.clear()
@@ -695,7 +696,9 @@ func _start_round() -> void:
 		p.score = 0
 		p.kills = 0
 		p.deaths = 0
-		_spawn(p)
+		# Whoever is still in the menu they joined to stays there.
+		if p.is_bot or p.entered or p.auto_spawn or p.spawn_asked:
+			_spawn(p)
 	_send_round(Protocol.NO_PLAYER)
 	_send_scores()
 

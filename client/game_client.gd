@@ -90,8 +90,14 @@ var killed_with := 0
 var killed_headshot := false
 var killed_from := 0.0 ## metres; 0 when it was not a bullet
 var respawn_at := 0.0
-## Whether the server has been told to put us back in, this once. Joining does that.
-var spawn_asked := true
+## Whether the server has been told to put us in, this once.
+var spawn_asked := false
+## Whether we have been in the field since joining. Until then the menu is up,
+## and the view is from one of our spawn points: which map and side that was
+## chosen for, and the ticks until it is (a new map takes one to be solid).
+var entered := false
+var _lookout := Vector2i(-1, -1)
+var _lookout_in := 0
 var _hits_from := 0
 var _hits_heard := 0
 var _kill_msec := -100000
@@ -333,8 +339,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		_set_paused(not hud.paused)
 		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed("jump") and not hud.paused and waiting_to_spawn() and dead_for() > SPAWN_KEY_AFTER:
-		ask_spawn()
+	elif event.is_action_pressed("jump") and waiting_to_spawn() and dead_for() > SPAWN_KEY_AFTER:
+		if hud.paused:
+			_on_resume()
+		else:
+			ask_spawn()
 	elif event is InputEventMouseButton and event.pressed and not hud.paused and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		# Clicking the window takes the mouse back (browsers and some window
 		# managers release it on their own).
@@ -353,22 +362,54 @@ func auto_respawn() -> bool:
 	return Settings.auto_respawn or use_autopilot
 
 
+## Whether the server should put us in without being asked. Turning that on in
+## the menu we joined to is no reason to be thrown out of it.
+func _goes_in_alone() -> bool:
+	return auto_respawn() and (entered or hud == null or not hud.paused)
+
+
 ## Out of the field, and staying there until we say otherwise.
 func waiting_to_spawn() -> bool:
-	return in_game and not state.alive and not spawn_asked and not auto_respawn() and phase == Protocol.PHASE_PLAYING
+	return in_game and not state.alive and not spawn_asked and not _goes_in_alone()
 
 
-## Come back as soon as the wait is over.
+## Go in as soon as the wait is over.
 func ask_spawn() -> void:
 	spawn_asked = true
 	_send_spawn(Protocol.SPAWN_NOW)
 
 
 func _send_spawn(extra := 0) -> void:
-	_auto_told = auto_respawn()
+	_auto_told = _goes_in_alone()
 	var w := Protocol.writer(Protocol.C_SPAWN)
 	w.put_u8((Protocol.SPAWN_AUTO if _auto_told else 0) | extra)
 	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
+
+
+## Until we first go in, watch from whichever of our spawn points sees furthest.
+func _look_on() -> void:
+	var want := Vector2i(map.get_instance_id() & 0x7FFFFFFF, my_team)
+	if want != _lookout:
+		_lookout = want
+		_lookout_in = 3
+	if _lookout_in <= 0:
+		return
+	_lookout_in -= 1
+	if _lookout_in > 0:
+		return
+	const EYE := Vector3(0.0, 1.6, 0.0)
+	var best: Array = []
+	var furthest := -1.0
+	for spot: Array in map.spawns[my_team]:
+		var from: Vector3 = spot[0] + EYE
+		var to := from + Basis(Vector3.UP, spot[1]) * Vector3(0.0, 0.0, -120.0)
+		var hit := probe.ray(from, to)
+		var sees := from.distance_to(hit.position) if not hit.is_empty() else 120.0
+		if sees > furthest:
+			furthest = sees
+			best = spot
+	if not best.is_empty():
+		view.look_on(best[0] + EYE, best[1])
 
 
 func _set_paused(p: bool) -> void:
@@ -387,8 +428,10 @@ func _physics_process(_delta: float) -> void:
 		return
 	_reconcile()
 	stat_ticks += 1
-	if auto_respawn() != _auto_told:
+	if _goes_in_alone() != _auto_told:
 		_send_spawn()
+	if view and not entered:
+		_look_on()
 
 	_seq += 1
 	var cmd := input.sample(_seq, maxf(render_tick, 0.0))
@@ -488,6 +531,7 @@ func _reconcile() -> void:
 
 
 func _on_spawned() -> void:
+	entered = true
 	input.face(state.yaw, 0.0)
 	killed_by = ""
 	killer_pid = -1
@@ -750,12 +794,13 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 		hud.client = self
 		hud.resume_requested.connect(_on_resume)
 		add_child(hud)
-		if not use_autopilot:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		if wish_team <= 1 and wish_team != my_team:
 			hud.note("%s was full, so you are on %s" % [NetConfig.TEAM_NAMES[wish_team], NetConfig.TEAM_NAMES[my_team]], 5.0)
 		_prewarm()
 	in_game = true
+	# Pick a side, a gun and a map first; the button there puts us in.
+	if hud and not use_autopilot:
+		_set_paused(not auto_respawn())
 	# Weapons already lying about when we arrived.
 	for drop: AmmoDrop in drops.values():
 		_drop_gun(WeaponDB.get_def(drop.held_weapon(), drop.held_mods),

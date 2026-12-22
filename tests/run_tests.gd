@@ -1006,6 +1006,8 @@ func _test_map_vote() -> void:
 	check(srv.map_votes()[cold] == 1, "a vote can be taken back")
 	srv._remove_player(b)
 	check(srv.map_votes()[vesp] == 0, "and goes when its player leaves")
+	for p: ServerPlayer in srv.players.values():
+		p.entered = true # nobody here is still in the menu they joined to
 	# Ticks without the network: only what the match does at the end of a round.
 	var turn := func(ticks: int) -> void:
 		for i in ticks:
@@ -1070,7 +1072,9 @@ func _test_map_vote() -> void:
 			if done.call():
 				return true
 		return false
-	var joined: bool = await wait.call(func() -> bool: return guest.in_game and guest.state.alive and guest.votes.size() == ballot.size())
+	var let_in: bool = await wait.call(func() -> bool: return guest.in_game)
+	guest.ask_spawn()
+	var joined: bool = let_in and await wait.call(func() -> bool: return guest.state.alive and guest.votes.size() == ballot.size())
 	check(joined and guest.map_name == "crossdock" and guest.my_vote == -1, "a client joins and is told how the vote stands")
 	guest.vote_map(vesp)
 	var counted: bool = await wait.call(func() -> bool: return guest.votes[vesp] == 1)
@@ -1318,8 +1322,18 @@ func _test_spawning() -> void:
 	var kill := func() -> void:
 		for p: ServerPlayer in [human, bot]:
 			srv._kill(p, null, 0, false)
+	pass_ticks.call(GameServer.RESPAWN_TICKS * 3)
+	check(not human.state.alive and bot.state.alive, "whoever joins stays out until they ask, a bot does not")
+	srv._start_round()
+	check(not human.state.alive, "and a new round does not pull them out of the menu")
+	say.call(Protocol.SPAWN_NOW)
+	pass_ticks.call(1)
+	check(human.state.alive, "they are in the moment they ask")
+	var keen := srv._add_player("Keen", false, 78)
+	keen.auto_spawn = true
 	pass_ticks.call(30)
-	check(human.state.alive and bot.state.alive, "whoever joins is put in without asking")
+	check(keen.state.alive, "with auto-respawn on they need not ask even once")
+	srv._remove_player(keen)
 	kill.call()
 	pass_ticks.call(GameServer.RESPAWN_TICKS * 3)
 	check(not human.state.alive and bot.state.alive, "after a death a player waits to be told, a bot does not")
@@ -1348,7 +1362,7 @@ func _test_spawning() -> void:
 	pass_ticks.call(GameServer.RESPAWN_TICKS * 2)
 	check(not human.state.alive, "and off again they do not")
 	srv._start_round()
-	check(human.state.alive, "a new round puts everyone in")
+	check(human.state.alive, "a new round puts everyone in who has been in before")
 	srv.queue_free()
 
 	# What the client makes of it.
@@ -1358,22 +1372,29 @@ func _test_spawning() -> void:
 	var hud := Hud.new()
 	hud.client = c
 	c.in_game = true
+	c.hud = hud
+	check(not c.entered and c.waiting_to_spawn() and hud.resume_text() == "Spawn", "just joined, the button in the menu says Spawn")
+	hud.paused = true
+	Settings.auto_respawn = true
+	check(c.waiting_to_spawn() and hud.resume_text() == "Spawn", "turning auto-respawn on in that menu does not throw us out of it")
+	hud.paused = false
+	check(not c.waiting_to_spawn(), "but once it is closed we go in by ourselves")
+	Settings.auto_respawn = false
+	c.entered = true
 	c.state.alive = true
-	check(hud.resume_text() == "Resume", "alive, the button in the menu says Resume")
+	check(hud.resume_text() == "Resume", "in the field it says Resume")
 	c.state.alive = false
 	c._on_died()
 	check(c.waiting_to_spawn() and hud.resume_text() == "Spawn in 5", "just dead it says %s" % hud.resume_text())
 	c.respawn_at -= 6.0
 	check(hud.resume_text() == "Spawn" and near(c.dead_for(), 6.0, 0.1), "and Spawn once the wait is over")
-	c.phase = Protocol.PHASE_INTERMISSION
-	check(hud.resume_text() == "Resume", "not between rounds, when there is nothing to spawn into")
-	c.phase = Protocol.PHASE_PLAYING
 	c.spawn_asked = true
-	check(hud.resume_text() == "Resume", "nor when it has been pressed already")
+	check(hud.resume_text() == "Spawn" and not c.waiting_to_spawn(), "and still after it was pressed, until we are in")
 	c.spawn_asked = false
 	Settings.auto_respawn = true
-	check(hud.resume_text() == "Resume" and not c.waiting_to_spawn(), "nor with auto-respawn on")
+	check(not c.waiting_to_spawn(), "with auto-respawn on there is nothing to press")
 	Settings.auto_respawn = was
+	c.hud = null
 	hud.free()
 	c.free()
 

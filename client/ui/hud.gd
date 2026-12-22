@@ -58,6 +58,7 @@ var _board_votes: Label
 var _board_grids: Array[GridContainer] = []
 var _pause: PanelContainer
 var resume_button: Button
+var _menu_title: Label
 var team_buttons: Array[Button] = []
 var _team_note: Label
 var _team_refused := ""
@@ -364,9 +365,9 @@ func _build_pause() -> void:
 	halves.add_child(col)
 	var heading := HBoxContainer.new()
 	col.add_child(heading)
-	var title := UiKit.label("PAUSED", 26)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	heading.add_child(title)
+	_menu_title = UiKit.label("PAUSED", 26)
+	_menu_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.add_child(_menu_title)
 	heading.add_child(UiKit.switches())
 	# The game has to take the mouse and the keys back, not just hide this.
 	resume_button = UiKit.button("Resume", func() -> void: resume_requested.emit(), 360.0)
@@ -507,9 +508,16 @@ func refresh_team() -> void:
 		_team_note.text = "You are on %s. %s has no bot to trade places with." % [NetConfig.TEAM_NAMES[client.my_team], NetConfig.TEAM_NAMES[other]]
 
 
-## What the big button in the pause menu does right now.
+## The menu we joined to, or opened while out of the field, puts us in. Opened
+## from inside the match it goes back there.
+func _refresh_way_out() -> void:
+	resume_button.text = resume_text()
+	_menu_title.text = "PAUSED" if client.state.alive else "MENU"
+
+
+## What the big button in the menu does right now.
 func resume_text() -> String:
-	if client == null or not client.waiting_to_spawn():
+	if client == null or client.state.alive:
 		return "Resume"
 	var wait := client.respawn_at - _clock_now()
 	return "Spawn in %d" % ceili(wait) if wait > 0.0 else "Spawn"
@@ -517,7 +525,7 @@ func resume_text() -> String:
 
 func set_paused(p: bool) -> void:
 	paused = p
-	resume_button.text = resume_text()
+	_refresh_way_out()
 	_pause.visible = p
 	_team_refused = ""
 	refresh_team()
@@ -695,15 +703,17 @@ func update(delta: float) -> void:
 	# Centre text: the round result wins over the death notice.
 	if client.phase == Protocol.PHASE_INTERMISSION:
 		pass # set by banner() when the round ended
-	elif not st.alive:
+	elif not st.alive and not paused:
 		var wait := maxf(client.respawn_at - _clock_now(), 0.0)
 		_banner.text = "Eliminated by %s" % client.killed_by if client.killed_by != "" else "Eliminated"
 		if client.switched:
 			_banner.text = "You play for %s now" % NetConfig.TEAM_NAMES[client.my_team]
+		elif not client.entered:
+			_banner.text = client.map.display_name
 		if client.waiting_to_spawn():
 			_sub_banner.text = "Space to spawn%s  ·  Esc for the menu" % (" in %d" % ceili(wait) if wait > 0.0 else "")
 		else:
-			_sub_banner.text = "Respawning in %d" % ceili(wait) if wait > 0.0 else "Respawning"
+			_sub_banner.text = "Respawning in %d" % ceili(wait) if wait > 0.0 else ("Respawning" if client.entered else "Spawning")
 		_banner_until = _clock + 0.1
 	_show_killer(not st.alive and client.phase != Protocol.PHASE_INTERMISSION)
 	if _clock > _banner_until:
@@ -734,7 +744,7 @@ func update(delta: float) -> void:
 			_fill_board()
 
 	if paused:
-		resume_button.text = resume_text()
+		_refresh_way_out()
 		_team_refresh -= delta
 		if _team_refresh <= 0.0:
 			refresh_team()

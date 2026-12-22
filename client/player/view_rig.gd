@@ -59,6 +59,14 @@ func on_death(look_at_pos: Vector3) -> void:
 	_watching = false
 
 
+## Nobody to look out of yet: a still view from `eye`, facing `yaw`.
+func look_on(eye: Vector3, yaw: float) -> void:
+	_death_from = Transform3D(Basis(Vector3.UP, yaw), eye)
+	_death_look = eye + _death_from.basis * Vector3(0.0, 0.0, -10.0)
+	_death_t = 10.0 # already there
+	_watching = false
+
+
 ## Until the respawn, fly over to whoever eliminated the player and follow
 ## them from behind the shoulder, the way a spectator would see them.
 func _watch(killer: ClientPlayer, delta: float) -> void:

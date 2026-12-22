@@ -400,6 +400,17 @@ func _finish_test() -> void:
 func _selftest_input() -> void:
 	var c := _client
 	var ok := true
+	# Joining leaves us in the menu, with nobody in the field until we say so.
+	if not Settings.auto_respawn:
+		for i in 90:
+			await get_tree().physics_frame
+		var held: bool = c.hud.paused and not c.state.alive and c.hud.resume_text() == "Spawn" and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE
+		if CmdArgs.has("shots-dir"):
+			DirAccess.make_dir_recursive_absolute(CmdArgs.get_string("shots-dir"))
+			await _screenshot(CmdArgs.get_string("shots-dir").path_join("joined.png"))
+		c.hud.resume_button.pressed.emit()
+		print("SELFTEST joined_to_menu=", held)
+		ok = ok and held
 	# Wait to be alive and settled.
 	for i in 600:
 		await get_tree().physics_frame

@@ -30,10 +30,11 @@ var want_primary_mods := 0
 var want_sidearm := -1
 var want_sidearm_mods := 0
 var respawn_tick := 0
-## After a death people come back when they ask to, or by themselves if they
-## want that. Bots always do. Whoever has just joined has asked.
+## People go in when they ask to, the first time as after any death, or by
+## themselves if they want that. Bots always do.
 var auto_spawn := false
-var spawn_asked := true
+var spawn_asked := false
+var entered := false ## has been in the field since joining
 var next_switch_tick := 0 ## when they may change sides again
 var map_vote := -1 ## the map they want next, as a place in MapDB.ballot()
 var protect_until := 0

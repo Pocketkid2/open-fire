@@ -174,13 +174,14 @@ of one shot share a list of whom it has killed (`Projectile.felled`). Awards and
 how far the bullet flew, in tenths of a metre, measured along its path by the
 server.
 
-### Coming back
+### Going in and coming back
 
-Five seconds after a death (`RESPAWN_TICKS`) the server puts a player back in if
-they asked for it or have auto-respawn on. The client says both with `C_SPAWN`,
-and again whenever the setting changes. Asking early is remembered; asking
-while alive is ignored. Bots, players who just joined and the start of a round
-need no asking.
+The server puts a player in when they ask for it or have auto-respawn on: at
+once if they just joined, five seconds after a death (`RESPAWN_TICKS`). The
+client says both with `C_SPAWN`, and again whenever the setting changes. Asking
+early is remembered; asking while alive is ignored. Bots need no asking, and
+neither does the start of a round, except for players who have not been in the
+field since they joined.
 
 ### Changing the map
 
@@ -208,7 +209,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.15.1-3fa91c07`: the project version followed by a fingerprint of every
+`0.16.0-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu.
