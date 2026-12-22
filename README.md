@@ -241,7 +241,7 @@ hit square on, or one player hit in the middle of the chest:
 | Cicada SMG, Pocket Nine | 30 cm | 62% | – | – | – |
 | Gnat Machine Pistol | 25 cm | 54% | – | – | – |
 | Buckshot | 12 to 18 cm | up to 36% | – | – | – |
-| Birdshot | 5 to 8 cm | – | – | – | – |
+| Birdshot | none | – | – | – | – |
 
 Inside walls are 15 to 40 cm thick on Coldstore, walls and parapets 40 on
 Crossdock, 40 to 50 on Ridgeline and mostly 60 on Vespers. Containers are solid
@@ -269,6 +269,7 @@ screen:
 - **Buckshot** is what they come with.
 - **Birdshot** has twice the pellets at about half the damage each. It spreads
   a third wider, kicks less and has lost its punch at 70% of the distance.
+  It stops at the first thing it hits.
 - **Slugs** are one heavy projectile instead of a pattern: 40% faster, almost
   dead straight with the sights up, over twice the range and hard on the
   shoulder. A headshot counts for more than with pellets.
@@ -363,7 +364,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.9.0-5b0216de`: the version, then a fingerprint of
+build id when it starts (`0.9.1-5b0216de`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then

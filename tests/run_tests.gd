@@ -964,7 +964,7 @@ func _test_penetration() -> void:
 		else:
 			others = minf(others, loads[k])
 	check(deepest.begins_with("Condor Heavy Rifle"), "of everything that fires, the heavy rifle goes deepest (%s, %.2f m)" % [deepest, loads[deepest]])
-	check(birdshot > 0.0 and birdshot < others, "and birdshot the least: %.3f m at most, against %.2f for the next" % [birdshot, others])
+	check(birdshot == 0.0 and others > 0.0, "and only birdshot goes through nothing (the next least manages %.2f m)" % others)
 	check(WeaponDB.get_def(WeaponDB.melee_id).penetration == 0.0, "a knife goes through nothing")
 
 	var srv := GameServer.new()
@@ -1058,9 +1058,10 @@ func _test_penetration() -> void:
 	var bird := WeaponDB.find_attachment("Birdshot")
 	var bird_mods := WeaponDB.with_mod(0, bird.slot, bird.index)
 	var buck_left: float = shoot.call("Bramble Shotgun", 0, 40.0, [])[2].speed_left()
-	var bird_through: Projectile = shoot.call("Bramble Shotgun", bird_mods, 40.0, [])[2]
-	check(not bird_through.dead and bird_through.speed_left() < buck_left * 0.7, "a 5 cm sheet leaves buckshot %d%% of its speed and birdshot %d%%" % [roundi(buck_left * 100.0), roundi(bird_through.speed_left() * 100.0)])
-	check(shoot.call("Bramble Shotgun", bird_mods, 30.0, [3.0])[0] == 0, "and 10 cm stops birdshot")
+	var bird_stopped: Array = shoot.call("Bramble Shotgun", bird_mods, 40.0, [3.0])
+	check(buck_left < 1.0 and bird_stopped[0] == 0 and bird_stopped[2].dead, "a 5 cm sheet leaves buckshot %d%% of its speed and stops birdshot" % roundi(buck_left * 100.0))
+	var bird_pair: Array = shoot.call("Bramble Shotgun", bird_mods, 80.0, [2.0, 5.0])
+	check(bird_pair[0] > 0 and bird_pair[1] == 0 and not bird_pair[2].go_through(0.0, 0.0, 0.0), "and so does whoever it hits, however little of them is in the way")
 	check(shoot.call("Kestrel Carbine", 0, 0.0, [0.4 + PlayerMotor.RADIUS])[0] == wall[0], "someone with their back to the far side of the wall is no safer")
 	var gap: Projectile = shoot.call("Kestrel Carbine", 0, 30.0, [])[2]
 	check(near(gap.used, 0.2, 0.01), "two thin walls cost what they are thick together (%.2f m)" % gap.used)

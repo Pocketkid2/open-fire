@@ -57,7 +57,7 @@ const STANDARD_NAMES: Array[String] = ["Iron sights", "Standard barrel", "No gri
 @export var shell_far := 1.0
 ## Multiplier on the weapon's own headshot multiplier.
 @export var head := 1.0
-## Multiplier on how deep the bullets go.
+## Multiplier on how deep the bullets go. 0 stops them at the first thing they hit.
 @export var penetration := 1.0
 
 @export_group("Model")
