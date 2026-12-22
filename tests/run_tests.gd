@@ -420,7 +420,7 @@ func _test_shotguns() -> void:
 		var s := WeaponDB.get_def(plain.id, WeaponDB.with_mod(0, slug.slot, slug.index))
 		check(b.pellets == plain.pellets * 2 and b.damage_near < plain.damage_near * 0.6 and b.spread_ads > plain.spread_ads and b.range_far < plain.range_far and b.recoil_pitch < plain.recoil_pitch,
 				"%s with birdshot: %d pellets of %d instead of %d of %d, wider, shorter and softer" % [plain.display_name, b.pellets, roundi(b.damage_near), plain.pellets, roundi(plain.damage_near)])
-		check(s.pellets == 1 and s.is_slug() and s.damage_near > plain.damage_near * 5.0 and s.spread_ads < 0.6 and s.range_far > plain.range_far * 2.0 and s.muzzle_velocity > plain.muzzle_velocity,
+		check(s.pellets == 1 and s.is_slug() and s.damage_near > plain.damage_near * 5.0 and s.spread_ads < plain.spread_ads * 0.15 and s.range_far > plain.range_far * 2.0 and s.muzzle_velocity > plain.muzzle_velocity,
 				"with slugs: one of %d, %.2f degrees of spread, good to %d m" % [roundi(s.damage_near), s.spread_ads, roundi(s.range_far)])
 		# Through the simulation: one pull, that many projectiles.
 		for def: WeaponDef in [plain, b, s]:

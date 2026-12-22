@@ -777,10 +777,12 @@ class Overlay:
 				var a1 := c + dir * (gap + len)
 				draw_line(a0 - dir, a1 + dir, shade, 4.0)
 				draw_line(a0, a1, col, 2.0)
-		# A centre dot stays on while aiming, so there is always a point of aim.
-		if scope < 0.5:
-			draw_circle(c, 2.6, Color(0, 0, 0, 0.45))
-			draw_circle(c, 1.6, Color(1, 1, 1, 0.95))
+		# The centre dot fades out as the sights come up: from there they are the
+		# point of aim.
+		var dot := 1.0 - st.aim_t
+		if dot > 0.02:
+			draw_circle(c, 2.6, Color(0, 0, 0, 0.45 * dot))
+			draw_circle(c, 1.6, Color(1, 1, 1, 0.95 * dot))
 
 		# A small arrow over the crosshair: jump here goes over or up.
 		if _ledge > 0.01 and scope < 0.5:

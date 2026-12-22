@@ -222,7 +222,7 @@ Ridgeline has, and nobody would ever need to aim high. Both numbers are per weap
 | Bramble Shotgun | Pump, loaded shell by shell | 6 | 10 × 18 | 20 × 10 | 117 |
 | Briar Double Barrel | A lever breaks it open for two new shells | 2 | 12 × 16 | 24 × 9 | 125 |
 | Gorse Auto Shotgun | Self-loading, one shell per pull, box magazine | 8 | 9 × 12 | 18 × 7 | 70 |
-| Nettle Pocket Shotgun (sidearm) | Two short barrels, breaks open | 2 | 9 × 14 | 18 × 8 | 82 |
+| Nettle Pocket Shotgun (sidearm) | Two short barrels, breaks open | 2 | 9 × 21 | 18 × 12 | 123 |
 
 The numbers are pellets × damage up close; a player has 100 health. Every
 shotgun takes all three kinds of shell, picked in the Ammo row of the loadout
@@ -321,7 +321,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.8.0-5b0216de`: the version, then a fingerprint of
+build id when it starts (`0.8.1-5b0216de`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then
