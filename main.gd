@@ -6,6 +6,7 @@ extends Node
 ##   godot --path . -- --quickplay
 ##
 ##   --server                 run a dedicated server (use with --headless)
+##     --help                 with --server: list the server's options and quit
 ##     --port=27565           UDP port
 ##     --bots=10              bots top the match up to this many players
 ##     --skill=0.5            bot difficulty, 0 easy .. 1 hard
@@ -38,6 +39,11 @@ extends Node
 ##   --hitch-log              print every frame that takes longer than 30 ms
 
 const QUICKPLAY_PORT_BASE := 27600
+## What a dedicated server uses when an option is left out.
+const SERVER_MAX_PLAYERS := 16
+const SERVER_SKILL := 0.5
+const SERVER_SCORE_LIMIT := 50
+const SERVER_ROUND_TIME := 600
 
 var _client: GameClient
 var _menu: MainMenu
@@ -59,6 +65,10 @@ func _ready() -> void:
 		get_tree().quit()
 		return
 	if CmdArgs.has("server"):
+		if CmdArgs.has("help"):
+			print(server_help())
+			get_tree().quit()
+			return
 		_start_server()
 		return
 
@@ -136,11 +146,11 @@ func _start_server() -> void:
 	server.name = "Server"
 	server.port = CmdArgs.get_int("port", NetConfig.DEFAULT_PORT)
 	server.fill = clampi(CmdArgs.get_int("bots", 0), 0, NetConfig.MAX_PLAYERS)
-	server.max_players = clampi(CmdArgs.get_int("max-players", 16), 1, NetConfig.MAX_PLAYERS)
-	server.bot_skill = clampf(CmdArgs.get_float("skill", 0.5), 0.0, 1.0)
+	server.max_players = clampi(CmdArgs.get_int("max-players", SERVER_MAX_PLAYERS), 1, NetConfig.MAX_PLAYERS)
+	server.bot_skill = clampf(CmdArgs.get_float("skill", SERVER_SKILL), 0.0, 1.0)
 	server.map_name = CmdArgs.get_string("map", MapDB.DEFAULT)
-	server.score_limit = maxi(CmdArgs.get_int("score-limit", 50), 1)
-	server.round_seconds = maxi(CmdArgs.get_int("round-time", 600), 10)
+	server.score_limit = maxi(CmdArgs.get_int("score-limit", SERVER_SCORE_LIMIT), 1)
+	server.round_seconds = maxi(CmdArgs.get_int("round-time", SERVER_ROUND_TIME), 10)
 	server.print_stats = CmdArgs.has("stats")
 	server.quit_when_empty = CmdArgs.has("quit-when-empty")
 	server.net_lag_ms = CmdArgs.get_float("net-lag")
@@ -153,6 +163,61 @@ func _start_server() -> void:
 	var duration := CmdArgs.get_float("duration")
 	if duration > 0.0:
 		get_tree().create_timer(duration).timeout.connect(func() -> void: get_tree().quit())
+
+
+## Every option a dedicated server takes, for `tools/server.sh --help`. A unit
+## test checks that nothing _start_server() reads is missing from it.
+static func server_help() -> String:
+	var maps: PackedStringArray = []
+	var names: Array = MapDB.MAPS.keys()
+	names.sort()
+	for map_name: String in names:
+		maps.append("                                      %-10s %s" % [map_name, MapDB.title(map_name)])
+	var row := func(option: String, fallback: String, meaning: String) -> String:
+		return "  %-22s%-10s%s" % [option, fallback, meaning]
+	var most := NetConfig.MAX_PLAYERS
+	return "\n".join(PackedStringArray([
+		"Open Fire dedicated server, build %s" % BuildInfo.id(),
+		"",
+		"  tools/server.sh [options]",
+		"  godot --headless --path . -- --server [options]     (Windows: godot_console)",
+		"",
+		"  Option                Default   Meaning",
+		"",
+		"Match",
+		row.call("--map=NAME", MapDB.DEFAULT, "The map. An unknown name gives %s. One of:" % MapDB.DEFAULT),
+		"\n".join(maps),
+		row.call("--bots=N", "0", "Bots fill the match up to N players and leave as people"),
+		row.call("", "", "join, 0 to %d. tools/server.sh uses 10 unless you set it" % most),
+		row.call("--skill=X", str(SERVER_SKILL), "Bot difficulty, 0 (easy) to 1 (hard)"),
+		row.call("--max-players=N", str(SERVER_MAX_PLAYERS), "Most people let in, 1 to %d" % most),
+		row.call("--score-limit=N", str(SERVER_SCORE_LIMIT), "A round ends when a team has this many eliminations"),
+		row.call("--round-time=SECONDS", str(SERVER_ROUND_TIME), "or after this long, whichever comes first"),
+		"",
+		"Network",
+		row.call("--port=N", str(NetConfig.DEFAULT_PORT), "UDP port. Open or forward it for players outside your network"),
+		"",
+		"Running",
+		row.call("--stats", "off", "Print tick time and traffic every 5 seconds. Always on"),
+		row.call("", "", "in tools/server.sh"),
+		row.call("--quit-when-empty", "off", "Shut down when the last person leaves"),
+		row.call("--duration=SECONDS", "off", "Shut down after this long"),
+		row.call("--build-id", "", "Print this copy's build id and quit. Players need the same one"),
+		row.call("--help", "", "Print this and quit"),
+		"",
+		"Testing",
+		row.call("--net-lag=MS", "0", "Delay everything the server sends by this much"),
+		row.call("--net-jitter=MS", "0", "Vary that delay by up to this much"),
+		row.call("--net-loss=X", "0", "Drop this share of what it sends, 0 to 1"),
+		row.call("--bot-mode=MODE", "", "Bots become target dummies: still or strafe"),
+		row.call("--bot-team=N", "", "All bots on team 0 or 1, people on the other"),
+		row.call("--no-lagcomp", "off", "Turn lag compensation off"),
+		"",
+		"Examples",
+		"  tools/server.sh --map=ridgeline --bots=24 --max-players=32",
+		"  tools/server.sh --port=27570 --bots=0 --score-limit=75 --round-time=900",
+		"  tools/server.sh --map=coldstore --skill=0.8 --quit-when-empty",
+	]))
 
 
 # ------------------------------------------------------------------ menu

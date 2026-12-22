@@ -41,6 +41,7 @@ func _run() -> void:
 	_test_bot_shotgun_range()
 	_test_server_rules()
 	_test_build_id()
+	_test_server_help()
 	_test_standing()
 	_test_walk_and_sprint()
 	_test_wall()
@@ -1480,6 +1481,32 @@ func _test_bot_trigger() -> void:
 	check(BotBrain.fire_style(WeaponDB.get_def(WeaponDB.find("Badger LMG"))) == BotBrain.FIRE_RANGE_BURSTS and BotBrain.fire_style(WeaponDB.get_def(WeaponDB.find("Bramble Shotgun"))) == BotBrain.FIRE_SINGLE, "other automatics burst by range; other single-shot guns fire singly")
 	var lmg: Array = pattern.call("Badger LMG")
 	check(lmg[0] > 20 and lmg[1] >= 8, "a machine gun at 20 m fires long bursts with pauses (longest burst %d ticks)" % lmg[0])
+
+
+func _test_server_help() -> void:
+	print("server help")
+	var main: Script = load("res://main.gd")
+	var text: String = main.server_help()
+	# Whatever _start_server() reads from the command line has to be listed.
+	var source := FileAccess.get_file_as_string("res://main.gd")
+	var from := source.find("func _start_server()")
+	var body := source.substr(from, source.find("\nfunc ", from + 10) - from)
+	var re := RegEx.create_from_string("CmdArgs\\.\\w+\\(\"([a-z-]+)\"")
+	var read: PackedStringArray = []
+	var missing: PackedStringArray = []
+	for m in re.search_all(body):
+		var option := m.get_string(1)
+		if not read.has(option):
+			read.append(option)
+			if not text.contains("--" + option):
+				missing.append(option)
+	check(read.size() >= 14, "the server reads %d options from the command line" % read.size())
+	check(missing.is_empty(), "--help lists every one of them%s" % ("" if missing.is_empty() else " (missing: %s)" % ", ".join(missing)))
+	var maps_listed := true
+	for map_name: String in MapDB.MAPS.keys():
+		maps_listed = maps_listed and text.contains(map_name)
+	check(maps_listed, "and every map")
+	check(text.contains(str(NetConfig.DEFAULT_PORT)) and text.contains(BuildInfo.id()), "with the default port and this build's id")
 
 
 func _test_bot_shotgun_range() -> void:

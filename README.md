@@ -237,12 +237,14 @@ for, and in small print what it added to your team's score. The scoreboard
 tools/server.sh                                   # 10-player match on UDP 27565
 tools/server.sh --port=27565 --bots=12 --skill=0.6 --max-players=16
 tools/server.sh --map=crossdock --score-limit=75 --round-time=900
+tools/server.sh --help                            # every option and its default
 ```
 
 On Windows the same server is:
 
 ```
 godot_console --headless --path . -- --server --stats --bots=10
+godot_console --headless --path . -- --server --help
 ```
 
 (`godot_console` is the winget name for the build that prints to the terminal.
@@ -253,7 +255,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.5.1-1c186264`: the version, then a fingerprint of
+build id when it starts (`0.5.2-5b0216de`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then
