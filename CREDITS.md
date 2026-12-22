@@ -29,7 +29,7 @@ blasts, footsteps, breaking glass and most weapon-handling sounds are recordings
 | Player characters | `client/player/character_model.gd` |
 | Gunshots, blasts, bouncing grenades, footsteps, breaking glass, magazine, slide, pump and bolt sounds | Recordings in `assets/audio/sfx/`, cut and mixed by `tools/make_sfx.py` |
 | The low thump under each gunshot | Synthesized by `client/audio/sfx.gd` and played with the recording |
-| The low note under each blast, the notes and the knock in the kill sounds | Synthesized by `tools/make_sfx.py` and mixed with the recordings |
+| The low note and the hiss in each blast, the knock under each window, the notes and the knock in the kill sounds | Synthesized by `tools/make_sfx.py` and mixed with the recordings |
 | Every other sound (hits, knife, throwing, interface) | Synthesized at startup by `client/audio/sfx.gd`, which also stands in for any recording that is missing |
 | Interface | Godot's built-in font, laid out in `client/ui/` |
 
@@ -51,10 +51,10 @@ Add a row to the table below for every file or pack that you did not make.
 | `assets/audio/sfx/bolt_action.wav` | Gary, *Handling Guns* (made for PARPG, submitted by qubodup) | CC BY-SA 3.0, adapted here under CC BY-SA 4.0 | <https://opengameart.org/content/handling-guns> |
 | `assets/audio/sfx/step_*.wav` (footsteps) | Fantozzi, *Fantozzi's Footsteps (Grass/Sand & Stone)*, the stone steps (submitted by qubodup) | CC0 1.0 | <https://opengameart.org/content/fantozzis-footsteps-grasssand-stone> |
 | `assets/audio/sfx/glass_*.wav` (windows breaking) | USC Cinema and/or Sunset Editorial Collection, *Red Library: Crashes* (R28-11, R28-12, R28-13) | CC0 1.0 | <https://archive.org/details/Red_Library_Crashes> |
-| the same files: the crisp first break and the falling pieces | rubberduck, *75 CC0 breaking / falling / hit sfx* | CC0 1.0 | <https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx> |
-| `assets/audio/sfx/explosion_*.wav` (grenades, near and far) | USC Cinema and/or Sunset Editorial Collection, *Red Library: Explosions* (R09-47, R09-50, R30-06, R30-07) | CC0 1.0 | <https://archive.org/details/Red_Library_Explosions> |
+| the same files: the glass close by and the falling pieces | USC Cinema and/or Sunset Editorial Collection, *SSE Library: GLASS* (Small and medium glass breaking) | CC0 1.0 | <https://archive.org/details/SSE_Library_GLASS> |
+| `assets/audio/sfx/explosion_*.wav` (grenades, near and far) | USC Cinema and/or Sunset Editorial Collection, *SSE Library: EXPLOSIONS* (Grenade explodes, Hand grenade, Explosion good, Dynamite explosion, Single heavy explosions 1, Heavy explosions 2 takes, Incoming shells explosions) | CC0 1.0 | <https://archive.org/details/SSE_Library_EXPLOSIONS> |
 | the same files: the crack at the front of the near ones | Still North Media, *The Free Firearm Sound Library* (as above) | CC0 1.0 | <https://opengameart.org/content/the-free-firearm-sound-library> |
-| the same files (falling stones), `assets/audio/sfx/bounce_*.wav` (a grenade landing), and the struck metal in `kill.wav` and `kill_head.wav` | rubberduck, *75 CC0 breaking / falling / hit sfx* | CC0 1.0 | <https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx> |
+| `assets/audio/sfx/bounce_*.wav` (a grenade landing), and the struck metal in `kill.wav` and `kill_head.wav` | rubberduck, *75 CC0 breaking / falling / hit sfx* | CC0 1.0 | <https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx> |
 
 All of these were changed: cut to single events, mixed to one channel, faded,
 filtered and levelled. `tools/make_sfx.py` holds every step and the exact

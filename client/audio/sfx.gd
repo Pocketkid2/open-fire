@@ -39,7 +39,7 @@ const RECORDED_SHOT_DB := 5.0
 ## is against the shot, for the lightest gun and for the heaviest.
 const PUNCH_DB_LIGHT := -8.0
 const PUNCH_DB_HEAVY := -3.0
-## A grenade up close is all crack and falling stones; from across the map only
+## A grenade up close is all crack and roar; from across the map only
 ## the boom arrives. Between these two distances one gives way to the other.
 const BLAST_NEAR := 25.0
 const BLAST_FAR := 65.0

@@ -13,7 +13,8 @@ source libraries unpacked somewhere (see CREDITS.md for where they come from):
         --footsteps /path/to/Fantozzi-footsteps/flac \
         --pieces /path/to/sfx_breaking_and_falling \
         --film-crashes /path/to/Red_Library_Crashes \
-        --film-explosions /path/to/Red_Library_Explosions
+        --film-glass /path/to/SSE_Library_GLASS \
+        --film-explosions /path/to/SSE_Library_EXPLOSIONS
 
 Any source left out is skipped, and the game synthesizes whatever has no file.
 The output is plain 16-bit mono .wav: these are short, and uncompressed sound
@@ -27,14 +28,15 @@ to a common loudness. The "_sup" takes are the close shot alone with its top
 and bottom filtered away, standing in for a suppressor.
 
 Blasts and windows are built up in layers the way film sound is: an old
-recording of the real thing for the body, something sharp and close laid over
-the start, and pieces coming down afterwards.
+recording of the real thing for the body, and under and over it whatever the
+old tape could not hold, which is the lowest and the highest part.
 """
 
 import argparse
 import array
 import math
 import os
+import random
 import re
 import subprocess
 import sys
@@ -241,36 +243,45 @@ def build_steps(folder, out_dir):
         print("step_%d  %.2f s from %s" % (i + 1, len(a) / RATE, f))
 
 
-# Windows. Each is a real window being smashed (an old film-library recording,
-# which has the weight of the pane but nothing above 9 kHz), a crisp close break
-# laid over the start of it for the edge, and pieces landing afterwards.
-# (film file, where it starts, close break, pieces, more pieces)
+# Windows. Each is thick glass: a real window being smashed (an old film-library
+# recording with the weight of the pane), a knock under the first instant, and
+# glass breaking close by, played slower so that the pieces are big. The last two
+# pieces land a little later.
+# (film file, where it starts, first break, second, third, last pieces)
 WINDOWS = [
-    ("R28-13", 8.55, 1, 2, 4),
-    ("R28-13", 12.63, 2, 4, 1),
-    ("R28-11", 0.68, 5, 3, 2),
-    ("R28-11", 4.50, 6, 1, 3),
-    ("R28-12", 7.68, 3, 2, 1),
+    ("R28-13", 8.55, (34.64, 2.6), (3.26, 0.76), (8.94, 0.5), (17.38, 0.7)),
+    ("R28-13", 12.63, (48.34, 1.7), (77.90, 1.0), (32.44, 0.48), (19.74, 0.98)),
+    ("R28-11", 0.68, (0.36, 1.4), (8.94, 0.5), (11.24, 1.3), (23.14, 0.66)),
+    ("R28-11", 4.50, (6.40, 0.9), (32.44, 0.48), (3.26, 0.76), (25.72, 0.6)),
+    ("R28-12", 7.68, (55.14, 1.0), (11.24, 1.3), (77.90, 1.0), (28.0, 0.74)),
 ]
-WINDOW_SECONDS = 1.9
-WINDOW_LUFS = -16.0
+# The tape the breaks come from, one after another: (start, seconds) above.
+WINDOW_BREAKS = "GLASBrk_Small_and_medium_glass_breaking"
+# (playback rate, low cut in Hz, seconds in, gain) of the four breaks.
+WINDOW_LAYERS = [(0.68, 80, 0.0, 0.95), (0.75, 100, 0.05, 0.7), (0.8, 150, 0.40, 0.42), (0.85, 400, 0.72, 0.28)]
+WINDOW_SECONDS = 2.0
+WINDOW_LOUDNESS = -11.5  # at its loudest moment, see write_to_momentary
 
-# Grenades. Each is a real explosion from the same library for the body, a rifle
-# shot slowed down for the crack at the front, a falling low note for the push of
-# air (the recordings hold little below 80 Hz) and stones coming back down.
-# (film file, where it starts, crack, stones, more stones)
+# Grenades. Each is a recording of a real grenade or charge, left close to how it
+# was made. The rest is there for what the old tape lost: a burst of noise for
+# the top, a falling low note for the push of air, the crack of a rifle at the
+# very front and a little of the ring of the place.
+# (film file, where it starts, crack)
 BLASTS = [
-    ("R09-47", 0.50, "Mosin Nagant/M_21P.wav", 1, 4),
-    ("R30-06", 9.78, "Nova/O_21P.wav", 2, 5),
-    ("R30-07", 12.58, "Mosin Nagant/M_21P.wav", 3, 7),
-    ("R30-06", 24.72, "Nova/O_21P.wav", 6, 8),
+    ("EXPLReal_Grenade_explodes", 0.05, "Mosin Nagant/M_21P.wav"),
+    ("EXPLReal_Hand_grenade", 0.78, "Nova/O_21P.wav"),
+    ("EXPLReal_Explosion_good", 0.11, "Tikka/W_29P.wav"),
+    ("EXPLReal_Dynamite", 0.07, "AK-47/C_28P.wav"),
 ]
 BLAST_SECONDS = 2.9
-BLAST_LUFS = -10.5
+# These recordings are stereo, and ffmpeg mixes them a little differently when it
+# changes the rate in the same step.
+THEN_MONO = "aformat=channel_layouts=stereo,aformat=channel_layouts=mono"
+BLAST_LOUDNESS = -7.5
 # From far off only the boom gets through, later and longer than the bang.
-FAR_BLASTS = [("R09-47", 0.50), ("R30-06", 9.78), ("R09-50", 1.43)]
+FAR_BLASTS = [("EXPLReal_Single_heavy_explosions_1", 0.03), ("EXPLReal_Heavy_explosions_2_takes", 5.23), ("EXPLReal_Incoming", 15.41)]
 FAR_BLAST_SECONDS = 3.6
-FAR_BLAST_LUFS = -17.0
+FAR_BLAST_LOUDNESS = -13.5
 
 # A grenade's body on the floor: (metal hit, gain of a stone knock under it)
 BOUNCES = [(2, 0.4), (4, 0.4), (5, 0.3), (6, 0.5)]
@@ -331,63 +342,177 @@ def lay(under, over, at, gain):
         under[start + j] += over[j] * gain
 
 
-def build_windows(films, pack, out_dir):
+def cut(folder, name, start, seconds, filters, speed=1.0):
+    """`seconds` of a recording, by the start of its name, from the first hard
+    edge after `start`. A `speed` under 1 makes it slower and lower together."""
+    names = [n for n in sorted(os.listdir(folder)) if n.startswith(name)]
+    if not names:
+        sys.exit("%s has no recording %s" % (folder, name))
+    chain = "aresample=%d," % RATE
+    if speed != 1.0:
+        chain += "asetrate=%d,aresample=%d," % (int(RATE * speed), RATE)
+    a = decode(os.path.join(folder, names[0]), max(start - 0.02, 0), seconds * speed + 0.06, chain + filters)
+    top = peak(a[: int(0.25 * RATE)])
+    first = next((k for k, x in enumerate(a) if abs(x) > top * 0.1), 0)
+    a = level(a[max(first - int(0.001 * RATE), 0) :][: int(seconds * RATE)])
+    return fade(a, 0.0, min(0.6, seconds * 0.4))
+
+
+def silence(seconds):
+    return array.array("f", [0.0]) * int(seconds * RATE)
+
+
+def shaped(a, gain_at):
+    """`a` with the gain that `gain_at` gives for every moment."""
+    return array.array("f", (x * gain_at(i / RATE) for i, x in enumerate(a)))
+
+
+def dense(a, drive):
+    """Pushed up against a ceiling, which is what makes a blast feel solid."""
+    k = 1 / math.tanh(drive)
+    return array.array("f", (math.tanh(x * drive) * k for x in a))
+
+
+def burst(seconds, rng, high, low, falls, dies, grit):
+    """Noise whose top falls from `high` to `low` Hz, broken up like gravel."""
+    out = silence(seconds)
+    l1 = l2 = slow = 0.0
+    gain = target = 1.0
+    left = 0
+    for i in range(len(out)):
+        t = i / RATE
+        cutoff = low + (high - low) * math.exp(-t / falls)
+        k = 1 - math.exp(-2 * math.pi * cutoff / RATE)
+        x = rng.uniform(-1, 1)
+        l1 += (x - l1) * k
+        l2 += (l1 - l2) * k
+        slow += (l2 - slow) * 0.004
+        if left <= 0:
+            target = 1.0 - grit * rng.random()
+            left = int(RATE * rng.uniform(0.002, 0.004 + 0.02 * min(t / 0.3, 1)))
+        left -= 1
+        gain += (target - gain) * 0.02
+        # Noise gets quieter as it narrows, so make up for that.
+        out[i] = (l2 - slow) * gain * math.sqrt(high / cutoff) * min(t / 0.0008, 1) * math.exp(-t / dies)
+    return level(out)
+
+
+def punch(seconds, high, low, falls, dies, warm, attack=0.002):
+    """The push of air: a note dropping from `high` to `low` Hz, with enough
+    overtones to be heard on small speakers."""
+    out = silence(seconds)
+    phase = 0.0
+    for i in range(len(out)):
+        t = i / RATE
+        phase += 2 * math.pi * (low + (high - low) * math.exp(-t / falls)) / RATE
+        out[i] = math.tanh(math.sin(phase) * warm) * min(t / attack, 1) * math.exp(-t / dies)
+    return level(out)
+
+
+def ring_out(a, seconds, wet, cutoff, before):
+    """`a` in a place: eight echoes feeding back into themselves, duller every
+    time round, then smeared. `before` is how long until the first comes back."""
+    n = len(a)
+    ring = array.array("f", [0.0]) * n
+    lead = int(before * RATE)
+    for delay in (0.0297, 0.0371, 0.0411, 0.0437, 0.0533, 0.0617, 0.0719, 0.0793):
+        m = int(delay * RATE * 1.6)
+        line = [0.0] * m
+        j = 0
+        back = 10 ** (-3 * m / RATE / seconds)
+        k = 1 - math.exp(-2 * math.pi * cutoff / RATE)
+        y = 0.0
+        for i in range(lead, n):
+            v = line[j]
+            y += (v - y) * k
+            line[j] = a[i - lead] + y * back
+            j = j + 1 if j + 1 < m else 0
+            ring[i] += v
+    for delay in (0.0051, 0.0017):
+        m = int(delay * RATE)
+        line = [0.0] * m
+        j = 0
+        for i in range(n):
+            v = line[j]
+            x = ring[i]
+            y = v - 0.6 * x
+            line[j] = x + 0.6 * y
+            ring[i] = y
+            j = j + 1 if j + 1 < m else 0
+    top = peak(ring)
+    dry = peak(a)
+    return array.array("f", (x + w / top * dry * wet for x, w in zip(a, ring)))
+
+
+def momentary(path):
+    """The loudest 0.4 s of a file, in LUFS. For something that is over so soon
+    this says more than the loudness of the whole."""
+    log = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-nostats", "-i", path, "-af", "adelay=500,apad=pad_dur=0.5,ebur128", "-f", "null", "-"],
+        capture_output=True,
+        check=True,
+    ).stderr.decode("utf-8", "replace")
+    return max(float(x) for x in re.findall(r"M:\s*(-?[0-9.]+)", log))
+
+
+def write_to_momentary(path, a, target):
+    """Writes `a` with its loudest moment at `target` LUFS. Rounding the peaks
+    off changes the loudness again, so it is measured and corrected a few times."""
+    a = level(a)
+    drive = 1.0
+    for _ in range(7):
+        if drive > 0.92:
+            out = array.array("f", (math.tanh(x * drive) * 0.92 for x in a))
+        else:
+            out = array.array("f", (x * drive for x in a))
+        write_wav(path, out)
+        found = momentary(path)
+        if abs(found - target) < 0.25:
+            break
+        drive = min(drive * 10 ** ((target - found) / 20 * (1.0 if drive < 1.2 else 1.6)), 6.0)
+    print("%s  %.2f s, %.1f LUFS at its loudest" % (os.path.basename(path), len(out) / RATE, found))
+
+
+def build_windows(films, tapes, out_dir):
     """Windows breaking: glass_1.wav and up."""
-
-    def piece(kind, n, cut):
-        return close_up(os.path.join(pack, "bfh1_glass_%s_%02d.ogg" % (kind, n)), "aresample=%d,highpass=f=%d" % (RATE, cut))
-
-    for i, (number, start, crisp, fall, fall2) in enumerate(WINDOWS):
-        body = film(films, number, start, WINDOW_SECONDS, "aresample=%d,highpass=f=110,treble=g=5:f=5000" % RATE)
-        a = array.array("f", [0.0] * int(WINDOW_SECONDS * RATE))
-        for j, x in enumerate(body):
-            t = j / RATE
-            a[j] = x * (0.45 * math.exp(-t / 0.12) + 0.55 * math.exp(-t / 0.55))
-        lay(a, piece("breaking", crisp, 150), 0.0, 0.8)
-        lay(a, piece("falling", fall, 700), 0.30, 0.45)
-        lay(a, piece("falling", fall2, 900), 0.72, 0.3)
-        fade(a, 0.001, 0.6)
-        a, drive = to_loudness(a, WINDOW_LUFS, 3.0)
-        write_wav(os.path.join(out_dir, "glass_%d.wav" % (i + 1)), a)
-        print("glass_%d  %.2f s, drive %.2f, %.1f LUFS, peak %.2f" % (i + 1, len(a) / RATE, drive, lufs(a), peak(a)))
+    for i, (number, start, *breaks) in enumerate(WINDOWS):
+        a = silence(WINDOW_SECONDS)
+        body = film(films, number, start, 1.8, "aresample=%d,highpass=f=70,bass=g=5:f=180" % RATE)
+        lay(a, shaped(dense(body, 2.2), lambda t: 0.6 * math.exp(-t / 0.16) + 0.45 * math.exp(-t / 0.6)), 0.0, 0.75)
+        lay(a, punch(0.3, 210, 95, 0.02, 0.05, 1.4), 0.0, 0.35)
+        for (at, seconds), (speed, low_cut, when, gain) in zip(breaks, WINDOW_LAYERS):
+            lay(a, cut(tapes, WINDOW_BREAKS, at, seconds / speed, "highpass=f=%d" % low_cut, speed), when, gain)
+        fade(a, 0.0003, 0.7)
+        write_to_momentary(os.path.join(out_dir, "glass_%d.wav" % (i + 1)), a, WINDOW_LOUDNESS)
 
 
-def build_blasts(films, lib, pack, out_dir):
-    """Grenades going off: explosion_1.wav and up, explosion_far_1.wav and
-    up from a distance, and bounce_1.wav and up for the grenade landing."""
-
-    def stones(n):
-        return close_up(os.path.join(pack, "bfh1_rock_falling_%02d.ogg" % n), "aresample=%d,highpass=f=350" % RATE)
-
-    n = int(BLAST_SECONDS * RATE)
-    for i, (number, start, crack_file, fall, fall2) in enumerate(BLASTS):
-        body = film(films, number, start, BLAST_SECONDS, "aresample=%d,highpass=f=35,bass=g=4:f=110,treble=g=5:f=3500" % RATE)
-        a = array.array("f", [0.0] * n)
-        phase = 0.0
-        for j in range(n):
-            t = j / RATE
-            # Most of it is over in a third of a second; the rest rolls away.
-            x = body[j] if j < len(body) else 0.0
-            a[j] = x * (0.85 * math.exp(-t / 0.17) + 0.42 * math.exp(-t / 0.95))
-            phase += 2.0 * math.pi * (36.0 + 62.0 * math.exp(-t / 0.06)) / RATE
-            a[j] += math.sin(phase) * min(t / 0.004, 1.0) * math.exp(-t / 0.2) * 0.45
+def build_blasts(tapes, lib, out_dir):
+    """Grenades going off: explosion_1.wav and up, and explosion_far_1.wav and
+    up from a distance."""
+    for i, (name, start, crack_file) in enumerate(BLASTS):
+        a = silence(BLAST_SECONDS)
+        body = cut(tapes, name, start, 2.8, "highpass=f=38,bass=g=4:f=95,treble=g=9:f=2800")
+        lay(a, shaped(dense(body, 1.8), lambda t: 0.7 * math.exp(-t / 0.4) + 0.5 * math.exp(-t / 1.4)), 0.0, 1.0)
+        lay(a, burst(0.25, random.Random(500 + i), 15000, 3000, 0.03, 0.03, 0.2), 0.0, 0.4)
+        lay(a, punch(0.8, 130, 45, 0.045, 0.18, 1.3), 0.0, 0.45)
         path = os.path.join(lib, crack_file)
         at = onsets(path)
-        slow = int(RATE * 0.72)
-        crack = decode(path, at[i % len(at)] - 0.003, 0.4, "aresample=%d,asetrate=%d,aresample=%d,highpass=f=60,treble=g=7:f=3000" % (RATE, slow, RATE))
-        fade(crack, 0.0005, 0.3)
-        lay(a, level(crack), 0.0, 0.95)
-        # The very edge of it, at full speed: this is what makes it sound close.
-        edge = decode(path, at[(i + 1) % len(at)] - 0.003, 0.09, "aresample=%d,highpass=f=1200,treble=g=6:f=5000" % RATE)
-        fade(edge, 0.0005, 0.07)
-        lay(a, level(edge), 0.0, 0.85)
-        lay(a, stones(fall), 0.34, 0.24)
-        lay(a, stones(fall2), 0.8, 0.17)
-        fade(a, 0.0005, 1.1)
-        a, drive = to_loudness(a, BLAST_LUFS, 4.5)
-        write_wav(os.path.join(out_dir, "explosion_%d.wav" % (i + 1)), a)
-        print("explosion_%d  drive %.2f, %.1f LUFS, peak %.2f" % (i + 1, drive, lufs(a), peak(a)))
+        crack = decode(path, at[i % len(at)] - 0.003, 0.1, "aresample=%d,%s,highpass=f=1500,treble=g=6:f=4500" % (RATE, THEN_MONO))
+        lay(a, level(fade(crack, 0.0004, 0.064)), 0.0, 0.5)
+        a = fade(ring_out(a, 1.2, 0.10, 1800, 0.035), 0.0003, 1.2)
+        write_to_momentary(os.path.join(out_dir, "explosion_%d.wav" % (i + 1)), a, BLAST_LOUDNESS)
 
+    for i, (name, start) in enumerate(FAR_BLASTS):
+        a = silence(FAR_BLAST_SECONDS)
+        body = cut(tapes, name, start, 3.5, "highpass=f=35,bass=g=6:f=90,lowpass=f=1100,lowpass=f=1700")
+        lay(a, shaped(body, lambda t: min(t / 0.01, 1) * (0.6 * math.exp(-t / 0.3) + 0.45 * math.exp(-t / 1.1))), 0.0, 1.0)
+        lay(a, punch(2.0, 85, 34, 0.09, 0.45, 1.5, 0.008), 0.0, 0.6)
+        a = fade(ring_out(a, 2.6, 0.30, 600, 0.06), 0.001, 1.5)
+        write_to_momentary(os.path.join(out_dir, "explosion_far_%d.wav" % (i + 1)), a, FAR_BLAST_LOUDNESS)
+
+
+def build_bounces(pack, out_dir):
+    """A grenade landing: bounce_1.wav and up."""
     for i, (hit, knock) in enumerate(BOUNCES):
         a = close_up(os.path.join(pack, "bfh1_metal_hit_%02d.ogg" % hit), "aresample=%d,highpass=f=180,lowpass=f=9000" % RATE)
         a = a[: int(0.32 * RATE)]
@@ -395,18 +520,6 @@ def build_blasts(films, lib, pack, out_dir):
         fade(a, 0.0005, 0.2)
         write_wav(os.path.join(out_dir, "bounce_%d.wav" % (i + 1)), level(a, 0.85))
         print("bounce_%d  %.2f s" % (i + 1, len(a) / RATE))
-
-    n = int(FAR_BLAST_SECONDS * RATE)
-    for i, (number, start) in enumerate(FAR_BLASTS):
-        body = film(films, number, start, FAR_BLAST_SECONDS, "aresample=%d,highpass=f=35,bass=g=6:f=90,lowpass=f=900,lowpass=f=1400" % RATE)
-        a = array.array("f", [0.0] * n)
-        for j, x in enumerate(body):
-            t = j / RATE
-            a[j] = x * min(t / 0.012, 1.0) * (0.55 * math.exp(-t / 0.3) + 0.5 * math.exp(-t / 1.1))
-        fade(a, 0.001, 1.5)
-        a, drive = to_loudness(a, FAR_BLAST_LUFS, 3.0)
-        write_wav(os.path.join(out_dir, "explosion_far_%d.wav" % (i + 1)), a)
-        print("explosion_far_%d  drive %.2f, %.1f LUFS, peak %.2f" % (i + 1, drive, lufs(a), peak(a)))
 
 
 def build_kills(pack, out_dir):
@@ -449,8 +562,9 @@ def main():
     ap.add_argument("--rifle-bolt", help="30-06_bolt.wav from Gary's Handling Guns")
     ap.add_argument("--footsteps", help="the flac folder of Fantozzi's footsteps (the stone ones are used)")
     ap.add_argument("--pieces", help="the folder of rubberduck's 75 CC0 breaking / falling / hit sfx")
-    ap.add_argument("--film-crashes", help="a folder with the Red Library Crashes recordings (flac); needs --pieces")
-    ap.add_argument("--film-explosions", help="a folder with the Red Library Explosions recordings (flac); needs --pieces and --firearms")
+    ap.add_argument("--film-crashes", help="a folder with the Red Library Crashes recordings (flac); needs --film-glass")
+    ap.add_argument("--film-glass", help="a folder with the SSE Library GLASS recordings (wav); needs --film-crashes")
+    ap.add_argument("--film-explosions", help="a folder with the SSE Library EXPLOSIONS recordings (wav); needs --firearms")
     ap.add_argument("--out", default=os.path.join(here, "..", "assets", "audio", "sfx"))
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
@@ -460,10 +574,11 @@ def main():
         build_steps(args.footsteps, args.out)
     if args.pieces:
         build_kills(args.pieces, args.out)
-    if args.film_crashes and args.pieces:
-        build_windows(args.film_crashes, args.pieces, args.out)
-    if args.film_explosions and args.pieces and args.firearms:
-        build_blasts(args.film_explosions, args.firearms, args.pieces, args.out)
+        build_bounces(args.pieces, args.out)
+    if args.film_crashes and args.film_glass:
+        build_windows(args.film_crashes, args.film_glass, args.out)
+    if args.film_explosions and args.firearms:
+        build_blasts(args.film_explosions, args.firearms, args.out)
     build_handling(
         {"handgun_reload": args.handgun_reload, "shotgun_rack": args.shotgun_rack, "rifle_bolt": args.rifle_bolt},
         args.out,
