@@ -1522,6 +1522,38 @@ func _test_figure() -> void:
 		Hitbox.test(Vector3.ZERO, 0.0, Vector3(0.0, y, 5.0), Vector3(0.0, y, -5.0))
 		zones.append(Hitbox.hit_zone)
 	check(zones == [Hitbox.ZONE_LEGS, Hitbox.ZONE_TORSO], "a shot just under the belt hits the legs, one just over it the torso")
+	# The arms are thicker than most guns, so they have to run under them.
+	var most := [0.0, 0.0] # of the action, of the barrel
+	var worst := ["", ""]
+	for id: int in WeaponDB.primaries + WeaponDB.sidearms:
+		var mods := WeaponDB.default_mods(id)
+		var def := WeaponDB.get_def(id, mods)
+		var figure := CharacterModel.new()
+		root.add_child(figure)
+		figure.set_weapon(id, mods)
+		for i in 40:
+			figure.apply(DT, Vector3.ZERO, Vector3.ZERO, 0.0, 0.0, ground, 0.0, true)
+		var muzzle: Vector3 = figure._gun.get_node("Muzzle").position
+		var front := 0.09 - def.body_size.z
+		var points: Array[Array] = [[], []]
+		for i in 24:
+			points[1].append(Vector3(muzzle.x, muzzle.y, lerpf(front, muzzle.z, i / 23.0)))
+			for x: float in [-0.35, 0.0, 0.35]:
+				for y: float in [0.35, 0.6, 0.85]:
+					points[0].append(Vector3(x * def.body_size.x, y * def.body_size.y, lerpf(0.07, front, i / 23.0)))
+		for part in 2:
+			var buried := 0
+			for p: Vector3 in points[part]:
+				var at: Vector3 = figure._gun.global_transform * p
+				buried += int(figure._arms.any(func(arm: Node3D) -> bool:
+					var q := arm.global_transform.affine_inverse() * at
+					return absf(q.x) < CharacterModel.ARM_WIDTH * 0.5 and absf(q.z) < CharacterModel.ARM_WIDTH * 0.5 and q.y < 0.05 and q.y > -CharacterModel.ARM))
+			var share := float(buried) / points[part].size()
+			if share > most[part]:
+				most[part] = share
+				worst[part] = def.display_name
+		figure.free()
+	check(most[0] < 0.1 and most[1] == 0.0, "guns lie on the arms, not in them: at most %d%% of an action (%s) and %d%% of a barrel is inside one" % [roundi(most[0] * 100.0), worst[0], roundi(most[1] * 100.0)])
 
 
 ## Plays hands on a Mac: every click made with Ctrl held is reported as a right

@@ -39,6 +39,13 @@ const LONG_GUN_TWIST := -0.7
 ## are drawn shorter to make up the rest.
 const CROUCH_SPLIT := 0.85
 const HAND_REACH := ARM * 0.96
+## A gun lies on top of the arms, as it does in first person: arms this thick
+## would swallow it if they pointed straight at it. The grip, a magazine or a
+## stock may be inside an arm; the action and the barrel are not. This is how
+## far the top of an arm comes above what its hand holds.
+const GRIP_SUNK := 0.045
+const SUPPORT_SUNK := 0.0
+const HAND_HIGHEST := -0.03 ## above the grip, while reloading
 
 ## Everyone looks the same: one face colour and one dark uniform. What tells
 ## a teammate from an enemy is the name over a teammate's head.
@@ -84,6 +91,7 @@ const THROW_TIME := 0.5
 var _long_gun := true
 var _mount_rest := Vector3(0.06, -0.06, -0.4)
 var _grip := Vector3(0.0, -0.05, 0.03)
+var _support_sunk := 0.0
 var _support := Vector3(-0.01, 0.0, 0.0)
 var _support_want := 0.4 # metres ahead of the grip
 var _support_min := 0.2
@@ -206,7 +214,8 @@ func set_weapon(id: int, mods := 0) -> void:
 	var body_front := def.body_size.z - 0.09
 	_twist = LONG_GUN_TWIST if _long_gun else 0.0
 	if _long_gun:
-		_mount_rest = Vector3(0.06, -0.06, 0.0)
+		_mount_rest = Vector3(0.06, 0.03, 0.0)
+		_support_sunk = SUPPORT_SUNK
 		_support = Vector3(-0.012, def.body_size.y * 0.1 - 0.035, 0.0)
 		var tube := def.mag_dims.z > def.mag_dims.y * 2.0
 		_support_min = 0.12 if tube else body_front * 0.42 + def.mag_dims.z * 0.5 + 0.06
@@ -217,8 +226,9 @@ func set_weapon(id: int, mods := 0) -> void:
 			_support_want = -hold.z
 			_support_min = minf(_support_min, _support_want)
 	else:
-		# A knife is held low in the right hand alone.
-		_mount_rest = Vector3(0.2, -0.16, 0.0) if _melee else Vector3(0.0, -0.02, 0.0)
+		# A knife is held low in the right hand alone, in the middle of the fist.
+		_mount_rest = Vector3(0.2, -0.16, 0.0) if _melee else Vector3(0.0, 0.08, 0.0)
+		_support_sunk = GRIP_SUNK
 		_support = Vector3(-0.03, -0.06, 0.03)
 		_support_min = 0.0
 		_support_want = 0.0
@@ -227,7 +237,7 @@ func set_weapon(id: int, mods := 0) -> void:
 	var shoulder := Basis(Vector3.UP, _twist) * Vector3(SHOULDER_X, SHOULDER_Y, 0.0)
 	var grip := Vector3(0.0, SHOULDER_Y, 0.0) + _mount_rest + _grip
 	var flat := Vector2(grip.x - shoulder.x, grip.y - shoulder.y).length_squared()
-	_mount_rest.z = shoulder.z - sqrt(maxf(HAND_REACH * HAND_REACH - flat, 0.01)) - _grip.z
+	_mount_rest.z = shoulder.z - sqrt(maxf(_reach_squared(_under(GRIP_SUNK)) - flat, 0.01)) - _grip.z
 	_gun_mount.position = _mount_rest
 	_pose_arms()
 
@@ -388,7 +398,8 @@ func _pose_arms() -> void:
 	var gun := _aim_pivot.transform * _gun_mount.transform
 	var left := turn * Vector3(-SHOULDER_X, SHOULDER_Y, 0.0)
 	var right := turn * Vector3(SHOULDER_X, SHOULDER_Y, 0.0)
-	_point(1, right, gun * _grip)
+	var up := gun.basis.y
+	_point(1, right, gun * _grip, up, 0.0 if _melee else _under(GRIP_SUNK))
 	if _throw_t > 0.0:
 		# Back over the shoulder, then forward and through.
 		var u := 1.0 - _throw_t / THROW_TIME
@@ -399,7 +410,8 @@ func _pose_arms() -> void:
 		# Down on the ledge, a little out to the side.
 		var plant := Vector3(-0.3, -1.0, -0.25).normalized()
 		var held := gun * _support - left
-		_point(0, left, left + held.normalized().lerp(plant, smoothstep(0.0, 1.0, _vault)) * HAND_REACH)
+		var gone := smoothstep(0.0, 1.0, _vault)
+		_point(0, left, left + held.normalized().lerp(plant, gone) * HAND_REACH, up.lerp(Vector3.ZERO, gone), _under(_support_sunk) * (1.0 - gone))
 		return
 	if _melee:
 		_point(0, left, left + Vector3(-0.07, -1.0, -0.13) * HAND_REACH)
@@ -411,21 +423,47 @@ func _pose_arms() -> void:
 	var along := gun.basis * Vector3.FORWARD
 	var rel := origin - left
 	var b := along.dot(rel)
-	var disc := b * b - (rel.length_squared() - HAND_REACH * HAND_REACH)
+	var under := _under(_support_sunk)
+	var disc := b * b - (rel.length_squared() - _reach_squared(under))
 	var far := -b + sqrt(disc) if disc > 0.0 else _support_min
 	var hold := origin + along * clampf(far, _support_min, maxf(_support_want, _support_min))
 	if _reload_t > 0.0:
 		var p := _reload_t / _reload_time
-		hold = hold.lerp(gun * _reload.hand, smoothstep(0.0, 0.08, p) * (1.0 - smoothstep(0.94, 1.0, p)))
-	_point(0, left, hold)
+		var busy := smoothstep(0.0, 0.08, p) * (1.0 - smoothstep(0.94, 1.0, p))
+		# It works from below, even at a handle up on the side.
+		var hand := _reload.hand
+		hand.y = minf(hand.y, HAND_HIGHEST)
+		hold = hold.lerp(gun * hand, busy)
+		under = lerpf(under, _under(GRIP_SUNK), busy)
+	_point(0, left, hold, up, under)
 
 
-## Aim arm `i` from its shoulder at `target`. The arm is stiff, so the hand
-## lands on the target only when that is an arm's length away.
-func _point(i: int, shoulder: Vector3, target: Vector3) -> void:
+## How far below what it holds the middle of an arm runs, when its top is `sunk`
+## above that.
+static func _under(sunk: float) -> float:
+	return ARM_WIDTH * 0.5 - sunk
+
+
+## The square of how far from the shoulder something is that lies `under` above
+## the end of a straight arm.
+static func _reach_squared(under: float) -> float:
+	return HAND_REACH * HAND_REACH + under * under
+
+
+## Aim arm `i` from its shoulder at `target`, or, given which way is `up`, so
+## that it passes `under` below it. The arm is stiff, so the hand lands on the
+## target only when that is an arm's length away.
+func _point(i: int, shoulder: Vector3, target: Vector3, up := Vector3.ZERO, under := 0.0) -> void:
 	var to := target - shoulder
+	# Flat side up, so that what it carries lies on it.
+	var across := Vector3.RIGHT
+	var side := to.cross(up)
+	if side.length_squared() > 0.0001:
+		side = side.normalized()
+		to = to.rotated(side, -asin(clampf(under / to.length(), 0.0, 0.9)))
+		across = across.lerp(side, minf(up.length(), 1.0))
 	var y := -to.normalized() if to.length_squared() > 0.000001 else Vector3.UP
-	var x := Vector3.RIGHT - y * y.dot(Vector3.RIGHT)
+	var x := across - y * y.dot(across)
 	x = x.normalized() if x.length_squared() > 0.0001 else Vector3.FORWARD
 	_arms[i].transform = Transform3D(Basis(x, y, x.cross(y)), shoulder)
 
