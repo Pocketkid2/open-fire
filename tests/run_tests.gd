@@ -29,6 +29,7 @@ func _run() -> void:
 	_test_hitboxes()
 	_test_weapons()
 	_test_attachments()
+	_test_ballistics()
 	_test_ammo_drops()
 	_test_melee()
 	_test_grenades()
@@ -46,6 +47,7 @@ func _run() -> void:
 	_test_determinism()
 	_test_serialization()
 	_test_navigation()
+	await _test_transport()
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(_failed)
 
@@ -301,6 +303,91 @@ func _test_attachments() -> void:
 	PlayerSim.step(st, c, _probe, DT, 0, shots)
 	run(st, int(WeaponDB.get_def(revolver).reload_time * 60.0) + 3)
 	check(st.ammo_b == WeaponDB.get_def(revolver).mag_size, "a revolver reloads to its cylinder and no more (%d)" % st.ammo_b)
+
+
+## Fly one bullet level from 50 m up and report [metres fallen, seconds taken]
+## when it has covered `metres` of ground.
+func _fly(id: int, metres: float, mods := 0, aim_up := 0.0) -> Array[float]:
+	var ev := ShotEvent.new()
+	ev.origin = Vector3(0.0, 50.0, 0.0)
+	ev.dir = Vector3(0.0, aim_up, -metres).normalized()
+	ev.weapon = id
+	ev.mods = mods
+	var b := Projectile.from_shot(ev, 0, 0, 0.0)
+	for i in 400:
+		b.advance(DT)
+		if b.dead:
+			break
+		b.distance += b.seg_from.distance_to(b.seg_to)
+		if -b.seg_to.z >= metres:
+			var f := inverse_lerp(-b.seg_from.z, -b.seg_to.z, metres)
+			return [50.0 - lerpf(b.seg_from.y, b.seg_to.y, f), (i + f) * DT]
+	return [-1.0, -1.0]
+
+
+func _test_ballistics() -> void:
+	print("ballistics")
+	var dmr := WeaponDB.find("Longreach DMR")
+	var carbine := WeaponDB.find("Kestrel Carbine")
+	var smg := WeaponDB.find("Wasp SMG")
+	var shotgun := WeaponDB.find("Bramble Shotgun")
+	var order: Array[int] = [dmr, carbine, smg, shotgun]
+	var speeds: Array[float] = []
+	for id in order:
+		speeds.append(WeaponDB.get_def(id).muzzle_velocity)
+	check(speeds[0] > speeds[1] and speeds[1] > speeds[2] and speeds[2] > speeds[3],
+			"bullet speed: marksman rifle %d > carbine %d > SMG %d > shotgun %d m/s" % [speeds[0], speeds[1], speeds[2], speeds[3]])
+	var seen := {}
+	var slowest := shotgun
+	var guns := WeaponDB.primaries + WeaponDB.sidearms
+	for id in guns:
+		var def := WeaponDB.get_def(id)
+		seen[def.muzzle_velocity] = true
+		if def.muzzle_velocity < WeaponDB.get_def(slowest).muzzle_velocity:
+			slowest = id
+		if def.bullet_gravity <= 0.0:
+			slowest = -1
+	check(seen.size() == guns.size(), "all %d guns fire at different speeds" % guns.size())
+	check(slowest == shotgun, "the shotgun's is the slowest, and every gun's bullets fall")
+
+	# One bullet, fired level.
+	var def := WeaponDB.get_def(carbine)
+	var at50 := _fly(carbine, 50.0)
+	var at100 := _fly(carbine, 100.0)
+	check(near(at100[1], 100.0 / def.muzzle_velocity, 0.001), "a carbine bullet takes %.0f ms to fly 100 m" % (at100[1] * 1000.0))
+	check(at100[0] > 0.2 and near(at100[0], def.drop_at(100.0), 0.01), "and lands %.0f cm low (drop_at says %.0f)" % [at100[0] * 100.0, def.drop_at(100.0) * 100.0])
+	check(at100[0] > at50[0] * 3.5 and at50[0] > 0.0, "drop grows with the square of distance (%.0f cm at 50 m)" % (at50[0] * 100.0))
+	var low: Array[float] = []
+	var late: Array[float] = []
+	for id in order:
+		var flown := _fly(id, 60.0)
+		low.append(flown[0])
+		late.append(flown[1])
+	check(low[0] < low[1] and low[1] < low[2] and low[2] < low[3], "at 60 m the slower the bullet the lower it lands (%.0f, %.0f, %.0f, %.0f cm)" % [low[0] * 100.0, low[1] * 100.0, low[2] * 100.0, low[3] * 100.0])
+	check(late[0] < late[1] and late[1] < late[2] and late[2] < late[3], "and the later it arrives (%.0f, %.0f, %.0f, %.0f ms)" % [late[0] * 1000.0, late[1] * 1000.0, late[2] * 1000.0, late[3] * 1000.0])
+	var barrel := WeaponDB.find_attachment("Long Barrel")
+	if barrel != null and WeaponDB.fits(def, barrel):
+		var mods := WeaponDB.with_mod(0, barrel.slot, barrel.index)
+		check(_fly(carbine, 100.0, mods)[0] < at100[0], "a long barrel flattens it (%.0f cm at 100 m)" % (_fly(carbine, 100.0, mods)[0] * 100.0))
+	else:
+		check(false, "the carbine takes a long barrel")
+
+	# What that means for a shot at a head 100 m away, level with the barrel.
+	var feet := Vector3(0.0, 50.0 - Hitbox.head_y(0.0), -100.0)
+	var zone := func(aim_up: float) -> int:
+		var ev := ShotEvent.new()
+		ev.origin = Vector3(0.0, 50.0, 0.0)
+		ev.dir = Vector3(0.0, aim_up, -100.0).normalized()
+		ev.weapon = carbine
+		var b := Projectile.from_shot(ev, 0, 0, 0.0)
+		for i in 60:
+			b.advance(DT)
+			if Hitbox.test(feet, 0.0, b.seg_from, b.seg_to) >= 0.0:
+				return Hitbox.hit_zone
+		return -1
+	check(zone.call(0.0) != Hitbox.ZONE_HEAD, "aimed dead on, the bullet passes under the head")
+	check(zone.call(def.drop_at(100.0)) == Hitbox.ZONE_HEAD, "held over by the drop, it hits the head")
+	check(WeaponDB.get_def(WeaponDB.melee_id).bullet_gravity == 0.0, "a knife swing does not fall")
 
 
 func _test_ammo_drops() -> void:
@@ -602,6 +689,53 @@ func _test_server_rules() -> void:
 		put.call(a, Vector3(-46, 0, 30), east)
 		blast.call(behind)
 		check(b.state.health == PlayerState.MAX_HEALTH, "solid cover stops the blast completely")
+
+	# --- points
+	var gun_id: int = WeaponDB.primaries[0]
+	var fresh := func() -> void:
+		put.call(a, Vector3(-46, 0, 0), east)
+		put.call(mate, Vector3(-46, 0, 4), east)
+		put.call(b, Vector3(-40, 0, 0), -east)
+		for p: ServerPlayer in [a, b, mate]:
+			p.score = 0
+			p.hurt_by.clear()
+	var hit := func(victim: ServerPlayer, by: ServerPlayer, amount: int) -> void:
+		srv._damage(victim, by, amount, Hitbox.ZONE_TORSO, gun_id)
+	fresh.call()
+	var team_before: int = srv.scores[a.team]
+	hit.call(b, mate, 60)
+	hit.call(b, a, 40)
+	check(not b.state.alive and a.score == 100, "a kill is worth 100 points (%d)" % a.score)
+	check(mate.score == 60, "whoever took 60 of the health first gets a 60 point assist (%d)" % mate.score)
+	check(b.score == 0 and srv.scores[a.team] == team_before + 1, "the victim gets nothing and the team gets its point")
+	fresh.call()
+	hit.call(b, mate, 95)
+	hit.call(b, a, 5)
+	check(mate.score == GameServer.ASSIST_MAX and a.score == 100, "an assist never reaches a kill's worth (%d)" % mate.score)
+	fresh.call()
+	hit.call(b, mate, 3)
+	hit.call(b, a, 97)
+	check(mate.score == GameServer.ASSIST_MIN, "and a graze still counts for something (%d)" % mate.score)
+	fresh.call()
+	hit.call(b, a, 30)
+	hit.call(b, a, 70)
+	check(a.score == 100, "the killer is not also given an assist on their own kill")
+	fresh.call()
+	hit.call(b, mate, 50)
+	b.healed(25, b.state.health)
+	b.state.health += 25
+	hit.call(b, a, 75)
+	check(mate.score == 25, "health that came back no longer counts towards an assist (%d)" % mate.score)
+	fresh.call()
+	hit.call(b, mate, 50)
+	b.healed(50, b.state.health)
+	b.state.health += 50
+	hit.call(b, a, 100)
+	check(mate.score == 0, "and a wound that healed completely earns nothing")
+	fresh.call()
+	hit.call(b, mate, 50)
+	hit.call(b, b, 50)
+	check(not b.state.alive and mate.score == 50 and b.score == 0 and a.score == 0, "hurt someone who then kills themselves and the assist is still yours")
 
 	# --- who may join
 	var hello := func(peer: int, protocol: int, build: String) -> void:
@@ -965,3 +1099,56 @@ func _test_navigation() -> void:
 		var q := _map.closest_nav_point(h)
 		if q.distance_to(h) > 1.2:
 			check(false, "hotspot %s is off the navmesh (nearest %s)" % [h, q])
+
+
+# ---------------------------------------------------------------- transport
+
+## A real connection over the loopback device. ENet's own congestion throttle
+## must be off at both ends, or it drops inputs and snapshots in long runs.
+func _test_transport() -> void:
+	print("transport")
+	var port := 27990 + OS.get_process_id() % 9
+	var host := NetTransport.new()
+	var guest := NetTransport.new()
+	root.add_child(host)
+	root.add_child(guest)
+	var joined := [0]
+	var got := [0]
+	host.peer_connected.connect(func(id: int) -> void: joined[0] = id)
+	host.packet.connect(func(_from: int, _data: PackedByteArray) -> void: got[0] += 1)
+	if host.host(port, 4) != OK or guest.join("127.0.0.1", port) != OK:
+		check(false, "could not open a loopback connection on port %d" % port)
+		return
+	var up := [false]
+	guest.connected.connect(func() -> void: up[0] = true)
+	for i in 180:
+		host.poll()
+		guest.poll()
+		if joined[0] != 0 and up[0]:
+			break
+		await physics_frame
+	check(joined[0] != 0 and up[0], "a client connects over loopback")
+	if joined[0] == 0 or not up[0]:
+		return
+	# Give the setting time to reach the other end, with traffic flowing.
+	var sent := 0
+	for i in 60:
+		for k in 4:
+			guest.send(NetTransport.SERVER_PEER, PackedByteArray([1, 2, 3, 4]), false)
+			sent += 1
+		guest.flush()
+		host.poll()
+		guest.poll()
+		await physics_frame
+	for i in 10:
+		host.poll()
+		await physics_frame
+	var ends := [guest._peer.get_peer(NetTransport.SERVER_PEER), host._peer.get_peer(joined[0])]
+	for link: ENetPacketPeer in ends:
+		check(link.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE_DECELERATION) == 0, "the packet throttle can never fall")
+		check(link.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE) == ENetPacketPeer.PACKET_THROTTLE_SCALE, "and it is fully open")
+	check(got[0] == sent, "every unreliable packet arrives (%d of %d)" % [got[0], sent])
+	guest.close()
+	host.close()
+	guest.queue_free()
+	host.queue_free()

@@ -1,14 +1,14 @@
 class_name DroppedGun
 extends Node3D
 ## The weapon a fallen player was holding, lying where it landed. It marks
-## the spot where their ammunition can be picked up.
+## the spot where their ammunition can be picked up; nothing floats over it,
+## the offer appears on the HUD once you are close enough to take it.
 ##
 ## Like Ragdoll it is decoration on the machine drawing it: one rigid box on
 ## the ragdoll physics layer, touching only the world. The pickup itself is an
 ## AmmoDrop the server owns, at the spot the player died.
 
 const SINK := 1.0
-const MARKER := "AMMO"
 ## How long one lasts when there is no ammunition drop to keep it there.
 const LIFE_ALONE := 12.0
 
@@ -16,7 +16,6 @@ var drop_id := 0
 
 var _body: RigidBody3D
 var _holder: Node3D
-var _tag: Label3D
 var _prev := Transform3D.IDENTITY
 var _curr := Transform3D.IDENTITY
 var _age := 0.0
@@ -61,34 +60,6 @@ func build(def: WeaponDef, xf: Transform3D, vel: Vector3) -> void:
 	_prev = xf
 	_curr = xf
 
-	_tag = new_tag()
-	_tag.visible = false
-	add_child(_tag)
-
-
-## The floating label. Also drawn once while joining (GameClient._prewarm), so
-## the first weapon on the ground does not stall a frame building its shader
-## and its letters.
-static func new_tag() -> Label3D:
-	var tag := Label3D.new()
-	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	tag.fixed_size = true
-	tag.pixel_size = 0.0009
-	tag.font_size = 26
-	tag.outline_size = 8
-	tag.modulate = UiKit.ACCENT
-	tag.text = MARKER
-	return tag
-
-
-## Text shown floating over the gun; empty hides it.
-func set_marker(text: String) -> void:
-	if _tag == null:
-		return
-	_tag.visible = text != "" and _leaving < 0.0
-	if _tag.visible:
-		_tag.text = text
-
 
 func resting_position() -> Vector3:
 	return _holder.global_position if _holder else global_position
@@ -99,8 +70,6 @@ func remove() -> void:
 	if _leaving >= 0.0:
 		return
 	_leaving = 0.0
-	if _tag:
-		_tag.visible = false
 	if _body:
 		_body.queue_free()
 		_body = null
@@ -132,5 +101,3 @@ func _process(delta: float) -> void:
 		return
 	if _body != null and not _body.sleeping:
 		_holder.transform = _prev.interpolate_with(_curr, Engine.get_physics_interpolation_fraction())
-	if _tag.visible:
-		_tag.global_position = _holder.global_position + Vector3(0.0, 0.42, 0.0)

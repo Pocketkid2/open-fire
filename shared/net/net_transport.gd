@@ -44,6 +44,7 @@ func host(port: int, max_clients: int) -> Error:
 	_is_server = true
 	_peer.peer_connected.connect(func(id: int) -> void:
 		_peers[id] = true
+		_never_throttle(_peer.get_peer(id))
 		peer_connected.emit(id))
 	_peer.peer_disconnected.connect(func(id: int) -> void:
 		_peers.erase(id)
@@ -93,6 +94,7 @@ func poll() -> void:
 		var status := _peer.get_connection_status()
 		if status == MultiplayerPeer.CONNECTION_CONNECTED and not _was_connected:
 			_was_connected = true
+			_never_throttle(_peer.get_peer(SERVER_PEER))
 			connected.emit()
 		elif status == MultiplayerPeer.CONNECTION_DISCONNECTED:
 			var had := _was_connected
@@ -137,6 +139,16 @@ func send(peer: int, data: PackedByteArray, reliable: bool) -> void:
 		due = maxi(due, _last_reliable_usec + 1)
 		_last_reliable_usec = due
 	_delayed.append([due, peer, data, reliable])
+
+
+## ENet throws away a share of unreliable packets whenever its round trip
+## measurements look unsteady, up to all of them. Round trips are only measured
+## when we poll, so on a fast link they always look unsteady, and the share it
+## drops comes in runs long enough to beat the repeated inputs. Inputs and
+## snapshots are small and already rate limited, so never let it drop any.
+func _never_throttle(link: ENetPacketPeer) -> void:
+	if link:
+		link.throttle_configure(5000, ENetPacketPeer.PACKET_THROTTLE_SCALE, 0)
 
 
 ## Push queued packets onto the wire now instead of at the next poll.

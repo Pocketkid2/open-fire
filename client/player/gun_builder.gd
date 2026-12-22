@@ -125,10 +125,19 @@ static func _knife(def: WeaponDef) -> Node3D:
 	var front := 0.02 - h.z * 0.5
 	_box(knife, "Guard", Vector3(0.0, y, front - 0.005), Vector3(h.x * 1.2, h.y * 1.9, 0.01), steel)
 	var blade := def.barrel_length
-	_box(knife, "Blade", Vector3(0.0, y + 0.002, front - 0.01 - blade * 0.42), Vector3(0.0045, 0.03, blade * 0.84), steel)
-	# The point: the last of the blade, narrowing.
-	var tip := _box(knife, "Tip", Vector3(0.0, y + 0.008, front - 0.01 - blade * 0.9), Vector3(0.0045, 0.021, blade * 0.2), steel)
-	tip.rotation.x = deg_to_rad(-9.0)
+	# A straight blade that runs along the handle's own line and narrows evenly
+	# from both edges to a point on that line.
+	var flat := blade * 0.76
+	_box(knife, "Blade", Vector3(0.0, y, front - 0.01 - flat * 0.5), Vector3(0.0045, 0.03, flat), steel)
+	var point := PrismMesh.new()
+	point.size = Vector3(0.03, blade - flat, 0.0045)
+	var tip := MeshInstance3D.new()
+	tip.name = "Tip"
+	tip.mesh = point
+	tip.material_override = steel
+	# The prism's point is up its own Y; turn that to face forwards.
+	tip.transform = Transform3D(Basis(Vector3.UP, Vector3.FORWARD, Vector3.LEFT), Vector3(0.0, y, front - 0.01 - flat - (blade - flat) * 0.5))
+	knife.add_child(tip)
 	var muzzle := Marker3D.new()
 	muzzle.name = "Muzzle"
 	muzzle.position = Vector3(0.0, y, front - 0.01 - blade)

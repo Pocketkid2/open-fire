@@ -37,8 +37,14 @@ extends Resource
 @export var range_far := 70.0
 @export var head_mult := 1.5
 @export var legs_mult := 0.85
+## Metres per second as the bullet leaves the barrel. It keeps that speed and
+## falls under bullet_gravity, so a slower bullet both arrives later and lands
+## lower. Long guns are fast, pistols and the shotgun slow.
 @export var muzzle_velocity := 600.0
-@export var bullet_gravity := 9.8
+## How fast the bullet falls, in m/s². The default is BULLET_GRAVITY: steeper
+## than the real 9.8, because on maps a hundred metres long real bullets drop
+## a hand's width at most and nobody would ever have to hold over.
+@export var bullet_gravity := BULLET_GRAVITY
 ## How far the hit reaches, in metres; 0 is as far as a bullet flies. A melee
 ## weapon is a very short, wide "bullet": everything else about hitting,
 ## including lag compensation, is the same code.
@@ -106,6 +112,8 @@ extends Resource
 ## bots carry.
 @export var attach_default: PackedStringArray = []
 
+## Gravity on bullets unless a weapon says otherwise: two and a half times real.
+const BULLET_GRAVITY := 24.5
 const CLASS_NAMES: Array[String] = ["Assault rifle", "SMG", "Marksman rifle", "Sniper rifle", "Shotgun", "Machine gun", "Pistol", "Melee", "Grenade"]
 const SLOT_MELEE := 2
 const SLOT_GRENADE := 3
@@ -138,6 +146,17 @@ func max_rounds() -> int:
 
 func class_name_text() -> String:
 	return CLASS_NAMES[clampi(weapon_class, 0, CLASS_NAMES.size() - 1)]
+
+
+## How far below the line of the barrel a bullet is after flying `distance`
+## metres. Matches what Projectile.advance() adds up tick by tick.
+func drop_at(distance: float) -> float:
+	var t := flight_time(distance)
+	return 0.5 * bullet_gravity * t * (t + 1.0 / NetConfig.TICK_RATE)
+
+
+func flight_time(distance: float) -> float:
+	return distance / maxf(muzzle_velocity, 1.0)
 
 
 func damage_at(distance: float) -> float:

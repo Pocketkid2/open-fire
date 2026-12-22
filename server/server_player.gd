@@ -17,8 +17,12 @@ var last_seq := -1 ## last command simulated
 var newest_seq := -1 ## last command received
 var last_cmd: InputCmd
 
+var score := 0 ## points this round: kills and assists
 var kills := 0
 var deaths := 0
+## Who has hurt this player since they were last at full health: pid -> health
+## taken and not yet healed back. It decides who gets an assist.
+var hurt_by := {}
 var ping_ms := 0
 ## Loadout for the next spawn. -1 lets the server choose.
 var want_primary := -1
@@ -50,6 +54,25 @@ func _init() -> void:
 	_h_spawn.resize(H)
 	_h_tick.resize(H)
 	_h_tick.fill(-1)
+
+
+## Note `amount` health taken by player `pid`.
+func took_from(pid: int, amount: int) -> void:
+	if amount > 0:
+		hurt_by[pid] = hurt_by.get(pid, 0.0) + amount
+
+
+## Health coming back wipes out the same share of everyone's contribution, so
+## a wound that has healed earns nobody anything. Call before adding `amount`
+## to a health of `health`.
+func healed(amount: int, health: int) -> void:
+	var missing := PlayerState.MAX_HEALTH - health
+	if amount >= missing:
+		hurt_by.clear()
+		return
+	var keep := float(missing - amount) / missing
+	for pid: int in hurt_by:
+		hurt_by[pid] *= keep
 
 
 func record(tick: int) -> void:

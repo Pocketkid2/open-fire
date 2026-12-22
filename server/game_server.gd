@@ -23,6 +23,11 @@ const MAX_GRENADES := 48
 ## A melee swing is tested as a bundle of rays this far to each side of the
 ## aim line, so it lands on what is in front of you, not only dead centre.
 const MELEE_WIDTH := 0.28
+## Points for the player who gets a kill, and for each other player who hurt
+## the victim first: one point per health they took, within these limits.
+const KILL_POINTS := 100
+const ASSIST_MIN := 10
+const ASSIST_MAX := 80
 
 # --- configuration, set before the node enters the tree
 var port := NetConfig.DEFAULT_PORT
@@ -231,6 +236,7 @@ func _upkeep() -> void:
 		var st := p.state
 		if st.alive:
 			if regen > 0 and st.health < PlayerState.MAX_HEALTH and tick - p.last_damage_tick > REGEN_DELAY_TICKS:
+				p.healed(regen, st.health)
 				st.health = mini(st.health + regen, PlayerState.MAX_HEALTH)
 		elif tick >= p.respawn_tick:
 			_spawn(p)
@@ -256,6 +262,7 @@ func _spawn(p: ServerPlayer) -> void:
 		sidearm_mods = WeaponDB.default_mods(sidearm)
 	var spot := _pick_spawn(p.team)
 	PlayerSim.spawn(p.state, spot[0], spot[1], primary, sidearm, primary_mods, sidearm_mods)
+	p.hurt_by.clear()
 	var lw := Protocol.writer(Protocol.S_LOADOUT)
 	lw.put_u8(p.pid)
 	Protocol.put_loadout(lw, primary, primary_mods, sidearm, sidearm_mods)
@@ -436,6 +443,8 @@ func _damage(victim: ServerPlayer, attacker: ServerPlayer, amount: int, zone: in
 	total_hits += 1
 	# Target dummies report hits but never die, so tests measure registration alone.
 	if not (victim.is_bot and bot_mode != ""):
+		if attacker:
+			victim.took_from(attacker.pid, mini(amount, victim.state.health))
 		victim.state.health -= amount
 	victim.last_damage_tick = tick
 	var killed := victim.state.health <= 0
@@ -470,10 +479,21 @@ func _kill(victim: ServerPlayer, killer: ServerPlayer, weapon: int, headshot: bo
 	if killer != null:
 		cause = clampi(WeaponDB.get_def(weapon).slot_type - 1, 0, 2)
 	total_deaths_by[cause] += 1
-	if killer and killer != victim:
-		killer.kills += 1
-		scores[killer.team] += 1
+	var credited: ServerPlayer = killer if killer != victim else null
+	if credited:
+		credited.kills += 1
+		scores[credited.team] += 1
 		total_kills += 1
+		_award(credited, Protocol.AWARD_KILL, KILL_POINTS, victim)
+		_award(credited, Protocol.AWARD_TEAM, 1, victim)
+	# Everyone else on the other side who had hurt them gets an assist, worth
+	# what they took. That holds when the victim finished the job themselves.
+	for pid: int in victim.hurt_by:
+		var helper: ServerPlayer = players.get(pid)
+		if helper == null or helper == credited or helper.team == victim.team or victim.hurt_by[pid] < 1.0:
+			continue
+		_award(helper, Protocol.AWARD_ASSIST, clampi(roundi(victim.hurt_by[pid]), ASSIST_MIN, ASSIST_MAX), victim)
+	victim.hurt_by.clear()
 	var w := Protocol.writer(Protocol.S_DEATH)
 	w.put_u8(victim.pid)
 	w.put_u8(killer.pid if killer else Protocol.NO_PLAYER)
@@ -553,6 +573,7 @@ func _start_round() -> void:
 	drops.clear()
 	grenades.clear()
 	for p: ServerPlayer in players.values():
+		p.score = 0
 		p.kills = 0
 		p.deaths = 0
 		_spawn(p)
@@ -607,7 +628,7 @@ func _add_player(pname: String, is_bot: bool, peer: int) -> ServerPlayer:
 		p.brain.mode = bot_mode
 		p.brain.rng.seed = rng.randi()
 	var w := Protocol.writer(Protocol.S_JOIN)
-	Protocol.roster_entry(w, p.pid, p.team, p.is_bot, p.name, 0, 0, p.state)
+	Protocol.roster_entry(w, p.pid, p.team, p.is_bot, p.name, 0, 0, 0, p.state)
 	_broadcast(w.data_array, true, peer)
 	return p
 
@@ -616,6 +637,9 @@ func _remove_player(p: ServerPlayer) -> void:
 	players.erase(p.pid)
 	if p.peer != 0:
 		_peer_pid.erase(p.peer)
+	# Their number may be handed to the next player to join.
+	for q: ServerPlayer in players.values():
+		q.hurt_by.erase(p.pid)
 	var w := Protocol.writer(Protocol.S_LEAVE)
 	w.put_u8(p.pid)
 	_broadcast(w.data_array, true)
@@ -714,7 +738,7 @@ func _on_hello(peer: int, r: StreamPeerBuffer) -> void:
 	w.put_utf8_string(map_name)
 	w.put_u8(players.size())
 	for p: ServerPlayer in players.values():
-		Protocol.roster_entry(w, p.pid, p.team, p.is_bot, p.name, p.kills, p.deaths, p.state)
+		Protocol.roster_entry(w, p.pid, p.team, p.is_bot, p.name, p.score, p.kills, p.deaths, p.state)
 	w.put_u8(drops.size())
 	for d in drops:
 		d.write(w, tick)
@@ -735,6 +759,20 @@ func _unique_name(base: String) -> String:
 				i += 1
 				break
 	return n
+
+
+## Give `p` points and tell them why. AWARD_TEAM only reports what they added
+## to the team's score.
+func _award(p: ServerPlayer, reason: int, points: int, about: ServerPlayer) -> void:
+	if reason != Protocol.AWARD_TEAM:
+		p.score += points
+	if p.is_bot:
+		return
+	var w := Protocol.writer(Protocol.S_AWARD)
+	w.put_u8(reason)
+	w.put_u16(points)
+	w.put_u8(about.pid if about else Protocol.NO_PLAYER)
+	transport.send(p.peer, w.data_array, true)
 
 
 ## Only an identical copy of the game may join: the client predicts with its
@@ -863,6 +901,7 @@ func _send_scores() -> void:
 	w.put_u8(players.size())
 	for p: ServerPlayer in players.values():
 		w.put_u8(p.pid)
+		w.put_u16(mini(p.score, 65535))
 		w.put_u16(p.kills)
 		w.put_u16(p.deaths)
 		w.put_u16(p.ping_ms)

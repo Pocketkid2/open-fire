@@ -71,7 +71,13 @@ is covered by the copies in the next packet.
 
 ## Server: hit registration
 
-Bullets are projectiles with travel time and drop, not instant rays. When you
+Bullets are projectiles with travel time and drop, not instant rays. Each
+leaves at its weapon's `muzzle_velocity` (320 m/s for the shotgun up to 940
+for the bolt rifle) and falls at `bullet_gravity`, 24.5 m/s² unless the weapon
+says otherwise; `Projectile.advance()` moves it one tick at a time on the
+server, and the client runs the same code to draw the tracer. Bots and the
+self-playing test client aim with `WeaponDef.flight_time()` and `drop_at()`,
+so they lead and hold over by the same numbers. When you
 fire, your command says which tick you were looking at on screen. The server
 keeps about a second of positions for every player. As your bullet flies, the
 server tests each segment of its path against where other players *were* at
@@ -117,6 +123,14 @@ to draw the flight, then show the blast where the server says it happened.
 The same goes for ammunition left by fallen players: the server keeps the
 piles and decides who took what.
 
+### Points
+
+The server remembers who took how much of each player's health and forgets
+it again as that health comes back. When a player dies the killer gets 100
+points and everyone else who still has a share gets an assist worth that
+share (`GameServer._kill`). Each award is sent only to the player who earned
+it; the totals travel with the scoreboard.
+
 ## What the server trusts
 
 Only the 17-byte command: move axes, view angles, buttons, the tick the
@@ -132,7 +146,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.2.0-3fa91c07`: the project version followed by a fingerprint of every
+`0.3.0-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu.
@@ -154,12 +168,19 @@ Every packet starts with a type byte (`shared/net/protocol.gd`).
   processed, round phase, scores, time left, your own full state (113 bytes),
   then 28 bytes for each other player.
 - **Events** (reliable): shots, hits, hurt, deaths (with the ammunition left
-  behind), ammunition taken, grenades thrown and going off, loadouts, joins,
-  leaves, scores, round changes.
+  behind), ammunition taken, grenades thrown and going off, points awarded,
+  loadouts, joins, leaves, scores, round changes.
 
 Snapshots are sent whole. With 8 players a client receives about 10 KB/s;
 with 32 it is about 29 KB/s. Delta compression against the last acknowledged
 snapshot and sending only players near you are the next steps here.
+
+ENet has a congestion throttle of its own that discards a share of unreliable
+packets whenever its round-trip measurements look unsteady. Those are only
+taken when the game polls, so on a fast link they always look unsteady, and the
+packets it discards come in runs of two and three, long enough to lose a
+command despite the repeats. Both ends switch it off when a connection opens
+(`NetTransport._never_throttle`), and a unit test checks that they have.
 
 ## Testing bad connections
 
@@ -170,3 +191,8 @@ Either side accepts `--net-lag` (one way, ms), `--net-jitter` (ms) and
 tools/server.sh --net-lag=60 --net-jitter=10 --net-loss=0.02
 tools/play.sh --connect=127.0.0.1 --net-lag=60 --net-jitter=10 --net-loss=0.02
 ```
+
+A client started with `--hitch-log` also prints a `MISPREDICT` line for every
+correction, listing what it had predicted beside what the server said
+(`AMMO_TAKEN` instead when the difference is only ammunition picked up, which
+the server alone decides).

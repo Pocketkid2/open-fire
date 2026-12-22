@@ -40,7 +40,7 @@ static func setup_actions() -> void:
 		"slot_b": [KEY_2],
 		"slot_c": [KEY_3],
 		"grenade": [KEY_G],
-		"use": [KEY_F],
+		"use": [KEY_E],
 		"scoreboard": [KEY_TAB],
 		"net_stats": [KEY_F3],
 	}

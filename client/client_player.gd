@@ -12,6 +12,7 @@ var pid := 0
 var name := "?"
 var team := 0
 var is_bot := false
+var score := 0
 var kills := 0
 var deaths := 0
 var ping := 0

@@ -101,7 +101,7 @@ func _ready() -> void:
 	_buttons.append(UiKit.button("Quit", func() -> void: quit_game.emit(), 380.0))
 	col.add_child(_buttons[2])
 
-	var hint := UiKit.label("WASD move · Shift sprint · C crouch, or slide from a sprint · Space jump, hold at a ledge to climb · Left mouse fire · Right mouse aim · R reload · F take ammo from a fallen player · 1 / 2 switch gun · 3 knife · G grenade · Tab scores · Esc menu", 13, UiKit.MUTED)
+	var hint := UiKit.label("WASD move · Shift sprint · C crouch, or slide from a sprint · Space jump, hold at a ledge to climb · Left mouse fire · Right mouse aim · R reload · E take ammo from a fallen player · 1 / 2 switch gun · 3 knife · G grenade · Tab scores · Esc menu", 13, UiKit.MUTED)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.custom_minimum_size = Vector2(380, 0)
 	col.add_child(hint)

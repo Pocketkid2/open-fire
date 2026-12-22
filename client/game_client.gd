@@ -101,6 +101,8 @@ var stat_shots := 0
 var stat_hits := 0
 var stat_headshots := 0
 var stat_kills := 0
+var stat_score := 0
+var stat_assists := 0
 var stat_deaths := 0
 var stat_pending_max := 0
 var stat_distance := 0.0
@@ -369,6 +371,11 @@ func _reconcile() -> void:
 	# Picked-up ammunition is also the server's decision: the replay below
 	# brings it in, and it is not a prediction error.
 	var gift := was != null and (_srv.reserve_a > was.reserve_a or _srv.reserve_b > was.reserve_b)
+	if was != null and not respawned and CmdArgs.has("hitch-log"):
+		print("%s ack=%d pending=%d  pos %.3f  vel %.3f  ammo %d/%d  shots %d/%d  cooldown %.4f/%.4f  reload %.3f/%.3f  equip %.3f/%.3f  slot %d/%d  nades %d/%d  throw %.3f/%.3f  (ours/server)" % [
+				"AMMO_TAKEN" if gift else "MISPREDICT", _srv_ack, _pending.size(), was.pos.distance_to(_srv.pos), was.vel.distance_to(_srv.vel), was.ammo(), _srv.ammo(), was.shots, _srv.shots,
+				was.cooldown, _srv.cooldown, was.reload_left, _srv.reload_left, was.equip_left, _srv.equip_left, was.slot, _srv.slot,
+				was.grenades, _srv.grenades, was.throw_left, _srv.throw_left])
 
 	var before := state.pos
 	state.copy_from(_srv)
@@ -536,16 +543,29 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 			var n := r.get_u8()
 			for i in n:
 				var pid := r.get_u8()
+				var score := r.get_u16()
 				var kills := r.get_u16()
 				var deaths := r.get_u16()
 				var ping := r.get_u16()
 				var p: ClientPlayer = players.get(pid)
 				if p:
+					p.score = score
 					p.kills = kills
 					p.deaths = deaths
 					p.ping = ping
 		Protocol.S_ROUND:
 			_on_round(r)
+		Protocol.S_AWARD:
+			if in_game:
+				var reason := r.get_u8()
+				var points := r.get_u16()
+				var about: ClientPlayer = players.get(r.get_u8())
+				if reason != Protocol.AWARD_TEAM:
+					stat_score += points
+				if reason == Protocol.AWARD_ASSIST:
+					stat_assists += 1
+				if hud:
+					hud.award(reason, points, about)
 		Protocol.S_LOADOUT:
 			var pid := r.get_u8()
 			_player(pid).set_loadout(Protocol.get_loadout(r))
@@ -639,9 +659,6 @@ func _prewarm() -> void:
 		model.set_weapon(0 if team == 0 else WeaponDB.melee_id)
 		model.set_tag("Open Fire", true)
 		model.flash()
-	var marker := DroppedGun.new_tag()
-	marker.position.y = 2.9
-	rig.add_child(marker)
 	var pineapple := GunBuilder.grenade(WeaponDB.get_def(WeaponDB.grenade_id))
 	pineapple.position.y = 2.3
 	rig.add_child(pineapple)
@@ -672,6 +689,7 @@ func _read_roster_entry(r: StreamPeerBuffer) -> void:
 	var team := r.get_u8()
 	var is_bot := r.get_u8() == 1
 	var pname := r.get_utf8_string()
+	var score := r.get_u16()
 	var kills := r.get_u16()
 	var deaths := r.get_u16()
 	var lo := Protocol.get_loadout(r)
@@ -679,6 +697,7 @@ func _read_roster_entry(r: StreamPeerBuffer) -> void:
 	p.set_loadout(lo)
 	p.name = pname
 	p.is_bot = is_bot
+	p.score = score
 	p.kills = kills
 	p.deaths = deaths
 	if p.team != team or (p.model == null and pid != my_pid):
@@ -1059,8 +1078,8 @@ func loot_text() -> String:
 	return _ammo_text(loot_offer[0], loot_offer[1])
 
 
-## Work out which drops hold anything the local player can use, mark those,
-## and find the one in reach.
+## Work out which drops hold anything the local player can use and find the
+## one in reach.
 func _update_loot() -> void:
 	loot_drop = null
 	var now := int(server_tick)
@@ -1072,9 +1091,6 @@ func _update_loot() -> void:
 			continue
 		var offer := drop.offer(state) if state.alive else PackedInt32Array([0, 0])
 		var useful := offer[0] + offer[1] > 0
-		var gun: DroppedGun = guns.get(id)
-		if gun != null and is_instance_valid(gun):
-			gun.set_marker(DroppedGun.MARKER if useful else "")
 		if useful and drop.in_reach(state.pos):
 			var d := drop.pos.distance_squared_to(state.pos)
 			if d < best:
@@ -1094,7 +1110,8 @@ func debug_text() -> String:
 
 ## One line of numbers for automated tests to parse.
 func stats_line() -> String:
-	return "CLIENT_STATS name=%s ticks=%d snapshots=%d corrections=%d corr_avg=%.4f corr_max=%.4f pending_max=%d shots=%d hits=%d headshots=%d kills=%d deaths=%d distance=%.1f ping=%.0f fps=%.0f worst_frame_ms=%.1f looted=%d blasts=%d" % [
+	return "CLIENT_STATS name=%s ticks=%d snapshots=%d corrections=%d corr_avg=%.4f corr_max=%.4f pending_max=%d shots=%d hits=%d headshots=%d kills=%d deaths=%d distance=%.1f ping=%.0f fps=%.0f worst_frame_ms=%.1f looted=%d blasts=%d score=%d assists=%d" % [
 		player_name, stat_ticks, stat_snapshots, stat_corrections, stat_correction_sum / maxi(stat_corrections, 1),
 		stat_correction_max, stat_pending_max, stat_shots, stat_hits, stat_headshots, stat_kills, stat_deaths, stat_distance, ping_ms,
-		stat_frames / maxf(stat_frame_time, 0.001), stat_frame_max * 1000.0, stat_looted, stat_blasts]
+		stat_frames / maxf(stat_frame_time, 0.001), stat_frame_max * 1000.0, stat_looted, stat_blasts,
+		stat_score, stat_assists]

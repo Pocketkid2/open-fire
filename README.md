@@ -8,7 +8,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries. See
 `CREDITS.md`.
 
-Status: **0.2, first playable.** One game mode (team deathmatch), two maps,
+Status: **0.3, first playable.** One game mode (team deathmatch), two maps,
 ten guns with sights, barrels and grips to fit, a knife, grenades, bots.
 Everything on screen is a placeholder built in code from simple shapes, on
 purpose: the first milestone is the feel of movement and the netcode, not art.
@@ -160,6 +160,32 @@ match, or on the command line:
 tools/play.sh --primary="Wasp SMG" --sidearm="Ridgeback Revolver" --attach="Reflex Sight,Suppressor"
 ```
 
+### Bullets
+
+Bullets are not instant. Each one leaves the barrel at its weapon's speed and
+falls on the way, so a far target needs a little lead if it is moving and a
+little height. How much depends on the gun:
+
+| Weapon | Speed (m/s) | Time to 50 m | Drop at 25 m | 50 m | 100 m |
+| --- | --- | --- | --- | --- | --- |
+| Goshawk Bolt Rifle | 940 | 53 ms | 1 cm | 5 cm | 16 cm |
+| Longreach DMR | 840 | 60 ms | 2 cm | 6 cm | 20 cm |
+| Heron Battle Rifle | 720 | 69 ms | 2 cm | 7 cm | 26 cm |
+| Badger LMG | 680 | 74 ms | 2 cm | 8 cm | 29 cm |
+| Kestrel Carbine | 640 | 78 ms | 3 cm | 9 cm | 33 cm |
+| Wasp SMG | 430 | 116 ms | 5 cm | 19 cm | 71 cm |
+| Ridgeback Revolver | 410 | 122 ms | 6 cm | 21 cm | 78 cm |
+| Pocket Nine | 370 | 135 ms | 7 cm | 25 cm | 95 cm |
+| Gnat Machine Pistol | 350 | 143 ms | 8 cm | 28 cm | 106 cm |
+| Bramble Shotgun | 320 | 156 ms | 9 cm | 33 cm | 126 cm |
+
+A long barrel adds 12% to the speed and a suppressor takes 10% off. The
+loadout screen shows each weapon's speed with the attachments you picked.
+Bullets fall two and a half times as fast as real ones (24.5 m/s²): at real
+gravity the carbine drops 13 cm in 100 m, which is the longest shot these maps
+have, and nobody would ever need to aim high. Both numbers are per weapon
+(`muzzle_velocity`, `bullet_gravity`), see [Make it yours](#make-it-yours).
+
 ### Controls
 
 | | |
@@ -172,7 +198,7 @@ tools/play.sh --primary="Wasp SMG" --sidearm="Ridgeback Revolver" --attach="Refl
 | Reload | R. With a round still in the chamber, a reload leaves you one over the magazine size |
 | Primary / sidearm / knife | 1 / 2 / 3 |
 | Grenade | G. Two per life; it goes off 2.6 seconds after it leaves your hand |
-| Take ammo | F, standing over a weapon somebody dropped. You get what fits the guns you carry |
+| Take ammo | E, standing over a weapon somebody dropped. You get what fits the guns you carry |
 | Scoreboard | Tab |
 | Network stats | F3 |
 | Fullscreen | F11 |
@@ -182,7 +208,14 @@ Pick your primary, your sidearm and what is fitted to each (sight, barrel,
 grip) in the Esc menu. It applies from your next spawn. The knife is faster
 on your feet than any gun and does more than double damage from behind.
 Grenades hurt you as much as the enemy, never your own team, and nothing gets
-through solid cover.
+through solid cover. Bots carry them but do not throw them.
+
+**Points.** Besides the team score, every player has their own. A kill is
+worth 100. If you hurt someone and another player finishes them, you get an
+assist worth the health you took (10 to 80), as long as they had not healed
+it back. Each award shows under the crosshair with the name of who it was
+for, and in small print what it added to your team's score. The scoreboard
+(Tab) lists players by points.
 
 ## Host a server
 
@@ -206,7 +239,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.2.0-3fa91c07`: the version, then a fingerprint of
+build id when it starts (`0.3.0-3fa91c07`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then
@@ -233,7 +266,7 @@ tick (the budget at 60 ticks per second is 16.7 ms).
 ## Make it yours
 
 - **Weapons** are `.tres` files in `content/weapons/`. Each one holds the
-  numbers for damage, range, fire rate, spread, recoil, handling, the shape and
+  numbers for damage, range, fire rate, bullet speed and drop, spread, recoil, handling, the shape and
   colours of the model, and which sounds it uses. Copy a file, change the
   numbers, and the weapon shows up in the game. The file name sets the order.
   Server and clients must have the same files (the build id checks this).
@@ -291,7 +324,7 @@ godot --headless --path . --script tests/sound_dump.gd -- --sound-dump=/tmp/soun
 godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=/tmp/gallery.png   # also --guns, --held, --characters, --ragdoll
 ```
 
-## Known limits in 0.2
+## Known limits in 0.3
 
 - Snapshots are sent whole, not as deltas: about 28 bytes per player, 30 times
   a second (roughly 29 KB/s per client in a 32-player match).
@@ -299,7 +332,8 @@ godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=
   Movement, fire rate, spread, ammo and damage are enforced by the server.
 - The first-person weapon is drawn in the world, so it can poke into a wall
   you are pressed against.
-- Bots do not climb onto container tops, and do not pick up ammunition.
+- Bots do not climb onto container tops, do not pick up ammunition and do
+  not throw grenades.
 - Grenades cannot be held to shorten the fuse, and there is no quick-knife
   key: the knife is a weapon you switch to.
 - Fallen bodies and dropped weapons are drawn by each client on its own, so

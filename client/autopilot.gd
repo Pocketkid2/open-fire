@@ -65,9 +65,9 @@ func drive(input: ClientInput, cmd: InputCmd) -> void:
 		var def := st.def()
 		var eye := st.eye_pos()
 		var aim := target.chest()
-		var tof := eye.distance_to(aim) / def.muzzle_velocity
-		aim += target.vel * tof
-		aim.y += 0.5 * def.bullet_gravity * tof * tof
+		var dist := eye.distance_to(aim)
+		aim += target.vel * def.flight_time(dist)
+		aim.y += def.drop_at(dist)
 		var to := aim - eye
 		want_yaw = atan2(-to.x, -to.z)
 		want_pitch = atan2(to.y, Vector2(to.x, to.z).length())

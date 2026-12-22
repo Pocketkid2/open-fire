@@ -20,12 +20,18 @@ const S_HIT := 22 ## to the shooter: u8 victim, u8 damage, u8 zone, u8 killed
 const S_HURT := 23 ## to the victim: u8 attacker, u8 damage, v3 from
 const S_DEATH := 24 ## u8 victim, u8 killer (255 = none), u8 weapon, u8 headshot, ammo drop
 const S_PONG := 25 ## u32 client msec, echoed
-const S_SCORES := 26 ## u8 n, n x (u8 pid, u16 kills, u16 deaths, u16 ping)
+const S_SCORES := 26 ## u8 n, n x (u8 pid, u16 score, u16 kills, u16 deaths, u16 ping)
 const S_ROUND := 27 ## u8 phase, u8 winner (255 = draw), u16 seconds
 const S_LOADOUT := 28 ## u8 pid, loadout: what that player spawned with
 const S_LOOT := 29 ## u16 drop, u16 rounds left x2, u8 pid, u16 rounds taken x2
 const S_GRENADE := 30 ## a grenade leaving a hand (Grenade.write)
 const S_EXPLODE := 31 ## u16 grenade, v3 where
+const S_AWARD := 32 ## to the player who earned it: u8 reason, u16 points, u8 pid it was about
+
+## Why points were given (S_AWARD).
+const AWARD_KILL := 0
+const AWARD_ASSIST := 1 ## hurt someone who then died to something else
+const AWARD_TEAM := 2 ## added to the team's score; `points` is the team's gain, the player's own score does not move
 
 const NO_PLAYER := 255
 
@@ -92,11 +98,12 @@ static func put_entity(w: StreamPeerBuffer, pid: int, st: PlayerState) -> void:
 	w.put_u8(st.spawn_count)
 
 
-static func roster_entry(w: StreamPeerBuffer, pid: int, team: int, is_bot: bool, pname: String, kills: int, deaths: int, st: PlayerState) -> void:
+static func roster_entry(w: StreamPeerBuffer, pid: int, team: int, is_bot: bool, pname: String, score: int, kills: int, deaths: int, st: PlayerState) -> void:
 	w.put_u8(pid)
 	w.put_u8(team)
 	w.put_u8(1 if is_bot else 0)
 	w.put_utf8_string(pname)
+	w.put_u16(mini(score, 65535))
 	w.put_u16(kills)
 	w.put_u16(deaths)
 	put_loadout(w, st.wpn_a, st.mods_a, st.wpn_b, st.mods_b)

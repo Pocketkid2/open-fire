@@ -9,6 +9,8 @@ signal loadout_chosen(loadout: PackedInt32Array)
 
 const FEED_LIFE := 6.5
 const FEED_MAX := 6
+const AWARD_LIFE := 3.2 ## seconds a line of points stays under the crosshair
+const AWARD_MAX := 4
 
 var client: GameClient
 var paused := false
@@ -37,6 +39,7 @@ var _board: PanelContainer
 var _board_grids: Array[GridContainer] = []
 var _pause: PanelContainer
 var _prompt: Label
+var _awards: VBoxContainer
 var _note: Label
 var _note_until := 0.0
 var _banner_until := 0.0
@@ -239,14 +242,19 @@ func _build_banners() -> void:
 	_killer_health.custom_minimum_size = Vector2(70, 0)
 	health_row.add_child(_killer_health)
 
-	# Just under the crosshair: the offer to take ammunition, and what was taken.
+	# Just under the crosshair: points just earned, the offer to take
+	# ammunition, and what was taken.
 	var low := VBoxContainer.new()
 	low.set_anchors_preset(Control.PRESET_CENTER)
 	low.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	low.position.y = 74
+	low.position.y = 58
 	low.alignment = BoxContainer.ALIGNMENT_BEGIN
 	low.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(low)
+	_awards = VBoxContainer.new()
+	_awards.add_theme_constant_override("separation", 0)
+	_awards.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	low.add_child(_awards)
 	_prompt = UiKit.label("", 17)
 	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	low.add_child(_prompt)
@@ -271,7 +279,7 @@ func _build_board() -> void:
 		col.add_theme_constant_override("separation", 8)
 		col.add_child(UiKit.label(NetConfig.TEAM_NAMES[team].to_upper(), 20, NetConfig.TEAM_COLORS[team].lightened(0.2)))
 		var grid := GridContainer.new()
-		grid.columns = 5
+		grid.columns = 6
 		grid.add_theme_constant_override("h_separation", 22)
 		grid.add_theme_constant_override("v_separation", 5)
 		col.add_child(grid)
@@ -316,7 +324,7 @@ func _build_pause() -> void:
 				Settings.apply_volume()))
 	col.add_child(UiKit.button("Leave match", func() -> void: leave_requested.emit(), 360.0))
 	col.add_child(UiKit.button("Quit to desktop", func() -> void: quit_requested.emit(), 360.0))
-	col.add_child(UiKit.label("WASD move · Shift sprint · C crouch / slide\nSpace jump / climb · LMB fire · RMB aim\nR reload · F take ammo · 1 / 2 guns · 3 knife\nG grenade · Tab scores · F3 net", 13, UiKit.MUTED))
+	col.add_child(UiKit.label("WASD move · Shift sprint · C crouch / slide\nSpace jump / climb · LMB fire · RMB aim\nR reload · E take ammo · 1 / 2 guns · 3 knife\nG grenade · Tab scores · F3 net", 13, UiKit.MUTED))
 
 
 func set_paused(p: bool) -> void:
@@ -360,6 +368,30 @@ func _show_killer(dead: bool) -> void:
 func note(text: String, seconds := 2.2) -> void:
 	_note.text = text
 	_note_until = _clock + seconds
+
+
+## A line under the crosshair for points the server just gave us: who we
+## eliminated or helped eliminate and what it was worth, and in small print
+## what it added to the team's score.
+func award(reason: int, points: int, about: ClientPlayer) -> void:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 8)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if reason == Protocol.AWARD_TEAM:
+		var team_name: String = NetConfig.TEAM_NAMES[client.my_team] if client else "Team"
+		row.add_child(UiKit.label("%s score +%d" % [team_name, points], 12, UiKit.MUTED))
+	else:
+		row.add_child(UiKit.label("Eliminated" if reason == Protocol.AWARD_KILL else "Assist", 16))
+		if about != null:
+			row.add_child(UiKit.label(about.label(), 16, NetConfig.TEAM_COLORS[about.team].lightened(0.25)))
+		row.add_child(UiKit.label("+%d" % points, 16, UiKit.ACCENT))
+	row.set_meta("born", _clock)
+	_awards.add_child(row)
+	while _awards.get_child_count() > AWARD_MAX:
+		var old := _awards.get_child(0)
+		_awards.remove_child(old)
+		old.queue_free()
 
 
 func feed(killer: ClientPlayer, victim: ClientPlayer, weapon_id: int, headshot: bool) -> void:
@@ -442,6 +474,13 @@ func update(delta: float) -> void:
 		else:
 			child.modulate.a = clampf((FEED_LIFE - age) / 1.0, 0.0, 1.0)
 
+	for child in _awards.get_children():
+		var age: float = _clock - float(child.get_meta("born"))
+		if age > AWARD_LIFE:
+			child.queue_free()
+		else:
+			child.modulate.a = clampf((AWARD_LIFE - age) / 0.6, 0.0, 1.0)
+
 	# Centre text: the round result wins over the death notice.
 	if client.phase == Protocol.PHASE_INTERMISSION:
 		pass # set by banner() when the round ended
@@ -456,7 +495,7 @@ func update(delta: float) -> void:
 		_sub_banner.text = ""
 
 	var can_loot := st.alive and client.loot_drop != null and not paused
-	_prompt.text = "[F]  Take ammo   %s" % client.loot_text() if can_loot else ""
+	_prompt.text = "[E]  Take ammo   %s" % client.loot_text() if can_loot else ""
 	_prompt.visible = can_loot
 	_note.visible = _clock < _note_until
 	_note.modulate.a = clampf((_note_until - _clock) / 0.5, 0.0, 1.0)
@@ -491,19 +530,21 @@ func _fill_board() -> void:
 		for child in grid.get_children():
 			grid.remove_child(child)
 			child.queue_free()
-		for title: String in ["Player", "K", "D", "K/D", "Ping"]:
+		for title: String in ["Player", "Score", "K", "D", "K/D", "Ping"]:
 			grid.add_child(UiKit.label(title, 13, UiKit.MUTED))
 		var list: Array[ClientPlayer] = []
 		for p: ClientPlayer in client.players.values():
 			if p.team == team:
 				list.append(p)
-		list.sort_custom(func(a: ClientPlayer, b: ClientPlayer) -> bool: return a.kills > b.kills)
+		list.sort_custom(func(a: ClientPlayer, b: ClientPlayer) -> bool:
+			return a.score > b.score if a.score != b.score else a.kills > b.kills)
 		for p in list:
 			var mine := p.pid == client.my_pid
 			var color := UiKit.ACCENT if mine else UiKit.TEXT
 			var name_label := UiKit.label(p.label(), 16, color)
-			name_label.custom_minimum_size = Vector2(210, 0)
+			name_label.custom_minimum_size = Vector2(200, 0)
 			grid.add_child(name_label)
+			grid.add_child(UiKit.label(str(p.score), 16, color))
 			grid.add_child(UiKit.label(str(p.kills), 16, color))
 			grid.add_child(UiKit.label(str(p.deaths), 16, color))
 			# Kills per death; with no deaths yet, simply the kills.

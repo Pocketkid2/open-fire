@@ -59,7 +59,6 @@ var _aim_err_until := 0
 var _burst_until := 0
 var _pause_until := 0
 var _semi_next := 0
-var _grenade_next := 0
 
 
 func on_spawn() -> void:
@@ -73,8 +72,6 @@ func on_spawn() -> void:
 	_stuck_count = 0
 	_unstick_until = 0
 	_alert_until = 0
-	# Not straight out of the spawn, and not all at once.
-	_grenade_next = server.tick + rng.randi_range(5, 25) * NetConfig.TICK_RATE
 
 
 func on_hurt(from: Vector3, tick: int) -> void:
@@ -129,9 +126,8 @@ func think(tick: int) -> InputCmd:
 		var dist := eye.distance_to(aim_at)
 		if visible:
 			# Lead a moving target and hold over for bullet drop.
-			var tof := dist / def.muzzle_velocity
-			aim_at += ts.vel * tof * lerpf(0.5, 1.0, skill)
-			aim_at.y += 0.5 * def.bullet_gravity * tof * tof
+			aim_at += ts.vel * def.flight_time(dist) * lerpf(0.5, 1.0, skill)
+			aim_at.y += def.drop_at(dist)
 		var to := aim_at - eye
 		want_yaw = atan2(-to.x, -to.z)
 		want_pitch = atan2(to.y, Vector2(to.x, to.z).length())
@@ -176,11 +172,7 @@ func think(tick: int) -> InputCmd:
 			var view_dir := Basis.from_euler(Vector3(_pitch, _yaw, 0.0)) * Vector3.FORWARD
 			var off := view_dir.angle_to(to.normalized())
 			var tolerance := atan(0.45 / maxf(dist, 1.0)) + deg_to_rad(1.2)
-			# Now and then, at a middling range, a grenade instead.
-			if st.grenades > 0 and tick >= _grenade_next and tick >= _react_tick and dist > 9.0 and dist < 24.0 \
-					and off < 0.25 and st.throw_left <= 0.0 and rng.randf() < 0.006 * (0.5 + skill):
-				buttons |= InputCmd.GRENADE
-				_grenade_next = tick + rng.randi_range(12, 30) * NetConfig.TICK_RATE
+			# Bots carry grenades like everyone else but never throw them.
 			if melee:
 				if tick >= _react_tick and dist < def.reach + 0.3 and off < 0.5:
 					buttons |= InputCmd.FIRE

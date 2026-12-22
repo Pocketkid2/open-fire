@@ -32,6 +32,7 @@ extends Node
 ##   --no-lagcomp             server: turn lag compensation off, to measure its effect
 ##   --duration=30            quit after this many seconds
 ##   --screenshot=out.png --screenshot-at=5
+##                            (--screenshot-at=score waits for the first points earned)
 ##   --menu-shot=out.png      screenshot the main menu and quit
 ##   --hitch-log              print every frame that takes longer than 30 ms
 
@@ -44,6 +45,7 @@ var _backdrop_cam: Camera3D
 var _backdrop_t := 0.0
 var _server_pid := -1
 var _pending_message := ""
+var _shot_on_score := ""
 
 
 func _ready() -> void:
@@ -77,6 +79,9 @@ func _ready() -> void:
 	var shot := CmdArgs.get_string("screenshot")
 	if shot != "":
 		var times := CmdArgs.get_string("screenshot-at", "4").split(",", false)
+		if times.size() == 1 and times[0] == "score":
+			times.clear()
+			_shot_on_score = shot
 		for i in times.size():
 			var path := shot if times.size() == 1 else "%s_%d.%s" % [shot.get_basename(), i + 1, shot.get_extension()]
 			get_tree().create_timer(float(times[i])).timeout.connect(func() -> void: _screenshot(path))
@@ -108,6 +113,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	if _shot_on_score != "" and _client and _client.stat_score > 0:
+		var path := _shot_on_score
+		_shot_on_score = ""
+		get_tree().create_timer(0.25).timeout.connect(func() -> void: _screenshot(path))
 	if _backdrop_cam:
 		# Slow orbit around the map behind the menu.
 		_backdrop_t += delta * 0.045

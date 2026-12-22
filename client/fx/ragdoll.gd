@@ -95,7 +95,7 @@ func build(model: CharacterModel, vel: Vector3, push: Vector3, headshot: bool) -
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		var arm := _body(seg.arms[i].global_transform.orthonormalized(), 4.5, [seg.arms[i]])
-		_shape_box(arm, Transform3D(Basis.IDENTITY, Vector3(0.0, -ARM * 0.5 + 0.02, 0.0)), Vector3(0.16, ARM + 0.04, 0.16))
+		_shape_box(arm, Transform3D(Basis.IDENTITY, Vector3(0.0, -ARM * 0.5 + 0.02, 0.0)), Vector3(0.195, ARM + 0.04, 0.195))
 		# Shoulder: free to twist, free to swing anywhere but up and over. The
 		# cone is centred a little forward and out from straight down.
 		var rest := Basis(Vector3.RIGHT, 0.45) * Basis(Vector3.BACK, 0.35 * side) * down

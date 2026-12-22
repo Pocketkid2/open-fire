@@ -6,7 +6,7 @@ extends VBoxContainer
 
 signal changed(loadout: PackedInt32Array)
 
-const STAT_NAMES: Array[String] = ["Damage", "Fire rate", "Range", "Hip accuracy", "Recoil control", "Aim speed", "Mobility"]
+const STAT_NAMES: Array[String] = ["Damage", "Fire rate", "Range", "Bullet speed", "Hip accuracy", "Recoil control", "Aim speed", "Mobility"]
 
 var _slot := 0 # 0 primary, 1 sidearm: the one being edited
 var _weapon: Array[int] = [0, 0]
@@ -159,8 +159,8 @@ func _refresh() -> void:
 	var mods := Settings.mods_for(id)
 	var base := WeaponDB.get_def(id)
 	var def := WeaponDB.get_def(id, mods)
-	_info.text = "%s  ·  %s  ·  %d + %d rounds%s" % [base.class_name_text().to_upper(), base.ammo_type, base.mag_size, base.reserve,
-			"" if base.action == 0 else ("  ·  bolt action" if base.action == WeaponDef.ACTION_BOLT else "  ·  pump action")]
+	_info.text = "%s  ·  %s  ·  %d + %d rounds  ·  %d m/s%s" % [base.class_name_text().to_upper(), base.ammo_type, base.mag_size, base.reserve,
+			roundi(def.muzzle_velocity), "" if base.action == 0 else ("  ·  bolt" if base.action == WeaponDef.ACTION_BOLT else "  ·  pump")]
 	_summary.text = base.summary
 	_preview.show_def(def)
 	var was := stats_of(base)
@@ -186,12 +186,13 @@ func _refresh() -> void:
 	_note.text = "\n".join(notes)
 
 
-## Seven numbers from 0 to 1 for the bars, in the order of STAT_NAMES.
+## Eight numbers from 0 to 1 for the bars, in the order of STAT_NAMES.
 static func stats_of(def: WeaponDef) -> Array[float]:
 	return [
 		clampf(def.damage_near * def.pellets / 100.0, 0.0, 1.0),
 		clampf(def.rpm / 1000.0, 0.0, 1.0),
 		clampf(def.range_far / 200.0, 0.0, 1.0),
+		clampf(def.muzzle_velocity / 1000.0, 0.0, 1.0),
 		clampf(1.0 - def.spread_hip / 5.5, 0.0, 1.0),
 		clampf(1.0 - (def.recoil_pitch + def.recoil_yaw) / 4.4, 0.0, 1.0),
 		clampf(1.0 - (def.ads_time - 0.1) / 0.36, 0.0, 1.0),
