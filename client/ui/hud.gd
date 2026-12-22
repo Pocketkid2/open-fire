@@ -32,7 +32,6 @@ var paused := false
 var _root: Control
 var _overlay: Overlay
 var _vitals: Control
-var _health: Label
 var _health_bar: HealthBar
 var _scores: Control
 var _ammo: Label
@@ -48,7 +47,6 @@ var _killer_panel: PanelContainer
 var _killer_name: Label
 var _killer_info: Label
 var _killer_health: Label
-var _killer_bar: ProgressBar
 var _banner: Label
 var _sub_banner: Label
 var _board: PanelContainer
@@ -194,14 +192,8 @@ func _build_vitals() -> void:
 	_root.add_child(left)
 	_vitals = left
 	left.add_child(UiKit.label("HEALTH", 13, UiKit.MUTED))
-	var life := HBoxContainer.new()
-	life.add_theme_constant_override("separation", 12)
-	left.add_child(life)
-	_health = UiKit.label("100", 44)
-	_health.custom_minimum_size.x = 78 # three digits, so the bar stays put
-	life.add_child(_health)
 	_health_bar = HealthBar.new()
-	life.add_child(_health_bar)
+	left.add_child(_health_bar)
 
 	var right := VBoxContainer.new()
 	right.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -279,23 +271,9 @@ func _build_banners() -> void:
 	_killer_info = UiKit.label("", 16, UiKit.MUTED)
 	_killer_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	info.add_child(_killer_info)
-	var health_row := HBoxContainer.new()
-	health_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	health_row.add_theme_constant_override("separation", 10)
-	health_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	info.add_child(health_row)
-	_killer_bar = ProgressBar.new()
-	_killer_bar.custom_minimum_size = Vector2(240, 10)
-	_killer_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_killer_bar.max_value = 100.0
-	_killer_bar.show_percentage = false
-	_killer_bar.add_theme_stylebox_override("background", UiKit.box(Color(1, 1, 1, 0.12), 3, 0))
-	_killer_bar.add_theme_stylebox_override("fill", UiKit.box(UiKit.TEXT, 3, 0))
-	_killer_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	health_row.add_child(_killer_bar)
-	_killer_health = UiKit.label("", 18)
-	_killer_health.custom_minimum_size = Vector2(70, 0)
-	health_row.add_child(_killer_health)
+	_killer_health = UiKit.label("", 26)
+	_killer_health.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	info.add_child(_killer_health)
 
 	# Just under the crosshair: points just earned, the offer to take
 	# ammunition, and what was taken.
@@ -566,7 +544,6 @@ func _show_killer(dead: bool) -> void:
 			+ (" · " + distance_text(client.killed_from) if client.killed_from > 0.0 else "") \
 			+ ("\n" + fitted if fitted != "" else "")
 	var health := killer.health if killer.alive else 0
-	_killer_bar.value = health
 	_killer_health.text = "%d HP" % health if health > 0 else "down"
 	_killer_health.add_theme_color_override("font_color", UiKit.DANGER if health <= 35 else UiKit.TEXT)
 
@@ -661,10 +638,7 @@ func update(delta: float) -> void:
 	var st := client.state
 	var def := st.def()
 
-	_health.text = str(maxi(st.health, 0))
-	var health_color := UiKit.DANGER if st.health <= 35 else UiKit.TEXT
-	_health.add_theme_color_override("font_color", health_color)
-	_health_bar.show_health(clampf(float(st.health) / PlayerState.MAX_HEALTH, 0.0, 1.0), health_color, delta)
+	_health_bar.show_health(st.health, UiKit.DANGER if st.health <= 35 else UiKit.TEXT, delta)
 	var melee := def.is_melee()
 	_ammo.text = "—" if melee else str(st.ammo())
 	_ammo.add_theme_color_override("font_color", UiKit.DANGER if st.ammo() <= def.mag_size / 4 and not melee else UiKit.TEXT)
@@ -983,24 +957,52 @@ class Overlay:
 		draw_circle(c, 0.9, Color(1.0, 0.1, 0.06, strength), true, -1.0, true)
 
 
-## Health as a bar, in the colour of the number beside it. What a hit took
-## stays behind for a moment, so it can be seen how much it was.
+## Health as a bar with the number in it. The number is dark where the bar is
+## full and in the bar's own colour where it is not, so it can be read at any
+## health. What a hit took stays behind for a moment, so it can be seen how much
+## it was.
 class HealthBar extends Control:
 	const LINGER := 0.35 ## seconds before what was lost starts to go
 	const DRAIN := 0.9 ## of the whole bar, a second
+	const SIZE := Vector2(280, 40)
+	const INSET := 12.0 ## from the left end of the bar to the number
 
 	var share := 1.0
 	var trail := 1.0
 	var _color := UiKit.TEXT
 	var _hold := 0.0
+	var _number: Label
+	var _full := Control.new() ## as wide as the full part, and cuts off what is not on it
+	var _number_on_full: Label
 
 	func _init() -> void:
-		custom_minimum_size = Vector2(190, 12)
-		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		custom_minimum_size = SIZE
+		size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_number = _digits(UiKit.TEXT)
+		add_child(_number)
+		_full.clip_contents = true
+		_full.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_full)
+		_number_on_full = _digits(UiKit.INK)
+		_full.add_child(_number_on_full)
 
-	func show_health(to: float, color: Color, delta: float) -> void:
+	func _digits(color: Color) -> Label:
+		var l := UiKit.label("", 30, color)
+		l.add_theme_font_override("font", UiKit.font(true, false))
+		l.add_theme_color_override("font_shadow_color", Color.TRANSPARENT)
+		l.position = Vector2(INSET, 0.0)
+		l.size = Vector2(SIZE.x - INSET, SIZE.y)
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		return l
+
+	func show_health(health: int, color: Color, delta: float) -> void:
 		var before := [share, trail, _color]
+		var to := clampf(float(health) / PlayerState.MAX_HEALTH, 0.0, 1.0)
+		_number.text = str(maxi(health, 0))
+		_number_on_full.text = _number.text
+		_number.add_theme_color_override("font_color", color)
+		_full.size = Vector2(_width(to), SIZE.y)
 		if to < share:
 			_hold = LINGER
 		share = to
@@ -1020,4 +1022,7 @@ class HealthBar extends Control:
 
 	func _strip(part: float, color: Color) -> void:
 		if part > 0.0:
-			draw_style_box(UiKit.box(color, 3, 0), Rect2(0.0, 0.0, maxf(size.x * part, 4.0), size.y))
+			draw_style_box(UiKit.box(color, 5, 0), Rect2(0.0, 0.0, _width(part), SIZE.y))
+
+	func _width(part: float) -> float:
+		return maxf(SIZE.x * part, 4.0) if part > 0.0 else 0.0

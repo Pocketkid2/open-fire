@@ -1563,17 +1563,24 @@ func _test_mac_clicks() -> void:
 func _test_health_bar() -> void:
 	print("health bar")
 	var bar := Hud.HealthBar.new()
-	bar.show_health(1.0, UiKit.TEXT, DT)
+	bar.show_health(100, UiKit.TEXT, DT)
 	check(bar.share == 1.0 and bar.trail == 1.0, "full is full")
-	bar.show_health(0.4, UiKit.TEXT, DT)
+	bar.show_health(40, UiKit.TEXT, DT)
 	check(bar.share == 0.4 and bar.trail == 1.0, "a hit shows at once, and so does what it took")
 	var frames := 0
 	while bar.trail > bar.share and frames < 600:
-		bar.show_health(0.4, UiKit.TEXT, DT)
+		bar.show_health(40, UiKit.TEXT, DT)
 		frames += 1
 	check(frames > 20 and frames < 120, "which is gone %.1f s later" % (frames * DT))
-	bar.show_health(0.7, UiKit.TEXT, DT)
+	bar.show_health(70, UiKit.TEXT, DT)
 	check(bar.share == 0.7 and bar.trail == 0.7, "health that comes back fills it again")
+	var bar_ends := bar._full.size.x
+	var number_ends := bar.INSET + bar._number.get_minimum_size().x
+	check(bar._number.text == "70" and bar_ends > number_ends, "the number stands in the bar")
+	bar.show_health(5, UiKit.DANGER, DT)
+	check(bar._number.text == "5" and bar._full.size.x > 0.0 and bar._full.size.x < bar.INSET + 8.0, "and is not covered up when there is hardly any left")
+	bar.show_health(-20, UiKit.DANGER, DT)
+	check(bar._number.text == "0" and bar._full.size.x == 0.0, "nor goes below nothing")
 	bar.free()
 
 
