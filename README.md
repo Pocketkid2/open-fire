@@ -10,7 +10,7 @@ are its own, and its recorded sounds come from freely licensed libraries. See
 
 Status: **0.11, first playable.** One game mode (team deathmatch), five maps,
 nineteen guns with sights, barrels, grips and shells to fit, a knife, grenades, bots,
-ledges and windows to vault, glass that breaks and walls that bullets go through.
+ledges and windows to vault, and glass that breaks.
 Everything on screen is a placeholder built in code from simple shapes, on
 purpose: the first milestone is the feel of movement and the netcode, not art.
 Gunshots, weapon handling and footsteps are recordings; the rest of the sound
@@ -218,41 +218,27 @@ Ridgeline has, and nobody would ever need to aim high. Both numbers are per weap
 
 ### Penetration
 
-Bullets go through things. Each gun has a depth it can manage in all, and
-whatever its bullet goes through uses some of that up and slows it down, to a
-quarter of its speed by the end. Damage falls with the speed, and a slower
-bullet also arrives later and drops more. What is left of it behind one wall
-hit square on, or one player hit in the middle of the chest:
+Bullets go through people, not through walls: whatever is solid stops them,
+until there are materials to say how well. (`Projectile.through_walls` turns it
+on as it was, by thickness alone.) Going through somebody slows a bullet
+down, and its damage falls with its speed. What is left of it after one player
+hit in the middle of the chest:
 
-| Weapon | Depth | 15 cm | 40 cm | 60 cm | A player |
-| --- | --- | --- | --- | --- | --- |
-| Condor Heavy Rifle | 160 cm | 93% | 81% | 72% | 74% |
-| Goshawk Bolt Rifle | 110 cm | 90% | 73% | 59% | 62% |
-| Harrier Sniper Rifle | 100 cm | 88% | 70% | 55% | 58% |
-| Longreach DMR | 90 cm | 87% | 67% | 50% | 54% |
-| Heron Battle Rifle | 80 cm | 86% | 62% | 44% | 48% |
-| Merlin Scout Rifle | 75 cm | 85% | 60% | 40% | 44% |
-| Badger LMG | 70 cm | 84% | 57% | 36% | 41% |
-| Shrike Burst Rifle | 62 cm | 81% | 51% | 27% | 33% |
-| Kestrel Carbine | 60 cm | 81% | 50% | – | 31% |
-| Ridgeback Revolver | 50 cm | 77% | 40% | – | – |
-| Locust LMG | 45 cm | 74% | 33% | – | – |
-| Shotgun slugs | 36 to 54 cm | 68 to 79% | up to 44% | – | – |
-| Wasp SMG | 35 cm | 67% | – | – | – |
-| Cicada SMG, Pocket Nine | 30 cm | 62% | – | – | – |
-| Gnat Machine Pistol | 25 cm | 54% | – | – | – |
-| Buckshot | 12 to 18 cm | up to 36% | – | – | – |
-| Birdshot | none | – | – | – | – |
+| Weapon | Left |
+| --- | --- |
+| Condor Heavy Rifle | 74% |
+| Goshawk Bolt Rifle | 62% |
+| Harrier Sniper Rifle | 58% |
+| Longreach DMR | 54% |
+| Heron Battle Rifle | 48% |
+| Merlin Scout Rifle | 44% |
+| Badger LMG | 41% |
+| Shrike Burst Rifle | 33% |
+| Kestrel Carbine | 31% |
 
-Inside walls are 15 to 40 cm thick on Coldstore, walls and parapets 40 on
-Crossdock, 40 to 50 on Ridgeline and mostly 60 on Vespers. Containers are solid
-and stop everything; a crate a metre thick stops all but the Condor and the
-Goshawk. Going in at an angle is a longer way through.
-
-A player counts for three quarters of their thickness, so a bullet loses less
-in them than in as much wall; off centre there is less of them in the way. One
-bullet can hit several people, each of them once. Bots do not shoot at what
-they cannot see.
+Everything else stops there, unless it hits off centre, where there is less of
+them in the way. Birdshot always stops. One bullet can hit several people, each
+of them once.
 
 ### Shotguns and shells
 
@@ -392,7 +378,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.11.0-5b0216de`: the version, then a fingerprint of
+build id when it starts (`0.11.1-5b0216de`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then
@@ -453,9 +439,8 @@ core per tick on different days (the budget at 60 ticks per second is 16.7 ms).
   `shared/maps/map_db.gd`, with a title for the menu's map picker. That also
   puts it on the list players vote from, unless you add it to `NOT_VOTED`. The unit
   tests then check its navmesh, spawns and routes. The bot navigation mesh is baked from the map's
-  collision when it loads, so there is nothing else to set up. Bullets go
-  through boxes and ramps by how thick they are; collision of any other shape
-  stops them.
+  collision when it loads, so there is nothing else to set up. Bullets stop
+  at anything solid.
 - **Movement feel** is the block of constants at the top of
   `shared/sim/player_motor.gd`.
 - **Bots** are in `server/bot_brain.gd`. They produce the same input commands

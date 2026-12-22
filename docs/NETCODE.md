@@ -95,14 +95,15 @@ A bullet's first step starts at the muzzle and covers the part of the tick
 that was left when the trigger broke plus the whole of the next one, so
 nothing standing right in front of the gun is stepped over.
 
-A bullet that meets something may go through it. `Projectile.go_through()`
-keeps the account: every weapon has a `penetration` in metres, a wall costs
-its thickness along the bullet's path and a player three quarters of theirs,
-and speed falls evenly with what is used up, to a quarter at the end. The rest
-of that tick's segment is shortened to match and tested again, so one tick may
-take a bullet through several things. `MoveProbe.depth_behind()` measures a
-wall: it works out where the path leaves the box it met and carries on through
-any other that touches it. The client's tracers do the same sums on the same
+A bullet that meets a player may go through them. `Projectile.go_through()`
+keeps the account: every weapon has a `penetration` in metres, a player costs
+three quarters of their thickness along the bullet's path, and speed falls
+evenly with what is used up, to a quarter at the end. The rest of that tick's
+segment is shortened to match and tested again, so one tick may take a bullet
+through several people. Walls stop every bullet for now. With
+`Projectile.through_walls` on they cost their full thickness instead, which
+`MoveProbe.depth_behind()` measures: it works out where the path leaves the box
+it met and carries on through any other that touches it. The client's tracers do the same sums on the same
 map, so they come out where the server's bullets do; only the server deals
 damage. Target dummies stop every bullet, so the test below counts one hit a
 shot.
@@ -199,7 +200,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.11.0-3fa91c07`: the project version followed by a fingerprint of every
+`0.11.1-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu.

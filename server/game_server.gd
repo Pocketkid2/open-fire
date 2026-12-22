@@ -434,6 +434,9 @@ func _hit_next(b: Projectile) -> bool:
 		b.passed.append(victim.pid)
 		return b.go_through(limit, 0.0, Hitbox.depth(victim.hist_pos, victim.hist_crouch, a + dir * limit, dir) * Projectile.BODY_COST)
 	if not world.is_empty():
+		if not Projectile.through_walls:
+			b.dead = true
+			return false
 		var depth := probe.depth_behind(world, dir, b.depth_left())
 		return b.go_through(limit, depth, depth)
 	b.distance += seg_len

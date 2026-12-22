@@ -52,10 +52,11 @@ extends Resource
 ## than the real 9.8, because on maps a hundred metres long real bullets drop
 ## a hand's width at most and nobody would ever have to hold over.
 @export var bullet_gravity := BULLET_GRAVITY
-## Metres of wall a bullet can go through in all before it is stuck. It slows
-## down on the way, to a quarter of its speed at the end of that depth, and its
-## damage goes down with its speed. A player in the way costs three quarters of
-## their thickness (Projectile.BODY_COST). 0 stops at the first thing it hits.
+## Metres a bullet can go through in all before it is stuck. It slows down on the
+## way, to a quarter of its speed at the end of that depth, and its damage goes
+## down with its speed. A player in the way costs three quarters of their
+## thickness (Projectile.BODY_COST). 0 stops at the first thing it hits. Walls
+## stop every bullet for now (Projectile.through_walls).
 @export var penetration := 0.0
 ## How far the hit reaches, in metres; 0 is as far as a bullet flies. A melee
 ## weapon is a very short, wide "bullet": everything else about hitting,

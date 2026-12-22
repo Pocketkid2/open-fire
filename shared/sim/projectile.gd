@@ -14,6 +14,11 @@ const BODY_COST := 0.75
 ## Even the thinnest sheet costs something.
 const LEAST_COST := 0.005
 
+## Off until walls have materials of their own: every wall stops a bullet, and
+## only players can be shot through. The thickness of walls is still measured the
+## same way when this is on. Server and clients must agree on it.
+static var through_walls := false
+
 var pos := Vector3.ZERO
 var vel := Vector3.ZERO
 var gravity := 9.8

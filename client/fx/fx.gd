@@ -429,8 +429,8 @@ func _process(delta: float) -> void:
 
 
 ## The same walk through whatever is in the way as GameServer._hit_next(), for
-## show: chips and a mark where a bullet goes into a wall, and where it comes
-## out. Returns true if it got through and there may be more.
+## show: chips and a mark where a bullet meets a wall, and where it comes out if
+## it can. Returns true if it got through and there may be more.
 func _hit_next(b: Projectile) -> bool:
 	var from := b.seg_from
 	var to := b.seg_to
@@ -461,6 +461,9 @@ func _hit_next(b: Projectile) -> bool:
 	if not world.is_empty():
 		puff(at, world.normal, Color(0.78, 0.74, 0.68), 1.0)
 		mark(at, world.normal)
+		if not Projectile.through_walls:
+			b.dead = true
+			return false
 		var depth := client.probe.depth_behind(world, dir, b.depth_left())
 		if not b.go_through(stop, depth, depth):
 			return false

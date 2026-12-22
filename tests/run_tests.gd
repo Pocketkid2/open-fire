@@ -1091,8 +1091,8 @@ func _test_map_vote() -> void:
 	await physics_frame
 
 
-## Bullets going through walls and people. The walls stand in the air well above
-## the map, out of everything's way.
+## Bullets going through people, and through walls when that is switched on. The
+## walls stand in the air well above the map, out of everything's way.
 func _test_penetration() -> void:
 	print("penetration")
 	var loads := {} # what is in the gun -> metres
@@ -1189,6 +1189,15 @@ func _test_penetration() -> void:
 		return [10000 - b.state.health, 10000 - c.state.health, shot]
 	var carbine := WeaponDB.get_def(WeaponDB.find("Kestrel Carbine"))
 	var condor := WeaponDB.get_def(WeaponDB.find("Condor Heavy Rifle"))
+	check(not Projectile.through_walls, "walls are not to be shot through for now")
+	var slug := WeaponDB.find_attachment("Slugs")
+	var stopped := true
+	for z: float in [0.0, 10.0, 40.0]:
+		for load: Array in [["Condor Heavy Rifle", 0], ["Kestrel Carbine", 0], ["Bramble Shotgun", WeaponDB.with_mod(0, slug.slot, slug.index)]]:
+			var tried: Array = shoot.call(load[0], load[1], z, [3.0])
+			stopped = stopped and tried[0] == 0 and tried[2].dead and tried[2].used == 0.0
+	check(stopped, "the heavy rifle, the carbine and a slug all stop at a wall, a pair of them and a 5 cm sheet")
+	Projectile.through_walls = true # the rest of the walls: how it works when it is on
 	var clear: Array = shoot.call("Kestrel Carbine", 0, 80.0, [3.0])
 	check(clear[0] == roundi(carbine.damage_near), "in the open a carbine bullet does %d" % clear[0])
 	var wall: Array = shoot.call("Kestrel Carbine", 0, 0.0, [3.0])
@@ -1211,6 +1220,11 @@ func _test_penetration() -> void:
 	check(shoot.call("Kestrel Carbine", 0, 0.0, [0.4 + PlayerMotor.RADIUS])[0] == wall[0], "someone with their back to the far side of the wall is no safer")
 	var gap: Projectile = shoot.call("Kestrel Carbine", 0, 30.0, [])[2]
 	check(near(gap.used, 0.2, 0.01), "two thin walls cost what they are thick together (%.2f m)" % gap.used)
+	var leaning: Projectile = shoot.call("Condor Heavy Rifle", 0, 0.0, [-PlayerMotor.RADIUS])[2]
+	check(near(leaning.used, torso * Projectile.BODY_COST + 0.4, 0.03), "a wall someone leans on is not skipped (%.2f m in all)" % leaning.used)
+	Projectile.through_walls = false
+	var backed: Array = shoot.call("Condor Heavy Rifle", 0, 0.0, [-PlayerMotor.RADIUS, 3.0])
+	check(backed[0] > 0 and backed[1] == 0 and backed[2].dead, "off again, a bullet through someone leaning on a wall ends in the wall")
 
 	# --- people
 	var pair: Array = shoot.call("Condor Heavy Rifle", 0, 80.0, [2.0, 5.0])
@@ -1222,8 +1236,6 @@ func _test_penetration() -> void:
 	var close: Array = shoot.call("Condor Heavy Rifle", 0, 80.0, [2.0, 2.3])
 	check(close[0] == pair[0] and close[1] == pair[1], "the same when they stand inside each other's reach")
 	check(shoot.call("Pocket Nine", 0, 80.0, [2.0, 5.0])[1] == 0, "a pistol bullet stays in the first")
-	var leaning: Projectile = shoot.call("Condor Heavy Rifle", 0, 0.0, [-PlayerMotor.RADIUS])[2]
-	check(near(leaning.used, one.used + 0.4, 0.02), "a wall someone leans on is not skipped (%.2f m in all)" % leaning.used)
 
 	# --- two with one shot. A really pulls the trigger; B and C stand at `spots` with that much health.
 	var pull := func(weapon: String, spots: Array, health: Array) -> Array:
