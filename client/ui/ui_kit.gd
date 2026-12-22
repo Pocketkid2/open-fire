@@ -89,6 +89,24 @@ static func button(text: String, on_press: Callable, min_width := 260.0) -> Butt
 	return b
 
 
+## Buttons are roomy as they come. This is for a dense panel.
+static func compact(b: Button) -> void:
+	var looks := {
+		"normal": box(Color(0.17, 0.18, 0.22, 0.95), 5, 6),
+		"hover": box(Color(0.25, 0.26, 0.31, 0.98), 5, 6),
+		"pressed": box(ACCENT.darkened(0.25), 5, 6),
+		"focus": box(Color(0, 0, 0, 0), 5, 6, ACCENT, 2),
+		# A picker is as tall as its roomiest look, used or not.
+		"disabled": box(Color(0.14, 0.14, 0.16, 0.7), 5, 6),
+		"hover_pressed": box(ACCENT.darkened(0.15), 5, 6),
+	}
+	for state: String in looks:
+		var look: StyleBoxFlat = looks[state]
+		look.content_margin_top = 3
+		look.content_margin_bottom = 3
+		b.add_theme_stylebox_override(state, look)
+
+
 ## A labelled slider row. `on_change` receives the new value.
 static func slider(text: String, min_v: float, max_v: float, step: float, value: float, on_change: Callable, fmt := "%.2f") -> HBoxContainer:
 	var row := HBoxContainer.new()

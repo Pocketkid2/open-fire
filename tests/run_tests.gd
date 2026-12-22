@@ -59,6 +59,7 @@ func _run() -> void:
 	_test_serialization()
 	_test_navigation()
 	await _test_penetration()
+	await _test_map_vote()
 	await _test_maps()
 	await _test_transport()
 	print("\n%d passed, %d failed" % [_passed, _failed])
@@ -945,6 +946,149 @@ func _test_grenades() -> void:
 	check(mid > 20.0 and mid < PlayerState.MAX_HEALTH, "in between it wounds (%.0f at 4 m)" % mid)
 
 
+## Voting on the next map: how votes are counted, what the server does with the
+## result, and a real client going along with it.
+func _test_map_vote() -> void:
+	print("map vote")
+	var ballot := MapDB.ballot()
+	check(not ballot.has("range"), "the Range is not on the ballot")
+	check(ballot.size() == MapDB.MAPS.size() - 1 and ballot.size() >= 4, "every other map is (%s)" % ", ".join(ballot))
+
+	# --- counting
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var draw := func(votes: Array, times := 400) -> Dictionary:
+		var out := {}
+		for i in times:
+			var got := GameServer.pick_map(PackedInt32Array(votes), rng)
+			out[got] = out.get(got, 0) + 1
+		return out
+	check(draw.call([1, 3, 2, 0]).keys() == [1], "the map with the most votes is next")
+	var two: Dictionary = draw.call([2, 0, 2, 1])
+	check(two.size() == 2 and two.get(0, 0) > 140 and two.get(2, 0) > 140, "a tie is drawn at random between the maps in it (%d and %d of 400)" % [two.get(0, 0), two.get(2, 0)])
+	var none: Dictionary = draw.call([0, 0, 0, 0])
+	check(none.size() == 4 and none.values().min() > 60, "with no votes that is all of them (%s of 400)" % ", ".join(none.values().map(func(n: int) -> String: return str(n))))
+
+	# --- on the server
+	var srv := GameServer.new()
+	srv.port = 27936
+	srv.fill = 4
+	srv.map_name = "crossdock"
+	root.add_child(srv)
+	srv.set_physics_process(false)
+	var a := srv._add_player("A", false, 901)
+	var b := srv._add_player("B", false, 902)
+	var c := srv._add_player("C", false, 903)
+	var bot: ServerPlayer = null
+	for p: ServerPlayer in srv.players.values():
+		if p.is_bot:
+			bot = p
+	var cold := ballot.find("coldstore")
+	var vesp := ballot.find("vespers")
+	srv._on_vote(a, cold)
+	srv._on_vote(b, vesp)
+	srv._on_vote(c, vesp)
+	check(srv.map_votes()[cold] == 1 and srv.map_votes()[vesp] == 2, "each player's vote counts")
+	bot.map_vote = cold
+	check(srv.map_votes()[cold] == 1, "a bot's never does")
+	bot.map_vote = -1
+	srv._on_vote(c, cold)
+	check(srv.map_votes()[cold] == 2 and srv.map_votes()[vesp] == 1, "voting again moves your vote, it does not add one")
+	srv._on_vote(c, ballot.size())
+	srv._on_vote(c, 200)
+	check(c.map_vote == cold, "a vote for something not on the ballot is ignored")
+	srv._on_vote(c, Protocol.NO_VOTE)
+	check(srv.map_votes()[cold] == 1, "a vote can be taken back")
+	srv._remove_player(b)
+	check(srv.map_votes()[vesp] == 0, "and goes when its player leaves")
+	# Ticks without the network: only what the match does at the end of a round.
+	var turn := func(ticks: int) -> void:
+		for i in ticks:
+			srv._physics_process(DT)
+	srv._end_round()
+	turn.call(GameServer.INTERMISSION_SECONDS * GameServer.TICK_RATE - 1)
+	check(srv.map_name == "crossdock" and srv.phase == Protocol.PHASE_INTERMISSION, "voting stays open while the scoreboard is up")
+	srv._on_vote(c, cold)
+	var old_map := srv.map
+	turn.call(1)
+	check(srv.map_name == "coldstore" and srv.map.display_name == "Coldstore" and not is_instance_valid(old_map), "then the winner replaces the old map")
+	check(srv.phase == Protocol.PHASE_INTERMISSION and srv.map_votes() == PackedInt32Array([0, 0, 0, 0]), "everyone gets a moment to load it, and the votes start again from nothing")
+	turn.call(GameServer.MAP_LOAD_SECONDS * GameServer.TICK_RATE)
+	check(srv.phase == Protocol.PHASE_PLAYING and srv.scores == ([0, 0] as Array[int]), "the round starts there")
+	var at_home := true
+	for p: ServerPlayer in srv.players.values():
+		at_home = at_home and p.state.alive and srv.map.spawns[p.team].any(func(s: Array) -> bool: return p.state.pos.distance_to(s[0]) < 0.6)
+	check(at_home, "with everybody on a spawn point of the new map")
+	var before := {}
+	for p: ServerPlayer in srv.players.values():
+		before[p.pid] = p.state.pos
+	turn.call(240)
+	var walked := 0
+	for p: ServerPlayer in srv.players.values():
+		if p.is_bot and before.has(p.pid) and p.state.pos.distance_to(before[p.pid]) > 4.0:
+			walked += 1
+	check(walked >= 1, "and the bots find their way around it (%d on the move)" % walked)
+	srv._on_vote(a, cold)
+	srv._end_round()
+	old_map = srv.map
+	turn.call(GameServer.INTERMISSION_SECONDS * GameServer.TICK_RATE)
+	check(srv.map == old_map and srv.phase == Protocol.PHASE_PLAYING, "voting for the map you are on plays it again, without the wait")
+	srv._remove_player(a)
+	srv._remove_player(c)
+	var stayed := true
+	for i in 6:
+		srv._end_round()
+		srv.phase_end_tick = srv.tick + 1
+		turn.call(1)
+		stayed = stayed and srv.map == old_map
+	check(stayed, "with only bots on the server there is no vote, and it stays where it is")
+	srv.queue_free()
+
+	# --- over the network, with worlds of their own
+	ClientInput.setup_actions()
+	var here := SubViewport.new()
+	here.own_world_3d = true
+	root.add_child(here)
+	var host := GameServer.new()
+	host.port = 27937
+	host.fill = 4
+	here.add_child(host)
+	var there := SubViewport.new()
+	there.own_world_3d = true
+	root.add_child(there)
+	var guest := GameClient.new()
+	guest.port = 27937
+	there.add_child(guest)
+	var wait := func(done: Callable) -> bool:
+		for i in 600:
+			await physics_frame
+			if done.call():
+				return true
+		return false
+	var joined: bool = await wait.call(func() -> bool: return guest.in_game and guest.state.alive and guest.votes.size() == ballot.size())
+	check(joined and guest.map_name == "crossdock" and guest.my_vote == -1, "a client joins and is told how the vote stands")
+	guest.vote_map(vesp)
+	var counted: bool = await wait.call(func() -> bool: return guest.votes[vesp] == 1)
+	check(counted and guest.my_vote == vesp, "its vote is counted and it hears so")
+	host._end_round()
+	host.phase_end_tick = host.tick + 20
+	var moved: bool = await wait.call(func() -> bool: return guest.map_name == "vespers")
+	check(moved and guest.map.display_name == "Vespers", "when the round is over it loads the map that won")
+	var wiped: bool = await wait.call(func() -> bool: return guest.my_vote == -1 and guest.votes[vesp] == 0)
+	check(wiped, "and can vote on the one after")
+	var playing: bool = await wait.call(func() -> bool: return guest.phase == Protocol.PHASE_PLAYING and guest.state.alive and guest.state.pos.distance_to(host.players[guest.my_pid].state.pos) < 0.5)
+	var wrong := guest.stat_corrections
+	Input.action_press("move_forward")
+	for i in 90:
+		await physics_frame
+	Input.action_release("move_forward")
+	check(playing and guest.stat_corrections == wrong, "and plays on there with every step predicted right (%d corrections)" % (guest.stat_corrections - wrong))
+	guest.leave()
+	there.queue_free()
+	here.queue_free()
+	await physics_frame
+
+
 ## Bullets going through walls and people. The walls stand in the air well above
 ## the map, out of everything's way.
 func _test_penetration() -> void:
@@ -1078,7 +1222,61 @@ func _test_penetration() -> void:
 	check(shoot.call("Pocket Nine", 0, 80.0, [2.0, 5.0])[1] == 0, "a pistol bullet stays in the first")
 	var leaning: Projectile = shoot.call("Condor Heavy Rifle", 0, 0.0, [-PlayerMotor.RADIUS])[2]
 	check(near(leaning.used, one.used + 0.4, 0.02), "a wall someone leans on is not skipped (%.2f m in all)" % leaning.used)
+
+	# --- two with one shot. A really pulls the trigger; B and C stand at `spots` with that much health.
+	var pull := func(weapon: String, spots: Array, health: Array) -> Array:
+		for p: ServerPlayer in [a, b, c, mate]:
+			PlayerSim.spawn(p.state, far, 0.0, WeaponDB.primaries[0], WeaponDB.sidearms[0])
+			p.score = 0
+			p.protect_until = 0
+			p.hurt_by.clear()
+		for i in 2:
+			var q: ServerPlayer = [b, c][i]
+			q.state.pos = Vector3(spots[i].x, Y - 1.6, 80.0 + spots[i].y)
+			q.state.health = health[i]
+		PlayerSim.spawn(a.state, Vector3(-5, Y - 1.6, 80), -PI * 0.5, WeaponDB.find(weapon), WeaponDB.sidearms[0])
+		a.state.equip_left = 0.0
+		a.state.aim_t = 1.0
+		srv.tick += 1
+		for q: ServerPlayer in srv.players.values():
+			q.record(srv.tick)
+		var points: int = srv.scores[a.team]
+		srv._sim(a, make_cmd(a.state, 0, 0, InputCmd.FIRE | InputCmd.AIM))
+		var fired: Array = srv.projectiles.duplicate()
+		for i in 6:
+			srv._step_projectiles()
+		srv.projectiles.clear()
+		return [int(not b.state.alive) + int(not c.state.alive), a.score, srv.scores[a.team] - points, fired]
+	var full := PlayerState.MAX_HEALTH
+	var in_line := [Vector2(-3, 0), Vector2(-1, 0)]
+	var extra := GameServer.COLLATERAL_POINTS + GameServer.KILL_POINTS * 2
+	var both: Array = pull.call("Condor Heavy Rifle", in_line, [full, full])
+	check(both[0] == 2 and both[1] == extra + GameServer.HEADSHOT_POINTS * 2 and both[2] == 2, "one heavy bullet through two heads: two kills, and %d points with the collateral" % both[1])
+	var wounded: Array = pull.call("Condor Heavy Rifle", in_line, [10000, full])
+	check(wounded[0] == 1 and wounded[1] == GameServer.KILL_POINTS + GameServer.HEADSHOT_POINTS, "only wounding the first pays nothing extra for the second (%d)" % wounded[1])
+	var beside := [Vector2(1, -0.3), Vector2(1, 0.3)]
+	var shell: Array = pull.call("Bramble Shotgun", beside, [1, 1])
+	var through := 0
+	for pellet: Projectile in shell[3]:
+		through += int(pellet.passed.size() > 1)
+	var heads := int(shell[1] - extra) / GameServer.HEADSHOT_POINTS
+	check(shell[0] == 2 and through == 0 and shell[1] == extra + heads * GameServer.HEADSHOT_POINTS and heads <= 2, "one shell counts as one shot, whichever pellet kills whom (%d kills, %d points)" % [shell[0], shell[1]])
+	pull.call("Kestrel Carbine", [in_line[0], Vector2(-1, 30)], [1, 1])
+	var first_only := a.score
+	a.state.cooldown = 0.0
+	a.state.prev_buttons = 0
+	c.state.pos = Vector3(-3, Y - 1.6, 80)
+	a.state.pos = Vector3(-5, Y - 1.6, 80)
+	a.state.vel = Vector3.ZERO
+	srv.tick += 1
+	for q: ServerPlayer in srv.players.values():
+		q.record(srv.tick)
+	srv._sim(a, make_cmd(a.state, 0, 0, InputCmd.FIRE | InputCmd.AIM))
+	srv._step_projectiles()
+	check(not c.state.alive and first_only == a.score - first_only, "two kills with two shots are just two kills (%d, %d)" % [first_only, a.score - first_only])
+	srv.projectiles.clear()
 	srv.queue_free()
+	await process_frame # gone before the next test builds a map in its place
 
 
 ## The server's own rulings, on a real GameServer driven by hand: knife hits,
@@ -1284,6 +1482,8 @@ func _test_server_rules() -> void:
 	check(bonus.call(10.0, true) == 50 and bonus.call(110.0, true) == 100 and bonus.call(230.0, true) == 250, "a headshot adds 50 to whatever the distance pays")
 	check(bonus.call(0.0, false, WeaponDB.melee_id) == 50 and bonus.call(0.0, true, WeaponDB.melee_id) == 50, "a knife kill pays 50, wherever it lands")
 	check(bonus.call(0.0, false, WeaponDB.grenade_id) == 0, "a grenade pays nothing extra")
+	var collateral := GameServer.kill_bonuses(gun_id, true, 130.0, true)
+	check(collateral.size() == 3 and collateral[2] == [Protocol.AWARD_COLLATERAL, 100], "a collateral pays 100, on top of the headshot and the distance")
 	fresh.call()
 	team_before = srv.scores[a.team]
 	hit.call(b, mate, 40)

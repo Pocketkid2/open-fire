@@ -19,10 +19,27 @@ const TITLES := {
 	"ridgeline": "Ridgeline · open country, 280 × 190 m",
 	"vespers": "Vespers · cathedral, 120 × 77 m",
 }
+## Never offered when players vote on the next map: the Range is for testing.
+const NOT_VOTED: Array[String] = ["range"]
 
 
 static func title(map_name: String) -> String:
 	return TITLES.get(map_name, map_name.capitalize())
+
+
+## Just the name, without what it is and how big.
+static func short_title(map_name: String) -> String:
+	return title(map_name).get_slice(" · ", 0)
+
+
+## The maps players can vote for. A vote is sent as a place in this list, which
+## is the same on both sides because both run the same build.
+static func ballot() -> Array[String]:
+	var out: Array[String] = []
+	for map_name: String in MAPS:
+		if not NOT_VOTED.has(map_name):
+			out.append(map_name)
+	return out
 
 
 static func instantiate(map_name: String) -> MapBase:

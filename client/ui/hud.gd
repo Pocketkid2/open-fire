@@ -8,16 +8,18 @@ signal resume_requested
 signal quit_requested
 signal loadout_chosen(loadout: PackedInt32Array)
 signal team_chosen(team: int)
+signal map_voted(choice: int) ## a place in MapDB.ballot()
 
 const FEED_LIFE := 6.5
 const FEED_MAX := 6
 const AWARD_LIFE := 3.2 ## seconds a line of points stays under the crosshair
-const AWARD_MAX := 7
+const AWARD_MAX := 10 ## enough for two kills at once with all their bonuses
 const BONUS_NAMES := {
 	Protocol.AWARD_LONGSHOT: "Longshot",
 	Protocol.AWARD_SNIPE: "Snipe",
 	Protocol.AWARD_HEADSHOT: "Headshot",
 	Protocol.AWARD_MELEE: "Melee",
+	Protocol.AWARD_COLLATERAL: "Collateral",
 }
 ## Text by the crosshair is small and never in a team's colour: what sets one
 ## part of a line off from another is bold and italic.
@@ -48,6 +50,9 @@ var _banner: Label
 var _sub_banner: Label
 var _net: Label
 var _board: PanelContainer
+var _board_title: Label
+var _board_sub: Label
+var _board_votes: Label
 var _board_grids: Array[GridContainer] = []
 var _pause: PanelContainer
 var resume_button: Button
@@ -55,6 +60,8 @@ var team_buttons: Array[Button] = []
 var _team_note: Label
 var _team_refused := ""
 var _team_refresh := 0.0
+var vote_buttons: Array[Button] = []
+var _vote_note: Label
 var _prompt: Label
 var _awards: VBoxContainer
 var _note: Label
@@ -64,6 +71,7 @@ var _clock := 0.0
 var _board_refresh := 0.0
 var _show_net := false
 var _cover: ColorRect
+var _curtain: ColorRect
 
 
 func _ready() -> void:
@@ -79,6 +87,13 @@ func _ready() -> void:
 	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_overlay)
+
+	_curtain = ColorRect.new()
+	_curtain.color = Color(0.04, 0.05, 0.07)
+	_curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_curtain.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_curtain.visible = false
+	_root.add_child(_curtain)
 
 	_build_scores()
 	_build_vitals()
@@ -111,6 +126,19 @@ func cover(hold: float, fade := 0.3) -> void:
 	tw.tween_callback(func() -> void: _overlay.warm = false)
 	tw.tween_property(_cover, "modulate:a", 0.0, fade)
 	tw.tween_callback(func() -> void: _cover.visible = false)
+
+
+## Hide the world but not the scores and menus, while there is another map
+## behind them and nobody on it yet.
+func curtain(down: bool) -> void:
+	if down:
+		_curtain.visible = true
+		_curtain.modulate.a = 1.0
+	elif _curtain.visible:
+		var tw := create_tween()
+		tw.tween_interval(0.1)
+		tw.tween_property(_curtain, "modulate:a", 0.0, 0.3)
+		tw.tween_callback(func() -> void: _curtain.visible = false)
 
 
 # ---------------------------------------------------------------- layout
@@ -288,9 +316,18 @@ func _build_board() -> void:
 	_board.visible = false
 	_board.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_board)
+	# Between rounds the result stands on the board, which would cover the banner.
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 8)
+	_board.add_child(rows)
+	_board_title = UiKit.label("", 30)
+	_board_sub = UiKit.label("", 16, UiKit.MUTED)
+	for l: Label in [_board_title, _board_sub]:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rows.add_child(l)
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 36)
-	_board.add_child(cols)
+	rows.add_child(cols)
 	for team in 2:
 		var col := VBoxContainer.new()
 		col.add_theme_constant_override("separation", 8)
@@ -302,6 +339,9 @@ func _build_board() -> void:
 		col.add_child(grid)
 		cols.add_child(col)
 		_board_grids.append(grid)
+	_board_votes = UiKit.label("", 15, UiKit.ACCENT)
+	_board_votes.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rows.add_child(_board_votes)
 
 
 func _build_pause() -> void:
@@ -338,6 +378,7 @@ func _build_pause() -> void:
 	_team_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_team_note.custom_minimum_size = Vector2(360, 0)
 	col.add_child(_team_note)
+	_build_vote(col)
 
 	var kit := VBoxContainer.new()
 	kit.custom_minimum_size.x = 430
@@ -358,9 +399,66 @@ func _build_pause() -> void:
 			func(v: float) -> void:
 				Settings.volume = v
 				Settings.apply_volume()))
-	col.add_child(UiKit.button("Leave match", func() -> void: leave_requested.emit(), 360.0))
-	col.add_child(UiKit.button("Quit to desktop", func() -> void: quit_requested.emit(), 360.0))
+	var ways_out := HBoxContainer.new()
+	ways_out.add_theme_constant_override("separation", 8)
+	col.add_child(ways_out)
+	ways_out.add_child(UiKit.button("Leave match", func() -> void: leave_requested.emit(), 0.0))
+	ways_out.add_child(UiKit.button("Quit to desktop", func() -> void: quit_requested.emit(), 0.0))
+	for b: Button in ways_out.get_children():
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.add_child(UiKit.label("WASD move · Shift sprint · C crouch / slide\nSpace jump / vault / climb · LMB fire · RMB aim\nR reload · E swap gun · 1 / 2 guns · 3 knife\nG grenade · Tab scores · F3 net", 13, UiKit.MUTED))
+
+
+## A button for every map that can be next, with its votes.
+func _build_vote(col: VBoxContainer) -> void:
+	col.add_child(UiKit.label("NEXT MAP  ·  vote for one", 14, UiKit.MUTED))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 5)
+	col.add_child(grid)
+	var ballot := MapDB.ballot()
+	for i in ballot.size():
+		var b := UiKit.button("", func() -> void: _vote(i), 0.0)
+		b.toggle_mode = true
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.y = 32
+		b.add_theme_font_size_override("font_size", 14)
+		b.clip_text = true
+		b.tooltip_text = MapDB.title(ballot[i])
+		UiKit.compact(b)
+		grid.add_child(b)
+		vote_buttons.append(b)
+	_vote_note = UiKit.label("", 13, UiKit.MUTED)
+	col.add_child(_vote_note)
+
+
+func _vote(choice: int) -> void:
+	map_voted.emit(choice)
+	refresh_votes()
+
+
+## How the vote stands: a count on every map that has one, ours lit up.
+func refresh_votes() -> void:
+	if client == null:
+		return
+	var ballot := MapDB.ballot()
+	var cast := 0
+	var standing: PackedStringArray = []
+	for i in ballot.size():
+		var n := client.votes[i] if i < client.votes.size() else 0
+		cast += n
+		if n > 0:
+			standing.append("%s %d" % [MapDB.short_title(ballot[i]), n])
+		vote_buttons[i].text = MapDB.short_title(ballot[i]) + (" (now)" if ballot[i] == client.map_name else "") + ("  ·  %d" % n if n > 0 else "")
+		vote_buttons[i].set_pressed_no_signal(i == client.my_vote)
+	var people := 0
+	for p: ClientPlayer in client.players.values():
+		if not p.is_bot:
+			people += 1
+	_board_votes.text = "Votes for the next map:  %s" % "  ·  ".join(standing) if cast > 0 else "Vote for the next map in the menu (Esc)"
+	_vote_note.text = "%d of %d players voted. Ties are settled at random." % [cast, people] if cast > 0 \
+			else "No votes yet. Without any, it is picked at random."
 
 
 func _choose_team(team: int) -> void:
@@ -404,6 +502,7 @@ func set_paused(p: bool) -> void:
 	_pause.visible = p
 	_team_refused = ""
 	refresh_team()
+	refresh_votes()
 	if not p:
 		Settings.save_settings()
 
@@ -595,7 +694,14 @@ func update(delta: float) -> void:
 	_note.visible = _clock < _note_until
 	_note.modulate.a = clampf((_note_until - _clock) / 0.5, 0.0, 1.0)
 
-	var show_board := Input.is_action_pressed("scoreboard") or client.phase == Protocol.PHASE_INTERMISSION
+	var between := client.phase == Protocol.PHASE_INTERMISSION
+	_banner.get_parent().visible = not between
+	_board_title.text = _banner.text
+	_board_sub.text = _sub_banner.text
+	_board_title.visible = between and _banner.text != ""
+	_board_sub.visible = _board_title.visible
+	_board_votes.visible = not _curtain.visible
+	var show_board := Input.is_action_pressed("scoreboard") or between
 	if show_board != _board.visible:
 		_board.visible = show_board
 		_board_refresh = 0.0
@@ -609,6 +715,7 @@ func update(delta: float) -> void:
 		_team_refresh -= delta
 		if _team_refresh <= 0.0:
 			refresh_team()
+			refresh_votes()
 
 	if Input.is_action_just_pressed("net_stats"):
 		_show_net = not _show_net
@@ -625,8 +732,11 @@ func _clock_now() -> float:
 
 
 func _fill_board() -> void:
+	# Two full teams of sixteen need closer lines to fit.
+	var tight := client.players.size() > 20
 	for team in 2:
 		var grid := _board_grids[team]
+		grid.add_theme_constant_override("v_separation", 1 if tight else 5)
 		for child in grid.get_children():
 			grid.remove_child(child)
 			child.queue_free()

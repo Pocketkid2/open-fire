@@ -15,6 +15,10 @@ const SPAWN_PROTECT_TICKS := TICK_RATE
 const REGEN_DELAY_TICKS := 5 * TICK_RATE
 const REGEN_PER_SECOND := 20.0
 const INTERMISSION_SECONDS := 8
+## Added to that when the next round is on another map, for everyone to load it.
+const MAP_LOAD_SECONDS := 3
+## Vote counts go out at most this often, however fast people change their minds.
+const VOTES_INTERVAL := 6
 ## How long after changing sides a player has to stay there.
 const SWITCH_TICKS := 10 * TICK_RATE
 const MAX_QUEUED_INPUTS := 20
@@ -44,6 +48,8 @@ const SNIPE_FROM := 200
 const SNIPE_POINTS := 200
 const HEADSHOT_POINTS := 50
 const MELEE_POINTS := 50
+## For each kill after the first with a single shot.
+const COLLATERAL_POINTS := 100
 
 # --- configuration, set before the node enters the tree
 var port := NetConfig.DEFAULT_PORT
@@ -80,6 +86,8 @@ var grenades: Array[Grenade] = []
 var scores: Array[int] = [0, 0]
 var phase := Protocol.PHASE_PLAYING
 var phase_end_tick := 0
+## True while the next round is waiting for everyone to load its map.
+var map_chosen := false
 var rng := RandomNumberGenerator.new()
 
 var _peer_pid: Dictionary = {} # ENet peer -> pid
@@ -88,6 +96,7 @@ var _regen_acc := 0.0
 var _next_drop_id := 1
 var _next_grenade_id := 1
 var _empty_seconds := 0
+var _votes_changed := false
 var _started := false
 
 # stats
@@ -112,6 +121,8 @@ var _stats_time := 0
 func _ready() -> void:
 	rng.randomize()
 	WeaponDB.load_all()
+	if not MapDB.MAPS.has(map_name):
+		map_name = MapDB.DEFAULT
 	map = MapDB.instantiate(map_name)
 	add_child(map)
 	probe = MoveProbe.new()
@@ -167,8 +178,13 @@ func _physics_process(_delta: float) -> void:
 				p.inputs.clear()
 			p.record(tick)
 		if tick >= phase_end_tick:
-			_start_round()
+			if map_chosen:
+				_start_round()
+			else:
+				_choose_map()
 
+	if _votes_changed and tick % VOTES_INTERVAL == 0:
+		_send_votes()
 	if tick % NetConfig.SNAPSHOT_INTERVAL == 0:
 		_send_snapshots()
 	if tick % TICK_RATE == 0:
@@ -231,8 +247,11 @@ func _sim(p: ServerPlayer, cmd: InputCmd) -> void:
 		w.put_u8(_shots[0].weapon)
 		Protocol.put_v3(w, _shots[0].origin)
 		w.put_u8(_shots.size())
+		var felled: Array = []
 		for ev: ShotEvent in _shots:
-			projectiles.append(Projectile.from_shot(ev, p.pid, p.team, lag))
+			var b := Projectile.from_shot(ev, p.pid, p.team, lag)
+			b.felled = felled
+			projectiles.append(b)
 			Protocol.put_dir(w, ev.dir)
 		total_shots += 1
 		_broadcast(w.data_array, false, p.peer)
@@ -406,7 +425,7 @@ func _hit_next(b: Projectile) -> bool:
 			var flat := Vector3(c.x - a.x, 0.0, c.z - a.z).normalized()
 			if flat.dot(facing) > 0.5:
 				dmg *= def.back_mult
-		_damage(victim, players.get(b.owner), maxi(1, roundi(dmg)), zone, b.weapon, Vector3.INF, 0.0 if melee else b.distance + limit)
+		_damage(victim, players.get(b.owner), maxi(1, roundi(dmg)), zone, b.weapon, Vector3.INF, 0.0 if melee else b.distance + limit, b.felled)
 		if victim.is_bot and bot_mode != "":
 			# Target dummies stop every bullet, so tests count one hit a shot.
 			b.dead = true
@@ -513,7 +532,7 @@ func _explode(g: Grenade) -> void:
 
 ## `origin` is where the damage came from when that is not where the attacker
 ## stands. `flown` is how many metres the bullet had flown, 0 for anything else.
-func _damage(victim: ServerPlayer, attacker: ServerPlayer, amount: int, zone: int, weapon: int, origin := Vector3.INF, flown := 0.0) -> void:
+func _damage(victim: ServerPlayer, attacker: ServerPlayer, amount: int, zone: int, weapon: int, origin := Vector3.INF, flown := 0.0, felled: Array = []) -> void:
 	if not victim.state.alive or tick < victim.protect_until:
 		return
 	total_hits += 1
@@ -543,10 +562,11 @@ func _damage(victim: ServerPlayer, attacker: ServerPlayer, amount: int, zone: in
 		Protocol.put_v3(w, from)
 		transport.send(victim.peer, w.data_array, true)
 	if killed:
-		_kill(victim, attacker, weapon, zone == Hitbox.ZONE_HEAD, flown)
+		_kill(victim, attacker, weapon, zone == Hitbox.ZONE_HEAD, flown, not felled.is_empty())
+		felled.append(victim.pid)
 
 
-func _kill(victim: ServerPlayer, killer: ServerPlayer, weapon: int, headshot: bool, flown := 0.0) -> void:
+func _kill(victim: ServerPlayer, killer: ServerPlayer, weapon: int, headshot: bool, flown := 0.0, collateral := false) -> void:
 	victim.state.alive = false
 	victim.state.health = 0
 	victim.deaths += 1
@@ -561,7 +581,7 @@ func _kill(victim: ServerPlayer, killer: ServerPlayer, weapon: int, headshot: bo
 		scores[credited.team] += 1
 		total_kills += 1
 		_award(credited, Protocol.AWARD_KILL, KILL_POINTS, victim, weapon, flown)
-		for bonus: Array in kill_bonuses(weapon, headshot, flown):
+		for bonus: Array in kill_bonuses(weapon, headshot, flown, collateral):
 			_award(credited, bonus[0], bonus[1], victim, weapon, flown)
 		_award(credited, Protocol.AWARD_TEAM, 1, victim)
 	# Everyone else on the other side who had hurt them gets an assist, worth
@@ -660,6 +680,7 @@ func _end_round() -> void:
 
 
 func _start_round() -> void:
+	map_chosen = false
 	phase = Protocol.PHASE_PLAYING
 	phase_end_tick = tick + round_seconds * TICK_RATE
 	scores = [0, 0]
@@ -673,6 +694,92 @@ func _start_round() -> void:
 		_spawn(p)
 	_send_round(Protocol.NO_PLAYER)
 	_send_scores()
+
+
+## The people playing. Bots are only there to fill up.
+func _human_count() -> int:
+	var n := 0
+	for p: ServerPlayer in players.values():
+		if not p.is_bot:
+			n += 1
+	return n
+
+
+## Votes for each map of MapDB.ballot(). Only people have one.
+func map_votes() -> PackedInt32Array:
+	var votes := PackedInt32Array()
+	votes.resize(MapDB.ballot().size())
+	for p: ServerPlayer in players.values():
+		if not p.is_bot and p.map_vote >= 0:
+			votes[p.map_vote] += 1
+	return votes
+
+
+## Which has the most votes. Between several with as many it is drawn at random,
+## and with no votes at all that is every one of them.
+static func pick_map(votes: PackedInt32Array, with: RandomNumberGenerator) -> int:
+	var most := 0
+	for n in votes:
+		most = maxi(most, n)
+	var tied: Array[int] = []
+	for i in votes.size():
+		if votes[i] == most:
+			tied.append(i)
+	return tied[with.randi() % tied.size()] if not tied.is_empty() else -1
+
+
+## The scoreboard has been up long enough: count the votes and go to the map
+## that won. With nobody on the server there was no vote, and it stays put.
+func _choose_map() -> void:
+	var votes := map_votes()
+	var won := pick_map(votes, rng) if _human_count() > 0 else -1
+	for p: ServerPlayer in players.values():
+		p.map_vote = -1
+	_votes_changed = true
+	var next := MapDB.ballot()[won] if won >= 0 else map_name
+	if won >= 0:
+		print("Next map: %s (%d of %d votes)" % [next, votes[won], Array(votes).reduce(func(a: int, b: int) -> int: return a + b, 0)])
+	if next == map_name:
+		_start_round()
+		return
+	_change_map(next)
+	map_chosen = true
+	phase_end_tick = tick + MAP_LOAD_SECONDS * TICK_RATE
+
+
+## Put another map in place of this one. Only between rounds, when nothing is
+## in the air and nobody moves; everyone spawns on it when the round starts.
+func _change_map(to: String) -> void:
+	map_name = to
+	remove_child(map)
+	map.free()
+	map = MapDB.instantiate(map_name)
+	add_child(map)
+	var w := Protocol.writer(Protocol.S_MAP)
+	w.put_utf8_string(map_name)
+	w.put_u8(MAP_LOAD_SECONDS)
+	_broadcast(w.data_array, true)
+
+
+func _on_vote(p: ServerPlayer, choice: int) -> void:
+	if choice != Protocol.NO_VOTE and choice >= MapDB.ballot().size():
+		return
+	p.map_vote = choice if choice != Protocol.NO_VOTE else -1
+	_votes_changed = true
+
+
+func _send_votes() -> void:
+	_votes_changed = false
+	var votes := map_votes()
+	for p: ServerPlayer in players.values():
+		if p.is_bot:
+			continue
+		var w := Protocol.writer(Protocol.S_VOTES)
+		w.put_u8(p.map_vote if p.map_vote >= 0 else Protocol.NO_VOTE)
+		w.put_u8(votes.size())
+		for n in votes:
+			w.put_u8(n)
+		transport.send(p.peer, w.data_array, true)
 
 
 func _send_round(winner: int) -> void:
@@ -809,6 +916,8 @@ func _remove_player(p: ServerPlayer) -> void:
 	players.erase(p.pid)
 	if p.peer != 0:
 		_peer_pid.erase(p.peer)
+	if p.map_vote >= 0:
+		_votes_changed = true
 	# Their number may be handed to the next player to join.
 	for q: ServerPlayer in players.values():
 		q.hurt_by.erase(p.pid)
@@ -879,11 +988,7 @@ func _on_hello(peer: int, r: StreamPeerBuffer) -> void:
 	if build != BuildInfo.id():
 		_refuse_build(peer, build)
 		return
-	var humans := 0
-	for p: ServerPlayer in players.values():
-		if not p.is_bot:
-			humans += 1
-	if humans >= max_players:
+	if _human_count() >= max_players:
 		_reject(peer, "Server is full.")
 		return
 	if pname.is_empty():
@@ -929,6 +1034,7 @@ func _on_hello(peer: int, r: StreamPeerBuffer) -> void:
 	for i in gone:
 		w.put_u16(i)
 	transport.send(peer, w.data_array, true)
+	_votes_changed = true
 	print("%s joined team %s" % [me.name, NetConfig.TEAM_NAMES[me.team]])
 
 
@@ -949,7 +1055,7 @@ func _unique_name(base: String) -> String:
 
 ## What a kill pays on top of KILL_POINTS: [reason, points] for each bonus.
 ## Distances count in whole metres, the way the player reads them on screen.
-static func kill_bonuses(weapon: int, headshot: bool, flown: float) -> Array:
+static func kill_bonuses(weapon: int, headshot: bool, flown: float, collateral := false) -> Array:
 	# A knife swung at eye height finds the head anyway, so it has one bonus, not two.
 	if WeaponDB.get_def(weapon).is_melee():
 		return [[Protocol.AWARD_MELEE, MELEE_POINTS]]
@@ -962,6 +1068,8 @@ static func kill_bonuses(weapon: int, headshot: bool, flown: float) -> Array:
 		out.append([Protocol.AWARD_LONGSHOT, LONGSHOT_POINTS * (steps + 1)])
 	if headshot:
 		out.append([Protocol.AWARD_HEADSHOT, HEADSHOT_POINTS])
+	if collateral:
+		out.append([Protocol.AWARD_COLLATERAL, COLLATERAL_POINTS])
 	return out
 
 
@@ -1028,6 +1136,9 @@ func _on_packet(peer: int, data: PackedByteArray) -> void:
 		Protocol.C_TEAM:
 			if data.size() >= 2:
 				_on_team(p, r.get_u8())
+		Protocol.C_VOTE:
+			if data.size() >= 2:
+				_on_vote(p, r.get_u8())
 
 
 ## Take a loadout from a client, keeping only what exists and fits. Anything
@@ -1073,11 +1184,7 @@ func _broadcast(data: PackedByteArray, reliable: bool, except_peer := 0) -> void
 
 
 func _send_snapshots() -> void:
-	var humans := 0
-	for p: ServerPlayer in players.values():
-		if not p.is_bot:
-			humans += 1
-	if humans == 0:
+	if _human_count() == 0:
 		return
 	var blobs := {}
 	for p: ServerPlayer in players.values():

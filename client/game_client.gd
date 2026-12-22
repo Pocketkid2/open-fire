@@ -68,6 +68,11 @@ var players: Dictionary = {} # pid -> ClientPlayer, including this client
 var phase := Protocol.PHASE_PLAYING
 var scores: Array[int] = [0, 0]
 var time_left := 0
+var map_name := ""
+## Votes for the next map, one count per map of MapDB.ballot(), and which of
+## them is ours (-1 when we have not voted).
+var votes := PackedInt32Array()
+var my_vote := -1
 var killed_by := ""
 var _noted := "nothing"
 var _noted_msec := 0
@@ -130,6 +135,7 @@ var stat_blasts := 0
 var stat_panes := 0
 var stat_vaults := 0
 var stat_switches := 0
+var stat_maps := 0
 
 var _seq := 0
 var _pending: Array[InputCmd] = []
@@ -617,6 +623,17 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 		Protocol.S_TEAM:
 			if in_game:
 				_on_team_answer(r.get_u8(), r.get_utf8_string())
+		Protocol.S_VOTES:
+			var mine := r.get_u8()
+			my_vote = mine if mine != Protocol.NO_VOTE else -1
+			votes.resize(r.get_u8())
+			for i in votes.size():
+				votes[i] = r.get_u8()
+			if hud:
+				hud.refresh_votes()
+		Protocol.S_MAP:
+			if in_game:
+				_on_map(r.get_utf8_string(), r.get_u8())
 		Protocol.S_GRENADE:
 			if in_game:
 				_on_grenade(r)
@@ -634,7 +651,7 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 		return
 	my_pid = r.get_u8()
 	var tick := r.get_u32()
-	var map_name := r.get_utf8_string()
+	map_name = r.get_utf8_string()
 	server_tick = tick
 	render_tick = tick
 
@@ -644,9 +661,7 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 	add_child(probe)
 	sfx = Sfx.new()
 	add_child(sfx)
-	fx = Fx.new()
-	fx.client = self
-	add_child(fx)
+	_new_fx()
 	input = ClientInput.new()
 	add_child(input)
 	if use_autopilot:
@@ -692,6 +707,45 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 		_drop_gun(WeaponDB.get_def(drop.held_weapon(), drop.held_mods),
 				Transform3D(Basis(Vector3.UP, randf() * TAU), drop.pos + Vector3(0.0, 0.5, 0.0)), Vector3.ZERO, drop.id)
 	joined.emit()
+
+
+func _new_fx() -> void:
+	if fx != null:
+		fx.queue_free()
+	fx = Fx.new()
+	fx.client = self
+	add_child(fx)
+
+
+## The next round is on another map: load it now, while the scoreboard is up
+## and nobody moves. Nothing left lying on the old one comes along.
+func _on_map(to: String, seconds: int) -> void:
+	_note("on_map")
+	if hud:
+		hud.curtain(true)
+	for child in get_children():
+		if child is Ragdoll or child is DroppedGun:
+			child.queue_free()
+	_corpses.clear()
+	_new_fx()
+	map_name = to
+	remove_child(map)
+	map.free()
+	map = MapDB.instantiate(map_name)
+	add_child(map)
+	stat_maps += 1
+	if hud:
+		hud.banner("Next map: %s" % map.display_name, "Starting in %d seconds" % seconds, float(seconds) + 1.0)
+		hud.refresh_votes()
+
+
+## Vote for a place in MapDB.ballot() as the next map. The same one again
+## takes the vote back.
+func vote_map(choice: int) -> void:
+	my_vote = choice if choice != my_vote else -1
+	var w := Protocol.writer(Protocol.C_VOTE)
+	w.put_u8(my_vote if my_vote >= 0 else Protocol.NO_VOTE)
+	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
 
 
 ## Draw one of everything in front of the camera for a moment, behind the join
@@ -1029,7 +1083,8 @@ func _on_round(r: StreamPeerBuffer) -> void:
 	else:
 		map.restore_glass()
 		if hud:
-			hud.banner("Round start", "First to the score limit wins", 2.5)
+			hud.curtain(false)
+			hud.banner(map.display_name, "Round start · first to the score limit wins", 2.5)
 
 
 ## Ask for these weapons and attachments from the next spawn on.

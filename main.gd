@@ -10,7 +10,7 @@ extends Node
 ##     --port=27565           UDP port
 ##     --bots=10              bots top the match up to this many players
 ##     --skill=0.5            bot difficulty, 0 easy .. 1 hard
-##     --map=crossdock
+##     --map=crossdock        the first map; players vote on the ones after it
 ##     --score-limit=50  --round-time=600
 ##     --stats                print a status line every 5 seconds
 ##     --quit-when-empty      shut down after the last human leaves
@@ -186,7 +186,8 @@ static func server_help() -> String:
 		"  Option                Default   Meaning",
 		"",
 		"Match",
-		row.call("--map=NAME", MapDB.DEFAULT, "The map. An unknown name gives %s. One of:" % MapDB.DEFAULT),
+		row.call("--map=NAME", MapDB.DEFAULT, "The first map; players vote on the next in the Esc menu"),
+		row.call("", "", "(never range). An unknown name gives %s. One of:" % MapDB.DEFAULT),
 		"\n".join(maps),
 		row.call("--bots=N", "0", "Bots fill the match up to N players and leave as people"),
 		row.call("", "", "join, 0 to %d. tools/server.sh uses 10 unless you set it" % most),
@@ -348,6 +349,7 @@ func _on_joined() -> void:
 		_client.hud.quit_requested.connect(_quit)
 		_client.hud.loadout_chosen.connect(_client.choose_loadout)
 		_client.hud.team_chosen.connect(_client.ask_team)
+		_client.hud.map_voted.connect(_client.vote_map)
 
 
 func _on_client_gone(reason: String) -> void:
@@ -453,6 +455,19 @@ func _selftest_input() -> void:
 	ok = ok and paused
 	if shots_dir != "":
 		await _screenshot(shots_dir.path_join("pause.png"))
+	# Vote for a map, and take it back.
+	c.hud.vote_buttons[0].pressed.emit()
+	for i in 20:
+		await get_tree().physics_frame
+	var voted: bool = c.my_vote == 0 and c.votes[0] == 1
+	if shots_dir != "":
+		await _screenshot(shots_dir.path_join("vote.png"))
+	c.hud.vote_buttons[0].pressed.emit()
+	for i in 20:
+		await get_tree().physics_frame
+	voted = voted and c.my_vote == -1 and c.votes[0] == 0
+	print("SELFTEST map_vote=", voted)
+	ok = ok and voted
 	# While paused, keys must do nothing.
 	var held_pos := c.state.pos
 	Input.action_press("move_forward")

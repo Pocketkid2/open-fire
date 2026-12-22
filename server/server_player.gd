@@ -31,6 +31,7 @@ var want_sidearm := -1
 var want_sidearm_mods := 0
 var respawn_tick := 0
 var next_switch_tick := 0 ## when they may change sides again
+var map_vote := -1 ## the map they want next, as a place in MapDB.ballot()
 var protect_until := 0
 var last_damage_tick := -100000
 var starved_ticks := 0

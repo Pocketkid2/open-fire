@@ -38,6 +38,9 @@ var penetration := 0.0
 var used := 0.0
 ## Players it has gone through already. It hits nobody twice.
 var passed := PackedInt32Array()
+## Players killed so far by the shot it came from. The pellets of one shell
+## share this list. Only the server keeps it.
+var felled: Array = []
 
 ## Segment covered by the last advance().
 var seg_from := Vector3.ZERO

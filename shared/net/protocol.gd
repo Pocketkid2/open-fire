@@ -9,6 +9,7 @@ const C_INPUT := 2 ## u32 newest seq, u8 count, then `count` commands, newest fi
 const C_PING := 3 ## u32 client msec
 const C_LOADOUT := 4 ## loadout, used from the next spawn
 const C_TEAM := 5 ## u8 team: asks to change sides
+const C_VOTE := 6 ## u8 place in MapDB.ballot(): the map they want next (NO_VOTE takes the vote back)
 
 # --- server to client
 const S_WELCOME := 16
@@ -32,6 +33,8 @@ const S_SWAP := 33 ## a gun exchanged with one on the ground: u8 pid, loadout th
 const S_DROP_GONE := 34 ## u16 drop: cleared away before its time
 const S_GLASS := 35 ## a window breaking: u16 pane, v3 where, packed direction the pieces are thrown
 const S_TEAM := 36 ## the answer to C_TEAM, to whoever asked: u8 the side they are on now, string why not ("" when it was done)
+const S_VOTES := 37 ## votes for the next map: u8 your own (NO_VOTE = none), u8 n, n x u8 votes, in the order of MapDB.ballot()
+const S_MAP := 38 ## the match moves to another map: string name, u8 seconds until the round starts there
 
 ## Why points were given (S_AWARD).
 const AWARD_KILL := 0
@@ -42,10 +45,12 @@ const AWARD_LONGSHOT := 3
 const AWARD_SNIPE := 4
 const AWARD_HEADSHOT := 5
 const AWARD_MELEE := 6
+const AWARD_COLLATERAL := 7 ## the same shot had killed someone else already
 
 const NO_PLAYER := 255
 const NO_WEAPON := 255
 const ANY_TEAM := 255
+const NO_VOTE := 255
 
 const PHASE_PLAYING := 0
 const PHASE_INTERMISSION := 1

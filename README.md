@@ -8,7 +8,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries. See
 `CREDITS.md`.
 
-Status: **0.9, first playable.** One game mode (team deathmatch), five maps,
+Status: **0.10, first playable.** One game mode (team deathmatch), five maps,
 nineteen guns with sights, barrels, grips and shells to fit, a knife, grenades, bots,
 ledges and windows to vault, glass that breaks and walls that bullets go through.
 Everything on screen is a placeholder built in code from simple shapes, on
@@ -24,7 +24,8 @@ is synthesized.
 | Vespers | `vespers` | A cathedral with galleries, a tower room, a crypt, cloisters and back rooms | 120 × 77 m |
 | Range | `range` | Flat test ground used by the automated tests | 90 × 60 m |
 
-Quick play has a map picker on the main menu; a server takes `--map`.
+Quick play has a map picker on the main menu and a server takes `--map`. That
+is only the first map: after each round the players' votes decide the next.
 
 ## Install
 
@@ -299,7 +300,7 @@ Shells picked up from other shotguns become the kind you carry.
 | Scoreboard | Tab |
 | Network stats | F3 |
 | Fullscreen | F11 |
-| Menu (team, loadout, sensitivity, FOV, view bob, volume) | Esc |
+| Menu (team, map vote, loadout, sensitivity, FOV, view bob, volume) | Esc |
 
 Pick your primary, your sidearm and what is fitted to each (sight, barrel,
 grip) in the Esc menu. It applies from your next spawn. The knife is faster
@@ -326,10 +327,21 @@ Some kills are worth more, on top of the 100:
 | Snipe | 200 m or more, instead of the longshot | 200 |
 | Headshot | The last hit was to the head | 50 |
 | Melee | The knife, wherever it lands | 50 |
+| Collateral | Each kill after the first with the same shot | 100 |
 
 Ridgeline is the only map with clear shots much beyond 115 m, so the longer
-ones are made there. A headshot adds to a longshot or a snipe. Only the player's own points go up:
-the team still gets one for each kill.
+ones are made there. A headshot adds to a longshot or a snipe. For a collateral
+the bullet has to go through one player and kill another, or the pellets of
+one shell have to kill two; a grenade does not count. Only the player's own
+points go up: the team still gets one for each kill.
+
+**The next map** is put to a vote in the Esc menu, all through the round and
+while the scoreboard is up after it. Press a map to vote for it, another to
+change your mind, or the same one again to take the vote back. The most votes
+win, and the map you are on can win again. A tie is settled at random between
+the maps that tied, and so is a vote nobody took part in, between all of them.
+Bots have no vote. With nobody but bots on the server, it stays on its map. The
+Range is never on the list.
 
 **Windows** have glass in them. A bullet, a thrown grenade, a blast close by
 or somebody going through one breaks it. Glass stops nothing: bullets go
@@ -364,7 +376,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.9.1-5b0216de`: the version, then a fingerprint of
+build id when it starts (`0.10.0-5b0216de`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then
@@ -379,7 +391,7 @@ anything.
 | `--bots` | 0 (10 in `server.sh`) | Bots fill the match up to this many players and make room as people join |
 | `--skill` | 0.5 | Bot difficulty, 0 to 1 |
 | `--max-players` | 16 | Up to 32 |
-| `--map` | crossdock | `crossdock`, `ridgeline`, `coldstore`, `vespers` or `range` |
+| `--map` | crossdock | The first map; players vote on the next. `crossdock`, `ridgeline`, `coldstore`, `vespers` or `range` |
 | `--score-limit` | 50 | Team kills to win a round |
 | `--round-time` | 600 | Seconds |
 | `--stats` | off | Print tick time and traffic every 5 seconds |
@@ -422,7 +434,8 @@ core per tick on different days (the budget at 60 ticks per second is 16.7 ms).
   windows and hotspots (see `range.gd` for a short one). Ledges need no
   marking: the game feels for them with the player's own outline, so anything
   low enough can be vaulted or climbed. Register a new map in
-  `shared/maps/map_db.gd`, with a title for the menu's map picker; the unit
+  `shared/maps/map_db.gd`, with a title for the menu's map picker. That also
+  puts it on the list players vote from, unless you add it to `NOT_VOTED`. The unit
   tests then check its navmesh, spawns and routes. The bot navigation mesh is baked from the map's
   collision when it loads, so there is nothing else to set up. Bullets go
   through boxes and ramps by how thick they are; collision of any other shape
@@ -483,7 +496,7 @@ godot --headless --path . --script tests/sound_dump.gd -- --sound-dump=/tmp/soun
 godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=/tmp/gallery.png   # also --guns, --held, --reloads, --characters, --glass, --ragdoll
 ```
 
-## Known limits in 0.9
+## Known limits in 0.10
 
 - Snapshots are sent whole, not as deltas: about 28 bytes per player, 30 times
   a second (roughly 29 KB/s per client in a 32-player match).

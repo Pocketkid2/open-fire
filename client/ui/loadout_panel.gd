@@ -37,7 +37,7 @@ func _ready() -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size.y = 38
 		b.clip_text = true
-		_compact(b)
+		UiKit.compact(b)
 		tabs.add_child(b)
 		_tabs.append(b)
 
@@ -82,7 +82,7 @@ func _ready() -> void:
 		picker.custom_minimum_size.y = 30
 		picker.add_theme_font_size_override("font_size", 14)
 		picker.get_popup().add_theme_font_size_override("font_size", 14)
-		_compact(picker)
+		UiKit.compact(picker)
 		picker.item_selected.connect(func(item: int) -> void: _pick(slot, item))
 		line.add_child(picker)
 		_pickers.append(picker)
@@ -93,24 +93,6 @@ func _ready() -> void:
 	_note.custom_minimum_size.y = 30
 	add_child(_note)
 	_show_slot(0)
-
-
-## The menu buttons are roomy; these sit in a dense panel.
-func _compact(b: Button) -> void:
-	var looks := {
-		"normal": UiKit.box(Color(0.17, 0.18, 0.22, 0.95), 5, 6),
-		"hover": UiKit.box(Color(0.25, 0.26, 0.31, 0.98), 5, 6),
-		"pressed": UiKit.box(UiKit.ACCENT.darkened(0.25), 5, 6),
-		"focus": UiKit.box(Color(0, 0, 0, 0), 5, 6, UiKit.ACCENT, 2),
-		# A picker is as tall as its roomiest look, used or not.
-		"disabled": UiKit.box(Color(0.14, 0.14, 0.16, 0.7), 5, 6),
-		"hover_pressed": UiKit.box(UiKit.ACCENT.darkened(0.15), 5, 6),
-	}
-	for state: String in looks:
-		var box: StyleBoxFlat = looks[state]
-		box.content_margin_top = 3
-		box.content_margin_bottom = 3
-		b.add_theme_stylebox_override(state, box)
 
 
 ## The loadout as chosen right now.
@@ -133,7 +115,7 @@ func _show_slot(slot: int) -> void:
 		b.custom_minimum_size.y = 26
 		b.add_theme_font_size_override("font_size", 13)
 		b.clip_text = true
-		_compact(b)
+		UiKit.compact(b)
 		b.set_meta("weapon", id)
 		_grid.add_child(b)
 		_weapon_buttons.append(b)

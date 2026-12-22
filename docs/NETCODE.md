@@ -165,12 +165,24 @@ longer hurt anyone. The answer goes back with the reason if it was refused.
 
 The server remembers who took how much of each player's health and forgets
 it again as that health comes back. When a player dies the killer gets 100
-points, plus whatever the kill earned for distance, a headshot or the knife
-(`GameServer.kill_bonuses`), and everyone else who still has a share gets an
+points, plus whatever the kill earned for distance, a headshot, the knife
+or being the second with one shot (`GameServer.kill_bonuses`), and everyone else who still has a share gets an
 assist worth that share (`GameServer._kill`). Each award is sent only to the player who earned
-it; the totals travel with the scoreboard. Awards and death notices carry
+it; the totals travel with the scoreboard. All the pellets
+of one shot share a list of whom it has killed (`Projectile.felled`). Awards and death notices carry
 how far the bullet flew, in tenths of a metre, measured along its path by the
 server.
+
+### Changing the map
+
+A vote (`C_VOTE`) is a place in `MapDB.ballot()`, which is the same on both
+sides because the build is. The server keeps one per player, throws away
+anything that is not on the list, and sends the count to everybody, at most ten
+times a second (`S_VOTES`). It counts when the scoreboard has been up for its
+eight seconds. If the map stays, the next round starts at once. If not, the
+server swaps it, names the new one (`S_MAP`) and waits `MAP_LOAD_SECONDS`
+before the round starts, so that slower machines have it built by then.
+Nobody reconnects.
 
 ## What the server trusts
 
@@ -187,7 +199,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.9.1-3fa91c07`: the project version followed by a fingerprint of every
+`0.10.0-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu.
