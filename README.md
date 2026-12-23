@@ -7,8 +7,8 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.27, first playable.** Team deathmatch on nine maps, with 24 guns
-and their attachments, six melee weapons, six kinds of grenade, bots, ledges and
+Status: **0.28, first playable.** Team deathmatch on nine maps, with 24 guns
+and their attachments, six melee weapons, seven kinds of grenade, bots, ledges and
 windows to vault, and glass that breaks.
 
 | Map | `--map` | What it is | Size |
@@ -141,7 +141,7 @@ adds ambient occlusion and smoother edges. Everything there applies at once.
 - **Windows** break when shot, blasted or gone through, and are put back for
   the next round. The bullet that breaks one goes on a tenth slower.
 - **Grenades** do to you what they do to the enemy, but nothing to your team, and
-  nothing through walls. Shot with the pin out, you drop it.
+  nothing through walls. Shot with the pin out, or halfway out, you drop it live.
 
 A kill scores one for the team and 100 points for you. An assist is worth the
 health you took, and an enemy you spotted 10 when somebody else kills them, but
@@ -251,12 +251,13 @@ from behind in one blow.
 
 | Grenade | Carried | Fuse | What it does |
 | --- | --- | --- | --- |
-| Frag | 2 | 2.6 s | Bounces. Kills up close, wounds out to 7 m |
-| Impact | 2 | on contact, or 4 s | A smaller blast, 4.8 m |
+| Frag | 3 | 2.6 s | Bounces. Kills up close, wounds out to 7 m |
+| Mini | 5 | 2.6 s | Bounces almost twice as far as a frag. A small blast, 4 m |
+| Impact | 3 | none | Goes off on contact. A smaller blast than a frag, 4.8 m |
 | Sticky Charge | 2 | 3.0 s | Holds on to walls, ceilings and enemies. 6.2 m |
 | Flash | 3 | 1.6 s | Blinds for up to 3.6 s: longest up close and looking at it. The Game page has a black flash instead of a white one |
-| Smoke | 3 | 1.4 s | 15 seconds of cloud that nobody can see, spot or be spotted through, bots included. Puts out fires |
-| Fire | 1 | on contact, or 4 s | 7 seconds of burning floor, 28 damage a second |
+| Smoke | 4 | 1.0 s | 15 seconds of cloud that nobody can see, spot or be spotted through, bots included. Puts out fires |
+| Incendiary | 2 | on contact, or 4 s | 7 seconds of burning floor, 28 damage a second |
 
 If somebody you blinded is killed by a team mate meanwhile, you get an assist.
 
@@ -287,7 +288,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.27.0-2791a05f`: the version, then a fingerprint of the scripts,
+it starts (`0.28.0-2791a05f`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message naming both. To fix it, run `git pull` and
 `godot --headless --path . --import` on both machines.

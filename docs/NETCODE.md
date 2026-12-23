@@ -257,7 +257,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.27.0-3fa91c07`: the project version followed by a fingerprint of every
+`0.28.0-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu.

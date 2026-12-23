@@ -1293,6 +1293,10 @@ static func grenade(def: WeaponDef, pinned := false) -> Node3D:
 					hole.rotation.y = TAU * i / 6.0
 			else:
 				_disc(g, 0.012, 0.0355, 0.02, metal)
+		WeaponDef.CASING_BALL:
+			_round(g, 0.033, 0.066, 10, 5, paint)
+			_box(g, "Neck", Vector3(0.0, 0.036, 0.0), Vector3(0.02, 0.02, 0.02), dark)
+			_disc(g, 0.0, 0.0345, 0.008, metal)
 		_:
 			_round(g, 0.045, 0.105, 10, 5, paint)
 			_box(g, "Band", Vector3.ZERO, Vector3(0.094, 0.012, 0.094), dark)
@@ -1301,7 +1305,8 @@ static func grenade(def: WeaponDef, pinned := false) -> Node3D:
 	lever.rotation.z = deg_to_rad(-22.0)
 	if def.casing >= WeaponDef.CASING_PUCK:
 		# Down the side of something this shape it stands straight.
-		lever.position = Vector3(0.026 if def.casing == WeaponDef.CASING_PUCK else 0.041, 0.034, 0.0)
+		var beside: float = {WeaponDef.CASING_PUCK: 0.026, WeaponDef.CASING_CAN: 0.041, WeaponDef.CASING_BALL: 0.037}[def.casing]
+		lever.position = Vector3(beside, 0.034, 0.0)
 		lever.rotation.z = 0.0
 	if pinned:
 		var pin := grenade_pin(def)

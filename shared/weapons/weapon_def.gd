@@ -76,9 +76,13 @@ extends Resource
 ## Grenades only. Seconds from the pin coming out to going off, and how hard it
 ## is thrown. A grenade's damage_near is dealt within range_near metres of
 ## the blast and falls away to damage_far at range_far; `reserve` is how many
-## are carried.
+## are carried. One with a fuse of 0 has none: it only goes off on contact.
 @export var fuse := 2.6
 @export var throw_speed := 17.0
+## Of its speed into a surface, how much comes back out, and of its speed along
+## it, how much is left after a bounce.
+@export var bounce := 0.4
+@export var glide := 0.72
 ## What going off does. A flash blinds whoever looks at it, in full within
 ## range_near and not at all from range_far on. Smoke and fire fill a circle of
 ## range_far metres (see Zone); in a fire damage_near is dealt every
@@ -146,7 +150,7 @@ extends Resource
 ## Melee weapons: what kind it is, which is also how it is swung.
 @export_enum("Knife", "Hook", "Spike", "Machete", "Hatchet", "Hammer") var blade := 0
 ## Grenades: the shape of the body.
-@export_enum("Round", "Egg", "Puck", "Can") var casing := 0
+@export_enum("Round", "Egg", "Puck", "Can", "Ball") var casing := 0
 
 @export_group("Sound")
 ## Which recorded gunshots to use, if any exist: "rifle" plays the takes of
@@ -201,6 +205,7 @@ const CASING_ROUND := 0
 const CASING_EGG := 1
 const CASING_PUCK := 2
 const CASING_CAN := 3
+const CASING_BALL := 4
 
 ## Assigned by WeaponDB at load.
 var id := 0
@@ -243,8 +248,14 @@ func is_explosive() -> bool:
 	return is_grenade() and effect == EFFECT_BLAST
 
 
+## Without a fuse this is how long one can be in the air, so that one that has
+## left the map is not looked after for ever.
 func fuse_ticks() -> int:
-	return roundi(fuse * NetConfig.TICK_RATE)
+	return roundi((fuse if has_fuse() else 20.0) * NetConfig.TICK_RATE)
+
+
+func has_fuse() -> bool:
+	return fuse > 0.0
 
 
 ## Seconds from one pull of the trigger to when the next is answered.

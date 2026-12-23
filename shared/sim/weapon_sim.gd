@@ -105,22 +105,23 @@ static func _passes(before: float, now: float, mark: float) -> bool:
 
 
 ## Grenades. The key, or fire with one in hand, pulls the pin. From then on the
-## fuse runs, and the grenade is thrown when the key is let go. One held for too
-## long goes off in the hand.
+## fuse runs, if it has one, and the grenade is thrown when the key is let go.
+## One held for too long goes off in the hand.
 static func _step_grenade(st: PlayerState, cmd: InputCmd, pressed: int, dt: float, shots: Array) -> void:
 	var drawn := st.slot == PlayerState.SLOT_GRENADE
 	var fire := cmd.buttons & InputCmd.FIRE != 0
 	st.held_over = st.held_over and fire
+	var burning := 1 if WeaponDB.get_def(st.nade).has_fuse() else 0
 	if st.throw_left > 0.0:
 		st.throw_left = maxf(st.throw_left - dt, 0.0)
 		if st.cook > 0:
-			st.cook -= 1
+			st.cook -= burning
 			if st.throw_left <= THROW_RELEASE or st.cook == 0:
 				_let_go(st, st.throw_left <= THROW_RELEASE, shots)
 		if st.throw_left <= 0.0 and drawn:
 			draw(st, PlayerState.SLOT_GRENADE if st.grenades > 0 else st.slot_before)
 	elif st.cook > 0:
-		st.cook -= 1
+		st.cook -= burning
 		if st.cook == 0:
 			_let_go(st, false, shots)
 		elif cmd.buttons & InputCmd.GRENADE == 0 and not (drawn and fire):
@@ -144,15 +145,17 @@ static func _let_go(st: PlayerState, thrown: bool, shots: Array) -> void:
 	shots.append(ev)
 
 
-## The live grenade in `st`'s hand, falling out of it.
+## The live grenade in `st`'s hand, falling out of it. With the pin only half
+## out, it comes out the rest of the way.
 static func fumble(st: PlayerState) -> ShotEvent:
 	var ev := ShotEvent.new()
 	ev.origin = st.eye_pos()
 	ev.dir = Vector3.ZERO
 	ev.weapon = st.nade
 	ev.throw = true
-	ev.fuse = st.cook
+	ev.fuse = WeaponDB.get_def(st.nade).fuse_ticks() if st.pin_left > 0.0 else st.cook
 	st.cook = 0
+	st.pin_left = 0.0
 	st.grenades -= 1
 	return ev
 

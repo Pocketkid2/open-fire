@@ -1,0 +1,33 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Mini Grenade"
+slot_type = 3
+weapon_class = 8
+summary = "A pocketful of small ones that bounce a long way. Good round corners."
+ammo_type = ""
+automatic = false
+mag_size = 0
+chambered = false
+reserve = 5
+equip_time = 0.35
+damage_near = 100.0
+damage_far = 0.0
+range_near = 0.5
+range_far = 4.0
+head_mult = 1.0
+legs_mult = 1.0
+fuse = 2.6
+throw_speed = 17.0
+bounce = 0.72
+glide = 0.86
+effect = 0
+contact = 0
+lasts = 0.0
+casing = 4
+color_body = Color(0.7, 0.55, 0.14, 1)
+color_accent = Color(0.62, 0.64, 0.66, 1)
+attach_slots = 0

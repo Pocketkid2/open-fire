@@ -10,8 +10,6 @@ extends RefCounted
 
 const RADIUS := 0.07
 const GRAVITY := 16.0
-const BOUNCE := 0.4 ## of the speed into a surface, how much comes back out
-const GRIP := 0.72 ## of the speed along a surface, how much survives a bounce
 const ROLL_DRAG := 2.6 ## per second, once it is rolling instead of bouncing
 const LIFT := 2.4 ## extra upward speed on every throw, metres per second
 
@@ -30,7 +28,7 @@ var bounced := 0.0
 ## facing the way they do.
 var host := -1
 var hold := Vector3.ZERO
-var _contact := 0
+var _def: WeaponDef
 
 
 ## The grenade `ev` lets go of. `carrier_vel` is how its thrower was moving.
@@ -41,7 +39,7 @@ static func thrown(ev: ShotEvent, carrier_vel: Vector3, probe: MoveProbe, p_id: 
 	g.owner = p_owner
 	g.team = p_team
 	g.weapon = ev.weapon
-	g._contact = def.contact
+	g._def = def
 	# From the hand, a little ahead of the eye, unless a wall is in the way.
 	g.pos = ev.origin + ev.dir * 0.35 + Vector3(0.0, -0.1, 0.0)
 	if not probe.ray(ev.origin, g.pos + ev.dir * (RADIUS * 2.0)).is_empty():
@@ -75,7 +73,7 @@ func step(probe: MoveProbe, dt: float) -> void:
 	var into := -vel.dot(n)
 	if into <= 0.0:
 		return
-	if _contact != WeaponDef.CONTACT_BOUNCES:
+	if _def.contact != WeaponDef.CONTACT_BOUNCES:
 		bounced = into
 		meet(pos)
 		return
@@ -83,7 +81,7 @@ func step(probe: MoveProbe, dt: float) -> void:
 	if into > 1.0:
 		# A real bounce.
 		bounced = into
-		vel = along * GRIP + n * into * BOUNCE
+		vel = along * _def.glide + n * into * _def.bounce
 	else:
 		# Rolling along the surface.
 		vel = along * maxf(1.0 - ROLL_DRAG * dt, 0.0)
@@ -97,7 +95,7 @@ func meet(at: Vector3) -> void:
 	pos = at
 	vel = Vector3.ZERO
 	resting = true
-	if _contact == WeaponDef.CONTACT_GOES_OFF:
+	if _def.contact == WeaponDef.CONTACT_GOES_OFF:
 		fuse = 0
 
 
@@ -158,7 +156,7 @@ static func read(r: StreamPeerBuffer) -> Grenade:
 	g.owner = r.get_u8()
 	g.team = r.get_u8()
 	g.weapon = r.get_u8()
-	g._contact = WeaponDB.get_def(g.weapon).contact
+	g._def = WeaponDB.get_def(g.weapon)
 	g.pos = PlayerState._get_v3(r)
 	g.vel = PlayerState._get_v3(r)
 	g.fuse = r.get_u16()

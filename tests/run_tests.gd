@@ -1387,6 +1387,10 @@ func _test_grenades() -> void:
 		run(st, 1, 0, 0, 0, events)
 		tapped += 1
 	check(tapped <= pin + 10 and events.size() == 2, "a tap pulls the pin and throws (%.2f s)" % (tapped / 60.0))
+	for i in def.reserve - 2:
+		run(st, 40)
+		run(st, 1, 0, 0, G, events)
+		run(st, pin + 10, 0, 0, 0, events)
 	run(st, 40)
 	run(st, 60, 0, 0, G, events)
 	check(st.grenades == 0 and events.size() == def.reserve and not st.throwing(), "no more throws than grenades carried (%d thrown)" % events.size())
@@ -1404,6 +1408,7 @@ func _test_grenades() -> void:
 
 	# In hand, like a weapon.
 	st = make_state(Vector3(-46, 0, 0))
+	st.grenades = 2
 	events.clear()
 	run(st, 1, 0, 0, InputCmd.SLOT_B)
 	run(st, 1, 0, 0, InputCmd.SLOT_D | FIRE, events)
@@ -1513,6 +1518,14 @@ func _test_grenade_kinds() -> void:
 		run(st, 1, 0, 0, InputCmd.GRENADE, events)
 		run(st, 40, 0, 0, 0, events)
 		check(st.grenades == def.reserve - 1 and events.size() == 1 and events[0].weapon == id and events[0].throw, "%s: %d carried, and the key throws one" % [def.display_name, def.reserve])
+		# Held for three seconds: gone off by then, unless its fuse is longer or it has none.
+		run(st, 40)
+		events.clear()
+		run(st, 210, 0, 0, InputCmd.GRENADE, events)
+		check(events.is_empty() == (not def.has_fuse() or def.fuse > 3.4), "%s: held for long, it %s" % [def.display_name, "goes off" if not events.is_empty() else "waits"])
+		if not def.has_fuse():
+			run(st, 10, 0, 0, 0, events)
+			check(events.size() == 1 and events[0].fuse == def.fuse_ticks(), "%s: and flies as if it had just been picked up" % def.display_name)
 		check((def.effect == WeaponDef.EFFECT_BLAST) == (def.lasts == 0.0) and def.range_far > def.range_near - 0.001, "%s: its numbers fit what it does" % def.display_name)
 
 	var g := _thrown("Impact Grenade", Vector3(-46, 1.6, 0), Vector3(1, 0, 0))
@@ -1528,6 +1541,20 @@ func _test_grenade_kinds() -> void:
 	for i in 60:
 		g.step(_probe, DT)
 	check(g.resting and g.pos == at and at.y > 1.2 and g.fuse > 0, "a sticky charge stays on the wall it hits (%.1f m up)" % at.y)
+
+	var hops := {}
+	for n: String in ["Frag Grenade", "Mini Grenade"]:
+		g = _thrown(n, Vector3(-46, 1.6, 0), Vector3(1, 0, 0))
+		hops[n] = [0, 0.0]
+		while g.fuse > 0:
+			var was := g.pos
+			g.step(_probe, DT)
+			hops[n][0] += int(g.bounced > 1.0)
+			hops[n][1] += Vector2(g.pos.x - was.x, g.pos.z - was.z).length()
+	var mini := WeaponDB.get_def(WeaponDB.find("Mini Grenade"))
+	var frag := WeaponDB.get_def(WeaponDB.grenade_id)
+	check(hops["Mini Grenade"][1] > hops["Frag Grenade"][1] + 5.0 and mini.bounce > frag.bounce, "a mini grenade bounces further than a frag (%.0f m against %.0f, %d bounces against %d)" % [hops["Mini Grenade"][1], hops["Frag Grenade"][1], hops["Mini Grenade"][0], hops["Frag Grenade"][0]])
+	check(mini.range_far < frag.range_far and mini.reserve > frag.reserve, "with a smaller blast, and more of them")
 
 	var flash := WeaponDB.get_def(WeaponDB.find("Flash Grenade"))
 	var eye := Vector3(0, 1.6, 0)
@@ -1545,7 +1572,7 @@ func _test_grenade_kinds() -> void:
 func _test_zones() -> void:
 	print("smoke and fire")
 	var smoke_id := WeaponDB.find("Smoke Grenade")
-	var fire_id := WeaponDB.find("Fire Grenade")
+	var fire_id := WeaponDB.find("Incendiary Grenade")
 	check(Zone.left_by(WeaponDB.grenade_id, Vector3.ZERO, _probe, 0, 0) == null, "a frag leaves nothing behind")
 	var at := Vector3(-38, 0.1, 2)
 	var z := Zone.left_by(smoke_id, at, _probe, 0, 0)
@@ -1570,6 +1597,15 @@ func _test_zones() -> void:
 	check(not z.over() and not Zone.hidden(zones, from, to), "it thins out at the end")
 	Zone.step(zones)
 	check(zones.is_empty(), "and is gone after %.0f s" % (life / 60.0))
+
+	# One that starts in the air settles on the floor under it.
+	z = Zone.left_by(smoke_id, Vector3(-38, 4.5, 2), _probe, 0, 0)
+	check(near(z.source().y, 4.5, 0.01), "smoke in the air comes out of the can")
+	z.age = 90
+	var low := [z]
+	var open_air: Array[Zone] = []
+	open_air.assign(low)
+	check(z.source().y < 0.2 and Zone.hidden(open_air, from, to) and Zone.hidden(open_air, from + Vector3(0, -1.2, 0), to + Vector3(0, -1.2, 0)), "and settles on the floor, where it hides people")
 
 	# It stops at walls.
 	var wall := _probe.ray(Vector3(-46, 1.5, 0), Vector3(-60, 1.5, 0))
@@ -1726,8 +1762,8 @@ func _test_grenade_effects() -> void:
 	put.call(mate, Vector3(-39, 0, 2), EAST)
 	put.call(a, Vector3(-37, 0, 2), EAST)
 	a.kills = 0
-	throw.call("Fire Grenade", Vector3(-38, 0.6, 3.0), Vector3(0, -1, 0), 20)
-	check(srv.probe.zones.size() == 1 and not srv.probe.zones[0].smoke, "a fire grenade bursts at once")
+	throw.call("Incendiary Grenade", Vector3(-38, 0.6, 3.0), Vector3(0, -1, 0), 20)
+	check(srv.probe.zones.size() == 1 and not srv.probe.zones[0].smoke, "an incendiary grenade bursts at once")
 	burn.call(120)
 	check(b.state.health < 90 and b.state.alive and mate.state.health == PlayerState.MAX_HEALTH, "two seconds in the fire cost an enemy %d, a team mate nothing" % (PlayerState.MAX_HEALTH - b.state.health))
 	check(a.state.health == b.state.health, "and whoever lit it as much as the enemy")
@@ -2613,6 +2649,27 @@ func _test_server_rules() -> void:
 	for i in 30:
 		srv._step_grenades()
 	check(not b.state.alive and srv.grenades.is_empty(), "and it goes off where they fell")
+	# The same while the pin is still on its way out, whichever kind it is.
+	for id in WeaponDB.grenades:
+		var kind := WeaponDB.get_def(id)
+		put.call(a, Vector3(-40, 0, 0), east)
+		put.call(b, Vector3(-40, 0, 20.0), east)
+		a.state.nade = id
+		a.state.grenades = 2
+		a.state.slot = 0
+		a.state.prev_buttons = 0
+		srv._sim(a, make_cmd(a.state, 0, 0, InputCmd.GRENADE))
+		var pulling := a.state.pin_left > 0.0 and a.state.cook == 0
+		srv._kill(a, b, b.state.wpn_a, false)
+		var fell := srv.grenades.size() == 1 and srv.grenades[0].fuse == kind.fuse_ticks() and a.state.grenades == 1 and not a.state.throwing()
+		for i in 260:
+			srv._step_grenades()
+		check(pulling and fell and srv.grenades.is_empty(), "%s: shot while pulling the pin, a player drops it live, and it goes off" % kind.display_name)
+	srv.probe.zones.clear()
+	a.state.nade = WeaponDB.grenade_id
+	put.call(a, Vector3(-40, 0, 0), east)
+	srv._kill(a, b, b.state.wpn_a, false)
+	check(srv.grenades.is_empty(), "with the pin in, nothing falls")
 
 	# Cover: the same distance, with a 2.6 m container in between.
 	var victim_at := Vector3(-22, 0, 9.2)

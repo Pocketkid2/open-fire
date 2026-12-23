@@ -748,7 +748,7 @@ func _selftest_input() -> void:
 			await get_tree().physics_frame
 		in_hand = in_hand and (c.state.cook > 0) == down
 	print("SELFTEST grenade_in_hand=%s left=%d slot=%d" % [in_hand, c.state.grenades, c.state.slot])
-	ok = ok and in_hand and c.state.grenades == had - 2 and c.state.slot == PlayerState.SLOT_MELEE
+	ok = ok and in_hand and c.state.grenades == had - 2 and c.state.slot == (PlayerState.SLOT_GRENADE if had > 2 else PlayerState.SLOT_MELEE)
 
 	# Change sides from the pause menu and come back on the other team.
 	if c.other_side_open():

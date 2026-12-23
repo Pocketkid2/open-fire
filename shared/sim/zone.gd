@@ -16,7 +16,7 @@ const FLAME := 0.95 ## and of one patch of fire
 const SOLID := 0.88 ## of a patch's radius is what cannot be seen through
 const FLAT := 0.62 ## the height of a cloud, as a share of its width
 const FLAME_REACH := 1.1 ## metres above the floor that somebody's feet still burn
-const DROP := 7.0 ## how far down a fire falls to find a floor
+const DROP := 7.0 ## how far down either falls to find a floor
 const BURN_EVERY := 15 ## ticks
 const MAX := 24 ## at once, on the whole map; one more and the oldest goes
 
@@ -24,6 +24,8 @@ var weapon := 0
 var owner := -1
 var team := -1
 var pos := Vector3.ZERO
+## Where it settles: `pos`, or the floor below that for smoke that starts in the air.
+var base := Vector3.ZERO
 var dud := false ## hurts nobody (whoever threw it has changed sides)
 var age := 0 ## ticks
 var spots := PackedVector3Array()
@@ -31,7 +33,7 @@ var sizes := PackedFloat32Array()
 var smoke := false
 
 var _lasts := 0
-var _reach := 0.0 ## from `pos` to the far side of the furthest patch
+var _reach := 0.0 ## from `base` to the far side of the furthest patch
 
 
 ## What a grenade of the kind `p_weapon` leaves where it goes off, or null.
@@ -53,17 +55,22 @@ func fill(probe: MoveProbe) -> void:
 	var def := WeaponDB.get_def(weapon)
 	smoke = def.effect == WeaponDef.EFFECT_SMOKE
 	_lasts = roundi(def.lasts * NetConfig.TICK_RATE)
+	base = pos
 	if smoke:
+		var below := probe.ray(pos, pos + Vector3(0.0, -DROP, 0.0))
+		if not below.is_empty():
+			base = below.position + Vector3(0.0, Grenade.RADIUS, 0.0)
+		_reach = pos.distance_to(base) + PUFF * 1.25
 		_fill_smoke(def.range_far, probe)
 	else:
 		_fill_fire(def.range_far, probe)
 	for i in spots.size():
-		_reach = maxf(_reach, spots[i].distance_to(pos) + sizes[i])
+		_reach = maxf(_reach, spots[i].distance_to(base) + sizes[i])
 
 
 func _fill_smoke(radius: float, probe: MoveProbe) -> void:
 	# It rises a little before it spreads, as far as the ceiling lets it.
-	var from := pos + Vector3(0.0, 0.1, 0.0)
+	var from := base + Vector3(0.0, 0.1, 0.0)
 	var heart := _towards(from, Vector3(0.0, 1.1, 0.0), PUFF * 0.4, probe)
 	_add(heart, PUFF * 1.25)
 	for ring: Array in [[8, 0.45], [22, 1.0]]:
@@ -115,8 +122,13 @@ func fullness(ahead := 0.0) -> float:
 	return smoothstep(0.0, GROW, t) * smoothstep(0.0, FADE, left)
 
 
-## How far smoke has spread from where the can lies, as a share of `spots`: it
-## comes out of there, and settles back as it thins out.
+## Where smoke comes from: the can, then the place it has settled in.
+func source(ahead := 0.0) -> Vector3:
+	return pos.lerp(base, smoothstep(0.0, GROW, (age + ahead) / NetConfig.TICK_RATE))
+
+
+## How far smoke has spread from there, as a share of `spots`. It settles back
+## as it thins out.
 func spread(ahead := 0.0) -> float:
 	if not smoke:
 		return 1.0
@@ -139,13 +151,14 @@ static func hidden(zones: Array[Zone], from: Vector3, to: Vector3) -> bool:
 
 
 func _covers(from: Vector3, to: Vector3) -> bool:
-	if Geometry3D.get_closest_point_to_segment(pos, from, to).distance_to(pos) > _reach:
+	if Geometry3D.get_closest_point_to_segment(base, from, to).distance_to(base) > _reach:
 		return false
 	var full := fullness() * SOLID
 	var wide := spread()
+	var out_of := source()
 	for i in spots.size():
 		var solid := sizes[i] * full
-		var at := pos.lerp(spots[i], wide)
+		var at := out_of.lerp(spots[i], wide)
 		if Geometry3D.get_closest_point_to_segment(at, from, to).distance_squared_to(at) < solid * solid:
 			return true
 	return false
@@ -153,15 +166,16 @@ func _covers(from: Vector3, to: Vector3) -> bool:
 
 ## How deep in the smoke `eye` is: 0 outside, 1 where there is nothing else to see.
 func around(eye: Vector3, ahead := 0.0) -> float:
-	if not smoke or eye.distance_to(pos) > _reach:
+	if not smoke or eye.distance_to(base) > _reach:
 		return 0.0
 	var full := fullness(ahead)
 	var wide := spread(ahead)
+	var out_of := source(ahead)
 	var deep := 0.0
 	for i in spots.size():
 		var size := sizes[i] * full
 		if size > 0.01:
-			deep = maxf(deep, 1.0 - eye.distance_to(pos.lerp(spots[i], wide)) / size)
+			deep = maxf(deep, 1.0 - eye.distance_to(out_of.lerp(spots[i], wide)) / size)
 	return smoothstep(0.0, 1.0 - SOLID, deep)
 
 
@@ -188,7 +202,7 @@ static func add(zones: Array[Zone], zone: Zone) -> void:
 		if fire.smoke:
 			continue
 		for z in zones:
-			if z.smoke and z.pos.distance_to(fire.pos) < WeaponDB.get_def(z.weapon).range_far:
+			if z.smoke and z.base.distance_to(fire.pos) < WeaponDB.get_def(z.weapon).range_far:
 				fire.put_out()
 
 

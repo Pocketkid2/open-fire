@@ -1381,7 +1381,7 @@ func _step_grenades() -> void:
 		if g.resting and g.bounced > 0.0 and g.fuse > 0 and WeaponDB.get_def(g.weapon).contact == WeaponDef.CONTACT_STICKS:
 			sfx.play_at("stick", g.pos, -2.0, randf_range(0.95, 1.05))
 		elif g.bounced > 1.2:
-			sfx.play_at("bounce", g.pos, clampf(-16.0 + g.bounced * 1.3, -16.0, -3.0), randf_range(0.9, 1.1))
+			sfx.play_at("bounce", g.pos, clampf(-16.0 + g.bounced * 1.3, -16.0, -3.0), randf_range(0.9, 1.1) * (1.35 if WeaponDB.get_def(g.weapon).casing == WeaponDef.CASING_BALL else 1.0))
 		# The server's word is what sets it off; this is only for one it never mentioned again.
 		if g.fuse < -2 * TICK_RATE:
 			_forget_grenade(id)

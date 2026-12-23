@@ -348,7 +348,7 @@ static func facts_of(def: WeaponDef) -> PackedStringArray:
 				strength = "Harmless"
 			WeaponDef.EFFECT_FIRE:
 				strength = "%d a second" % roundi(def.damage_near * NetConfig.TICK_RATE / Zone.BURN_EVERY)
-		return PackedStringArray([str(def.reserve), "%.1f s" % def.fuse, ["Bounces", "Goes off", "Sticks"][def.contact], "%d m/s" % roundi(def.throw_speed),
+		return PackedStringArray([str(def.reserve), "%.1f s" % def.fuse if def.has_fuse() else "None", "Bounces far" if def.bounce > 0.5 else ["Bounces", "Goes off", "Sticks"][def.contact], "%d m/s" % roundi(def.throw_speed),
 				["Blast", "Flash", "Smoke", "Fire"][def.effect], strength, "%.1f m" % def.range_far, lasts])
 	var fire: String = {"AUTO": "Automatic", "SEMI": "Semi-auto", "BURST": "Burst of %d" % def.burst, "BOLT": "Bolt action", "PUMP": "Pump action"}[def.fire_mode()]
 	var damage := "%d to %d" % [roundi(def.damage_near), roundi(def.damage_far)]

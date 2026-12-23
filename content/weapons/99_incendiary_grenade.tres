@@ -4,7 +4,7 @@
 
 [resource]
 script = ExtResource("1")
-display_name = "Fire Grenade"
+display_name = "Incendiary Grenade"
 slot_type = 3
 weapon_class = 8
 summary = "Bursts where it lands and leaves the floor burning."
@@ -12,7 +12,7 @@ ammo_type = ""
 automatic = false
 mag_size = 0
 chambered = false
-reserve = 1
+reserve = 2
 equip_time = 0.35
 damage_near = 7.0
 damage_far = 7.0

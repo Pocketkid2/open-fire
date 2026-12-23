@@ -111,7 +111,7 @@ func _show() -> void:
 	var full := zone.fullness(ahead)
 	if zone.smoke:
 		var spread := zone.spread(ahead)
-		transform = Transform3D(Basis.from_scale(Vector3.ONE * spread), zone.pos * (1.0 - spread))
+		transform = Transform3D(Basis.from_scale(Vector3.ONE * spread), zone.source(ahead) * (1.0 - spread))
 		full /= spread
 	for mat in _mats:
 		mat.set_shader_parameter("full", full)
