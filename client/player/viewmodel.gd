@@ -5,7 +5,7 @@ extends Node3D
 ##
 ##   sway      the gun lags behind mouse movement, then catches up
 ##   drift     it trails the direction you are moving and rolls into strafes
-##   bob       a walk cycle driven by distance actually covered
+##   bob       a walk cycle in step with the view's own
 ##   kick      each shot punches the gun back and up, and it springs home
 ##   landing   hitting the ground dips it
 ##   poses     hip, aim-down-sights, sprint, equip, reload, mantle and slide
@@ -20,6 +20,9 @@ const HIP_POS := Vector3(0.18, -0.19, -0.5)
 ## arm that stretches the length of the screen to get there. A hand that
 ## cannot reach comes up from underneath instead, just ahead of the magazine.
 const SUPPORT_REACH := 0.3
+
+## How far through its bob the gun is behind the head, in radians.
+const BOB_BEHIND := 0.35
 
 ## How thick our own arms are, and how far their top is above the hand's hold.
 ## They are the figure's arms (CharacterModel.ARM_WIDTH) at two thirds of the
@@ -61,7 +64,6 @@ var _drift := Spring.new(5.0, 0.85)
 var _kick_pos := Spring.new(11.0, 0.55)
 var _kick_rot := Spring.new(9.5, 0.5)
 var _land := Spring.new(4.2, 0.55)
-var _bob_phase := 0.0
 var _bob_amount := 0.0
 var _lower := 0.0
 var _sliding := 0.0
@@ -235,8 +237,16 @@ func reset_motion() -> void:
 	_vault = 0.0
 
 
-## `local_vel` is velocity in view space: x right, y up, z back.
-func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3) -> void:
+## Where a step `phase` has carried the gun at a walk: across and down, once
+## each for every time the view goes (ViewRig.bob_offset), just behind it.
+static func bob_offset(phase: float) -> Vector3:
+	var s := sin(phase - BOB_BEHIND)
+	return Vector3(s * 0.0052, 0.003 - s * s * 0.006, 0.0)
+
+
+## `local_vel` is velocity in view space: x right, y up, z back. `stride` is
+## the phase of the walk, which the view bobs to as well.
+func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, stride := 0.0) -> void:
 	if st.weapon_id() != _weapon_id or st.weapon_mods() != _mods:
 		set_weapon(st.def())
 	if _flash_t > 0.0:
@@ -257,13 +267,12 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3) -
 	_drift.target = Vector3(-local_vel.x * 0.0042, -local_vel.y * 0.0038, -local_vel.z * 0.0032).limit_length(0.045) * calm
 	_drift.step(delta)
 
-	# --- bob: advances with ground covered, so it can never slide out of step
+	# --- bob: goes by the steps taken, so it can never slide out of step
 	var hspeed := Vector2(local_vel.x, local_vel.z).length()
 	var want_bob := clampf(hspeed / PlayerMotor.WALK_SPEED, 0.0, 1.6) if st.on_floor and not st.sliding else 0.0
 	_bob_amount = lerpf(_bob_amount, want_bob, minf(delta * 9.0, 1.0))
-	_bob_phase = fmod(_bob_phase + hspeed * delta * 3.3, TAU)
 	var bob_scale := _bob_amount * calm * (1.0 + sprint * 1.5)
-	var bob := Vector3(sin(_bob_phase) * 0.0052, -absf(cos(_bob_phase)) * 0.006 + 0.003, 0.0) * bob_scale
+	var bob := bob_offset(stride) * bob_scale
 
 	_kick_pos.step(delta)
 	_kick_rot.step(delta)
@@ -342,7 +351,7 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3) -
 	rot += Vector3(_sway.pos.x, _sway.pos.y, _sway.pos.z) * 0.05
 	rot += Vector3(_kick_rot.pos.x, _kick_rot.pos.y, _kick_rot.pos.z)
 	rot.x += _land.pos.y * 0.9
-	rot.z += -local_vel.x * 0.011 * calm + sin(_bob_phase) * 0.012 * bob_scale
+	rot.z += -local_vel.x * 0.011 * calm + sin(stride - BOB_BEHIND) * 0.012 * bob_scale
 
 	position = pos
 	rotation = rot

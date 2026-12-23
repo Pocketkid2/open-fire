@@ -29,6 +29,10 @@ const MIRROR_COLOR := {"orange_wall": "blue_wall", "orange": "blue"}
 var mirror := false
 
 
+func _init() -> void:
+	batched = true # a thousand pieces
+
+
 func build() -> void:
 	display_name = "Ridgeline"
 	palette.merge({
@@ -88,9 +92,6 @@ func build() -> void:
 	_hot(Vector3(-58, 0, -45)) # the road between the walled fields
 	_hot(Vector3(-6, 0, -81)) # inside the barn
 
-	if _visual:
-		_batch_visuals()
-
 
 # ------------------------------------------------------------------ helpers
 
@@ -121,36 +122,6 @@ func _hot(pos: Vector3) -> void:
 	hotspots.append(pos)
 	if mirror and absf(pos.x) > 0.001:
 		hotspots.append(Vector3(-pos.x, pos.y, pos.z))
-
-
-## A thousand boxes drawn one by one is a lot to ask of an old graphics card,
-## so once the map is built the boxes of each colour are gathered into a single
-## MultiMesh: one draw call per colour instead of one per piece. Collision is
-## untouched. Without this step the map still works, it just draws slower.
-func _batch_visuals() -> void:
-	var groups := {}
-	for body: Node3D in _geometry.get_children():
-		for child in body.get_children():
-			var mi := child as MeshInstance3D
-			if mi == null:
-				continue
-			if not groups.has(mi.material_override):
-				groups[mi.material_override] = []
-			groups[mi.material_override].append(body.transform * mi.transform)
-			body.remove_child(mi)
-			mi.free()
-	for mat: Material in groups:
-		var xforms: Array = groups[mat]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = _unit_box
-		mm.instance_count = xforms.size()
-		for i in xforms.size():
-			mm.set_instance_transform(i, xforms[i])
-		var batch := MultiMeshInstance3D.new()
-		batch.multimesh = mm
-		batch.material_override = mat
-		add_child(batch)
 
 
 ## A ramp that is solid underneath: a bank of earth or a flight of stone steps.

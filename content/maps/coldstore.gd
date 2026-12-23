@@ -193,7 +193,7 @@ func _mramp(bottom: Vector3, top: Vector3, width: float, color: String, thicknes
 	ramp(Vector3(-bottom.x, bottom.y, bottom.z), Vector3(-top.x, top.y, top.z), width, color, thickness)
 
 
-## A stair: a ramp with a solid balustrade along each open side (`sides` holds
+## A stair: steps with a solid balustrade along each open side (`sides` holds
 ## 1.0 for the left of someone climbing, -1.0 for the right) and a crate at
 ## the foot of each balustrade. Without the balustrade the navmesh lets bots
 ## step onto the first metre of a stair from beside it, and anyone can walk
@@ -201,14 +201,18 @@ func _mramp(bottom: Vector3, top: Vector3, width: float, color: String, thicknes
 ## round the thin end of the balustrade cuts the corner and slides along the
 ## wrong side of it; round a block it slides the right way. Mirrored.
 func _stair(bottom: Vector3, top: Vector3, width: float, sides: Array) -> void:
-	_mramp(bottom, top, width, "steel")
+	stairs(bottom, top, width, "steel")
+	stairs(Vector3(-bottom.x, bottom.y, bottom.z), Vector3(-top.x, top.y, top.z), width, "steel")
 	var run := top - bottom
 	run.y = 0.0
 	run = run.normalized()
 	var across := Vector3.UP.cross(run)
 	for side: float in sides:
-		var off := across * side * (width * 0.5 + 0.075) + Vector3(0, 1.0, 0)
-		_mramp(bottom + off, top + off, 0.15, "teal", 1.5)
+		var off := across * side * (width * 0.5 + 0.075)
+		var parts := balustrade(bottom + off, top + off, 0.15, 1.0, 0.5)
+		_mramp(parts[0][0], parts[0][1], 0.15, "teal", parts[0][2])
+		_mbox(parts[1][0], parts[1][1], "teal")
+		_mbox(parts[2][0], parts[2][1], "teal")
 		_mbox(bottom + across * side * (width * 0.5 + 0.5) + run * 0.5 + Vector3(0, 0.6, 0), Vector3(1.0, 1.2, 1.0), "wood")
 
 
@@ -376,7 +380,7 @@ func _overhead() -> void:
 		_b(-66, 66, ROOF_Y, ROOF_Y + 0.5, band.x, band.y, "white")
 	for z: float in [-30.0, -10.0, 10.0, 30.0]:
 		_b(-66, 66, ROOF_Y + 0.05, ROOF_Y + 0.5, z - 2.0, z + 2.0, "skylight")
-		if _visual:
+		if visual:
 			# Sunlight comes in through the skylights.
 			var mesh := _geometry.get_child(-1).get_child(1) as MeshInstance3D
 			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

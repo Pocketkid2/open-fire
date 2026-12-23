@@ -21,7 +21,6 @@ var _death_look := Vector3.ZERO
 var _death_t := 0.0
 var _death_from := Transform3D.IDENTITY
 var _watching := false
-var _bob_phase := 0.0
 var _bob_amount := 0.0
 var _watch_pos := Vector3.ZERO
 var _shake := Spring.new(9.0, 0.3)
@@ -170,9 +169,9 @@ func update(delta: float, frac: float) -> void:
 	want_bob *= lerpf(1.0, 1.7, st.sprint_t) * lerpf(1.0, 0.25, st.aim_t) * (0.6 if st.crouched else 1.0)
 	_bob_amount = lerpf(_bob_amount, want_bob, minf(delta * 8.0, 1.0))
 	# One full sway, two dips, for every two steps taken.
-	_bob_phase = fmod(_bob_phase + ground_speed * delta * TAU / (GameClient.STEP_LENGTH * 2.0), TAU)
+	var stride := lerpf(client.prev_steps, client.steps, frac) * PI
 	var bob := _bob_amount * Settings.view_bob
-	eye += basis_y * bob_offset(_bob_phase) * bob
+	eye += basis_y * bob_offset(stride) * bob
 
 	camera.global_position = eye
 	camera.rotation = Vector3(pitch + _shake.pos.x * 0.05 - deg_to_rad(2.6) * _over, yaw + _shake.pos.y * 0.05, _roll + deg_to_rad(4.2) * _over)
@@ -187,5 +186,5 @@ func update(delta: float, frac: float) -> void:
 	camera.fov = _fov
 	input.zoom_scale = tan(deg_to_rad(_fov) * 0.5) / tan(deg_to_rad(base) * 0.5)
 
-	viewmodel.update(delta, st, input.sway_accum, local_vel)
+	viewmodel.update(delta, st, input.sway_accum, local_vel, stride)
 	input.sway_accum = Vector2.ZERO

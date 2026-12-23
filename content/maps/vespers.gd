@@ -129,7 +129,10 @@ func column(x: float, z: float, y0: float, y1: float, width: float, color: Strin
 ## sideways to its edge. Without one the navmesh lets bots step onto a ramp
 ## from the side where it is still low, which the player motor cannot do.
 func rail(bottom: Vector3, top: Vector3, color: String) -> void:
-	ramp(bottom + Vector3(0, 0.9, 0), top + Vector3(0, 0.9, 0), 0.12, color, 1.0)
+	var parts := balustrade(bottom, top, 0.12, 0.9, 0.1)
+	ramp(parts[0][0], parts[0][1], 0.12, color, parts[0][2])
+	box(parts[1][0], parts[1][1], color)
+	box(parts[2][0], parts[2][1], color)
 
 
 ## The same as window(), given by the extents of the opening.
@@ -291,7 +294,7 @@ func _porch() -> void:
 	# The narthex, x -59.4..-50, under the organ loft. Three doors into the
 	# church, a door at each end into a hall, and a ramp up to the loft.
 	wall_z(-50, -13.0, 13.0, 0, GALLERY - SLAB, "stone", [[-10.0, 2.2], [0.0, 3.2], [10.0, 2.2]], 3.4)
-	ramp(Vector3(-58.3, 0, 3.2), Vector3(-58.3, GALLERY, 11.2), 2.2, "oak")
+	stairs(Vector3(-58.3, 0, 3.2), Vector3(-58.3, GALLERY, 11.2), 2.2, "oak")
 	rail(Vector3(-57.26, 0, 3.2), Vector3(-57.26, GALLERY, 11.2), "oak")
 	fill(-57.2, -56.95, GALLERY, 6.0, 6.6, 11.2, "oak")
 	fill(-53.6, -52.6, 0, 1.1, 4.4, 6.6, "wood")
@@ -403,14 +406,14 @@ func _transept() -> void:
 	fill(5.2, 9.0, GALLERY, 6.1, 24.6, 24.9, "oak")
 	fill(-6.4, -6.0, 0, GALLERY - SLAB, 24.6, 25.0, "oak")
 	fill(5.6, 6.0, 0, GALLERY - SLAB, 24.6, 25.0, "oak")
-	ramp(Vector3(4.0, 0, 16.6), Vector3(4.0, GALLERY, 24.6), 2.4, "oak")
+	stairs(Vector3(4.0, 0, 16.6), Vector3(4.0, GALLERY, 24.6), 2.4, "oak")
 	rail(Vector3(2.86, 0, 16.6), Vector3(2.86, GALLERY, 24.6), "oak")
 	rail(Vector3(5.14, 0, 16.6), Vector3(5.14, GALLERY, 24.6), "oak")
 	fill(2.8, 5.2, 0, 2.2, 21.6, 24.6, "oak")
 	# Where a gallery meets the open transept without a walkway, a parapet.
 	fill(-9.3, -9.0, GALLERY, 6.1, -13.0, -10.4, "oak")
 	# Ramp from the walkway up to the tower room's landing.
-	ramp(Vector3(-6.4, GALLERY, 11.5), Vector3(1.6, LANTERN, 11.5), 2.2, "oak")
+	stairs(Vector3(-6.4, GALLERY, 11.5), Vector3(1.6, LANTERN, 11.5), 2.2, "oak")
 	fill(1.6, 4.2, LANTERN - SLAB, LANTERN, 7.3, 12.6, "board")
 	fill(1.6, 4.2, LANTERN, 11.0, 12.6, 12.85, "oak")
 	fill(4.2, 4.45, LANTERN, 11.0, 7.3, 12.85, "oak")
@@ -438,8 +441,8 @@ func _crypt() -> void:
 	# each transept and a lobby at each end where the aisle stair comes down.
 	fill(-6.6, 6.6, CRYPT - 0.4, CRYPT, 6.6, 18.6, "flag")
 	fill(-21.6, -16.0, CRYPT - 0.4, CRYPT, 6.6, 13.6, "flag")
-	ramp(Vector3(-21.0, CRYPT, 11.8), Vector3(-27.0, 0, 11.8), 2.4, "stone_dark")
-	ramp(Vector3(-3.8, CRYPT, 18.0), Vector3(-3.8, 0, 24.0), 2.4, "stone_dark")
+	stairs(Vector3(-21.0, CRYPT, 11.8), Vector3(-27.0, 0, 11.8), 2.4, "stone_dark")
+	stairs(Vector3(-3.8, CRYPT, 18.0), Vector3(-3.8, 0, 24.0), 2.4, "stone_dark")
 	var top := -0.4
 	# West end of the hall, the aisle stair and its lobby.
 	fill(-21.6, -21.0, CRYPT, top, -6.6, 10.6, "crypt")
@@ -557,11 +560,12 @@ func _chapels() -> void:
 	fill(-45.6, -43.2, 0, 1.0, -17.2, -16.0, "stone_dark")
 	fill(-33.4, -32.4, 0, 1.1, -19.8, -18.4, "linen")
 	fill(-38.4, -36.0, 0, 1.0, -16.6, -15.4, "stone_dark")
-	# Stair hall: a ramp up the back wall to a landing with a door onto the
-	# north gallery.
-	ramp(Vector3(-22.5, 0, -18.9), Vector3(-30.5, GALLERY, -18.9), 2.2, "oak")
-	rail(Vector3(-22.5, 0, -17.86), Vector3(-30.5, GALLERY, -17.86), "oak")
-	fill(-31.7, -30.5, GALLERY - SLAB, GALLERY, -20.0, -17.8, "board")
+	# Stair hall: stairs up the back wall to a landing with a door onto the
+	# north gallery. They stop well short of the walls at both ends, where
+	# people have to turn onto them round the end of the rail.
+	stairs(Vector3(-23.3, 0, -18.9), Vector3(-30.2, GALLERY, -18.9), 2.2, "oak")
+	rail(Vector3(-23.3, 0, -17.86), Vector3(-30.2, GALLERY, -17.86), "oak")
+	fill(-31.7, -30.2, GALLERY - SLAB, GALLERY, -20.0, -17.8, "board")
 	fill(-31.7, -29.3, GALLERY - SLAB, GALLERY, -17.8, -13.6, "board")
 	fill(-29.3, -29.05, GALLERY, 6.1, -17.8, -13.6, "oak")
 	fill(-27.5, -25.5, 0, 1.0, -15.0, -13.7, "wood")

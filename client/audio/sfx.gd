@@ -342,7 +342,7 @@ func _build() -> void:
 		for i in 4:
 			_streams["step"].append(_thud(0.075, 95.0 + i * 12.0, 0.5, 1700.0 + i * 250.0, 0.55))
 	_synth("land", func() -> AudioStream: return _thud(0.16, 62.0, 1.0, 900.0, 0.5))
-	_synth("jump", func() -> AudioStream: return _thud(0.07, 120.0, 0.25, 2600.0, 0.5))
+	_synth("jump", _whoosh)
 	_synth("hurt", func() -> AudioStream: return _thud(0.17, 105.0, 1.0, 500.0, 0.35))
 	_synth("impact", func() -> AudioStream: return _thud(0.045, 300.0, 0.2, 5200.0, 0.9))
 	_synth("slide", _slide)
@@ -697,6 +697,27 @@ func _blip(freqs: Array, each: float, noise: float) -> AudioStreamWAV:
 			var env := minf(t * 900.0, 1.0) * exp(-t * 3.2 / each)
 			var s := sin(TAU * f * t) + sin(TAU * f * 2.0 * t) * 0.25 + (_rng.randf() * 2.0 - 1.0) * noise * exp(-t * 400.0)
 			out[c * per + j] += s * env * 0.42
+	return _wav(out)
+
+
+## Air going past, and nothing else: noise in a soft low band that swells and
+## fades. It has no attack at all, or it would sound like something was struck.
+func _whoosh() -> AudioStreamWAV:
+	const LONG := 0.32
+	var n := int(LONG * RATE)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var low := 0.0
+	var lower := 0.0
+	var lowest := 0.0
+	for i in n:
+		var u := float(i) / n
+		var swell := pow(sin(PI * pow(u, 0.75)), 2.0)
+		var k := (350.0 + 450.0 * swell) / RATE * TAU
+		low += ((_rng.randf() * 2.0 - 1.0) - low) * k
+		lower += (low - lower) * k
+		lowest += (lower - lowest) * 0.03
+		out[i] = (lower - lowest) * swell * 2.2
 	return _wav(out)
 
 

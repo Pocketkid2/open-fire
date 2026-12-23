@@ -411,10 +411,14 @@ func _hit_next(b: Projectile) -> bool:
 			limit = t
 			victim = q
 			zone = z
-	# Glass does not stop a bullet. Whatever it crossed on the way comes down.
+	# Glass does not stop a bullet. A pane on the way comes down and slows it a
+	# little, so what lies beyond has to be looked at again.
 	if not map.panes.is_empty():
 		for found: Array in probe.glass_between(a, a + dir * limit):
 			_shatter(found[0], found[1], b.vel)
+			if not melee:
+				b.through_glass(a.distance_to(found[1]))
+				return true
 	if victim != null:
 		var dmg := def.damage_at(b.distance + limit) * b.speed_left()
 		if zone == Hitbox.ZONE_HEAD:

@@ -13,6 +13,8 @@ const SPENT_SPEED := 0.25
 const BODY_COST := 0.75
 ## Even the thinnest sheet costs something.
 const LEAST_COST := 0.005
+## A pane of glass takes this share of a bullet's speed, and none of its damage.
+const GLASS_SLOWS := 0.1
 
 ## Off until walls have materials of their own: every wall stops a bullet, and
 ## only players can be shot through. The thickness of walls is still measured the
@@ -112,12 +114,22 @@ func go_through(at: float, skip: float, cost: float) -> bool:
 		return false
 	var before := speed_left()
 	used += cost
-	var slower := speed_left() / before
+	_carry_on(at + skip, speed_left() / before)
+	return true
+
+
+## It broke a pane of glass `at` metres along the segment.
+func through_glass(at: float) -> void:
+	_carry_on(at + 0.001, 1.0 - GLASS_SLOWS)
+
+
+## The rest of the segment starts `at` metres along it and is flown at `slower`
+## times the speed.
+func _carry_on(at: float, slower: float) -> void:
 	vel *= slower
 	var whole := seg_from.distance_to(seg_to)
 	var dir := (seg_to - seg_from) / whole
-	seg_from += dir * (at + skip)
-	seg_to = seg_from + dir * maxf(whole - at - skip, 0.0) * slower
+	seg_from += dir * at
+	seg_to = seg_from + dir * maxf(whole - at, 0.0) * slower
 	pos = seg_to
-	distance += at + skip
-	return true
+	distance += at

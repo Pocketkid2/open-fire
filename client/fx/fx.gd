@@ -454,6 +454,8 @@ func _hit_next(b: Projectile) -> bool:
 	if not client.map.panes.is_empty():
 		for found: Array in client.probe.glass_between(from, at):
 			client.shatter(found[0].index, found[1], b.vel)
+			b.through_glass(from.distance_to(found[1]))
+			return true
 	if victim != null:
 		puff(at, -dir, Color(1.0, 0.95, 0.8), 1.4)
 		b.passed.append(victim.pid)

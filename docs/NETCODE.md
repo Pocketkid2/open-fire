@@ -149,10 +149,12 @@ piles and decides who took what.
 Every pane of glass is numbered in the order its map is built, which is the
 same on every machine. The server decides when one breaks and says which,
 where and in which direction; a client joining later is sent the numbers of
-the ones already gone. Panes sit on a physics layer that movement, bullets and
-sight all ignore. Nothing depends on whether a pane is whole, so a client may
-break one the moment its own bullet or body goes through it, without waiting
-to be told and without any risk of a wrong prediction.
+the ones already gone. Panes sit on a physics layer that movement and sight
+ignore. The bullet that breaks one loses a tenth of its speed and carries on;
+the server works that out for the bullets that count, and a client for the
+tracers it draws. No player's movement depends on whether a pane is whole, so a
+client may break one the moment its own bullet or body goes through it, without
+waiting to be told and without any risk of a wrong prediction.
 
 ### Changing sides
 
@@ -211,7 +213,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.17.4-3fa91c07`: the project version followed by a fingerprint of every
+`0.17.5-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu.

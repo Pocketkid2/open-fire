@@ -1149,6 +1149,8 @@ func _test_penetration() -> void:
 	round_shape.shape.radius = 0.1
 	ball.add_child(round_shape)
 	map.add_child(ball)
+	map.add_pane(Vector3(0, Y, 70), Vector3(0.04, 4, 4)) # two windows
+	map.add_pane(Vector3(1, Y, 70), Vector3(0.04, 4, 4))
 	for i in 3:
 		await physics_frame
 
@@ -1236,6 +1238,17 @@ func _test_penetration() -> void:
 	Projectile.through_walls = false
 	var backed: Array = shoot.call("Condor Heavy Rifle", 0, 0.0, [-PlayerMotor.RADIUS, 3.0])
 	check(backed[0] > 0 and backed[1] == 0 and backed[2].dead, "off again, a bullet through someone leaning on a wall ends in the wall")
+
+	# --- glass
+	var keeps := 1.0 - Projectile.GLASS_SLOWS
+	var glazed: Array = shoot.call("Kestrel Carbine", 0, 70.0, [3.0])
+	check(glazed[0] == clear[0] and glazed[2].passed.size() == 1, "a bullet through two windows does the same %d behind them" % glazed[0])
+	map.restore_glass()
+	var pane_shot: Projectile = shoot.call("Kestrel Carbine", 0, 70.0, [])[2]
+	check(near(pane_shot.vel.length(), carbine.muzzle_velocity * keeps * keeps, 1.0), "but flies on at %.0f m/s, not %.0f" % [pane_shot.vel.length(), carbine.muzzle_velocity])
+	check(pane_shot.distance < in_open.distance * 0.9 and near(pane_shot.distance, pane_shot.pos.x + 5.0, 0.01), "and so gets there later (%.0f m in the time of %.0f)" % [pane_shot.distance, in_open.distance])
+	var second: Projectile = shoot.call("Kestrel Carbine", 0, 70.0, [])[2]
+	check(near(second.vel.length(), carbine.muzzle_velocity, 0.1), "the next one finds the windows gone and loses nothing")
 
 	# --- people
 	var pair: Array = shoot.call("Condor Heavy Rifle", 0, 80.0, [2.0, 5.0])
@@ -2693,6 +2706,36 @@ func _test_view_bob() -> void:
 		jerk = maxf(jerk, (after - at * 2.0 + before).length())
 	check(low < -0.05 and low > -0.1 and wide > 0.03 and wide < 0.06, "a step moves the view %.1f cm down and %.1f cm across" % [-low * 100.0, wide * 100.0])
 	check(jerk < 0.0002, "without a jolt anywhere in it")
+	# The gun in hand goes down once for each time the view does.
+	var hands := Viewmodel.new()
+	root.add_child(hands)
+	var st := PlayerState.new()
+	PlayerSim.spawn(st, Vector3.ZERO, 0.0, WeaponDB.primaries[0], WeaponDB.sidearms[0], 0, 0)
+	st.equip_left = 0.0
+	st.on_floor = true
+	var ahead := Vector3(0.0, 0.0, -PlayerMotor.WALK_SPEED)
+	st.vel = ahead
+	var gun_at: PackedVector2Array = []
+	var view_at: PackedVector2Array = []
+	var paces := 12.0
+	var per_step := roundi(GameClient.STEP_LENGTH / PlayerMotor.WALK_SPEED * 240.0)
+	for i in roundi(paces * per_step):
+		var stride := PI * i / per_step
+		hands.update(1.0 / 240.0, st, Vector2.ZERO, ahead, stride)
+		if i >= 2 * per_step: # settled
+			gun_at.append(Vector2(hands.position.x, hands.position.y))
+			var at := ViewRig.bob_offset(stride)
+			view_at.append(Vector2(at.x, at.y))
+	var dips := func(path: PackedVector2Array) -> int:
+		var found := 0
+		for i in range(1, path.size() - 1):
+			if path[i].y < path[i - 1].y and path[i].y <= path[i + 1].y:
+				found += 1
+		return found
+	var gun_dips: int = dips.call(gun_at)
+	var view_dips: int = dips.call(view_at)
+	check(view_dips == 10 and gun_dips == view_dips, "and the gun goes down as often as the view does (%d and %d in 10 steps)" % [gun_dips, view_dips])
+	hands.free()
 
 
 func _test_server_help() -> void:
@@ -2797,6 +2840,10 @@ func _test_maps() -> void:
 		world.size = Vector2i(16, 16)
 		root.add_child(world)
 		var map := MapDB.instantiate(map_name)
+		var blocks := map as BlockoutMap
+		if blocks:
+			blocks.visual = true # what it draws is tested too
+			blocks.batched = false
 		world.add_child(map)
 		for i in 4:
 			await physics_frame
@@ -2835,9 +2882,116 @@ func _test_maps() -> void:
 			if route.size() < 2 or route[route.size() - 1].distance_to(h) > 2.0:
 				unreachable += 1
 		check(unreachable == 0, "%s: every hotspot can be walked to (%d of %d cannot)" % [map_name, unreachable, map.hotspots.size()])
+		if blocks:
+			_check_faces(map_name, blocks)
+			await _check_stairs(map_name, blocks, world)
 		await _check_windows(map_name, map, world)
 		world.queue_free()
 		await physics_frame
+
+
+## No two blocks of different colours are drawn with a face in the same place,
+## where they would flicker.
+func _check_faces(map_name: String, map: BlockoutMap) -> void:
+	var facing := {}
+	var drawn := 0
+	for mi: MeshInstance3D in map.find_children("*", "MeshInstance3D", true, false):
+		if not (mi.mesh is BoxMesh):
+			continue
+		drawn += 1
+		var xf := mi.global_transform
+		for axis in 3:
+			var u := xf.basis[(axis + 1) % 3] * 0.5
+			var v := xf.basis[(axis + 2) % 3] * 0.5
+			for end: float in [-0.5, 0.5]:
+				var centre := xf.origin + xf.basis[axis] * end
+				var n := xf.basis[axis].normalized() * signf(end)
+				var key := Vector3i((n * 500.0 + Vector3.ONE * 0.3).round())
+				if not facing.has(key):
+					facing[key] = []
+				facing[key].append([n.dot(centre), centre, u, v, mi.material_override])
+	var same: Array[String] = []
+	for faces: Array in facing.values():
+		faces.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+		for i in faces.size():
+			var a: Array = faces[i]
+			for j in range(i + 1, faces.size()):
+				var b: Array = faces[j]
+				if b[0] - a[0] > 0.004:
+					break
+				if a[4] != b[4] and BlockoutMap.faces_overlap(a[1], a[2], a[3], b[1], b[2], b[3]):
+					same.append("%s and %s" % [a[1], b[1]])
+	check(drawn > 0 and same.is_empty(), "%s: no two of its %d blocks flicker into each other (%d places)" % [map_name, drawn, same.size()])
+	for line in same.slice(0, 8):
+		print("          ", line)
+
+
+## Every flight of stairs can be walked, up and down, the way a bot would: along
+## the navmesh and without a jump. Neither end may be blocked by its own rail.
+func _check_stairs(map_name: String, map: BlockoutMap, world: Node) -> void:
+	if map.flights.is_empty():
+		return
+	# Godot draws the side of a triangle its corners go round clockwise on.
+	var hidden := 0
+	for mesh: ArrayMesh in map._stair_meshes.values():
+		var parts := mesh.surface_get_arrays(0)
+		var at: PackedVector3Array = parts[Mesh.ARRAY_VERTEX]
+		var out: PackedVector3Array = parts[Mesh.ARRAY_NORMAL]
+		for i in range(0, at.size(), 3):
+			if (at[i + 2] - at[i]).cross(at[i + 1] - at[i]).dot(out[i]) <= 0.0:
+				hidden += 1
+	check(hidden == 0 and not map._stair_meshes.is_empty(), "%s: the steps are drawn from the outside (%d faces are not)" % [map_name, hidden])
+	var probe := MoveProbe.new()
+	world.add_child(probe)
+	await physics_frame
+	var bad: Array[String] = []
+	var ways := 0
+	for flight: Array in map.flights:
+		var bottom: Vector3 = flight[0]
+		var top: Vector3 = flight[1]
+		var way := Vector3(top.x - bottom.x, 0.0, top.z - bottom.z).normalized()
+		var length := bottom.distance_to(top)
+		var foot := map.closest_nav_point(bottom - way * 0.6)
+		var head := map.closest_nav_point(top + way * 0.6)
+		if foot.distance_to(bottom) > 1.3 or head.distance_to(top) > 1.3:
+			bad.append("%s: nowhere to stand at one end (%s, %s)" % [bottom, foot, head])
+			continue
+		var walks: Array = [[foot, head, length + 5.0], [head, foot, length + 5.0]]
+		# To either end from the floor round about, and back off it.
+		for end: Vector3 in [foot, head]:
+			var tried := {}
+			for i in 32:
+				var out := Vector3(1.6 + 1.4 * (i % 2), 0.0, 0.0).rotated(Vector3.UP, TAU * i / 32.0)
+				var near_by := map.closest_nav_point(end + out)
+				if absf(near_by.y - end.y) > 0.15 or near_by.distance_to(end) < 0.8 or tried.has(near_by.snappedf(0.5)):
+					continue
+				tried[near_by.snappedf(0.5)] = true
+				walks.append([near_by, end, 6.0])
+				walks.append([end, near_by, 6.0])
+		for walk: Array in walks:
+			var path := map.find_path(walk[0], walk[1])
+			var far := 0.0
+			for i in range(1, path.size()):
+				far += path[i - 1].distance_to(path[i])
+			if far > walk[2] and walk[2] == 6.0:
+				continue # the other side of something
+			ways += 1
+			var st := make_state(walk[0] + Vector3(0.0, 0.05, 0.0))
+			var at := 1
+			var ticks := 0
+			while at < path.size() and ticks < 900:
+				var to := path[at] - st.pos
+				if Vector2(to.x, to.z).length() < 0.35:
+					at += 1
+					continue
+				st.yaw = atan2(-to.x, -to.z)
+				PlayerSim.step(st, make_cmd(st, 127), probe, DT, 0, [])
+				ticks += 1
+			if far > walk[2] or st.pos.distance_to(walk[1]) > 0.8:
+				bad.append("%s to %s: a way of %.1f m, got to %s" % [walk[0], walk[1], far, st.pos])
+	check(bad.is_empty(), "%s: all %d flights of stairs can be walked to, up, down and off (%d of %d ways cannot)" % [map_name, map.flights.size(), bad.size(), ways])
+	for line in bad:
+		print("          ", line)
 
 
 ## Every window has glass thinner than its wall, and every one low and wide

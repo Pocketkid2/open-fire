@@ -25,8 +25,10 @@ const DT := NetConfig.TICK_DT
 const TICK_RATE := NetConfig.TICK_RATE
 const CONNECT_TIMEOUT := 8.0
 const MAX_PENDING := 90
+## Metres the player covers with each step. The view, the gun in hand and the
+## sound of the foot coming down all go by this.
 const STEP_LENGTH := 2.3
-## Metres between footstep sounds: the same as one turn of the figure's legs,
+## Metres between others' footstep sounds: the same as one turn of the figure's legs,
 ## about two and a half steps a second at a run.
 const FOOTFALL := 1.9
 ## Bodies lying about at once. The oldest sinks away when another falls.
@@ -171,7 +173,10 @@ var _shots: Array = []
 var _scratch: Array = []
 var _connect_time := 0.0
 var _ping_timer := 0.0
-var _step_acc := 0.0
+## Steps taken so far, and how many that was a tick ago. The foot comes down,
+## and the view is at its lowest, half-way through each.
+var steps := 0.0
+var prev_steps := 0.0
 var _closed := false
 var _auto_told := false ## what the server thinks of auto_respawn()
 var _snap_rate := 0.0
@@ -299,7 +304,7 @@ func _process(delta: float) -> void:
 			if p.alive and p.step_distance > FOOTFALL:
 				p.step_distance = 0.0
 				if p.flags & PlayerState.F_CROUCHED == 0:
-					sfx.play_at(sfx.step_name(), p.pos, -9.0, randf_range(0.9, 1.1))
+					sfx.play_at(sfx.step_name(), p.pos, -4.0, randf_range(0.9, 1.1))
 		else:
 			p.model.visible = false
 
@@ -461,6 +466,7 @@ func _physics_process(_delta: float) -> void:
 	_seq += 1
 	var cmd := input.sample(_seq, maxf(render_tick, 0.0))
 	prev_state.copy_from(state)
+	prev_steps = steps
 	_shots.clear()
 	if phase == Protocol.PHASE_PLAYING:
 		PlayerSim.step(state, cmd, probe, DT, my_pid, _shots)
@@ -562,7 +568,8 @@ func _on_spawned() -> void:
 	killed_by = ""
 	killer_pid = -1
 	switched = false
-	_step_acc = 0.0
+	steps = 0.0
+	prev_steps = 0.0
 	if view:
 		view.on_spawn()
 	sfx.play("equip", -6.0)
@@ -613,7 +620,7 @@ func _after_tick(cmd: InputCmd) -> void:
 		sfx.play("dry", -8.0)
 
 	if prev.on_floor and not st.on_floor and st.vel.y > 3.0:
-		sfx.play("jump", -12.0)
+		sfx.play("jump", -20.0)
 		if view:
 			view.viewmodel.on_jump()
 	elif not prev.on_floor and st.on_floor and (prev.mantle_left <= 0.0 or prev.vaulting):
@@ -623,7 +630,7 @@ func _after_tick(cmd: InputCmd) -> void:
 			if view:
 				view.on_land(speed)
 	if st.sliding and not prev.sliding:
-		sfx.play("slide", -8.0)
+		sfx.play("slide", -18.0)
 	if st.mantle_left > 0.0 and prev.mantle_left <= 0.0:
 		if st.vaulting:
 			# A hand slapped down on the ledge, a little brighter than a climb.
@@ -651,11 +658,9 @@ func _after_tick(cmd: InputCmd) -> void:
 			sfx.play(sfx.action_name(def), -3.0, handling)
 
 	if st.on_floor and not st.sliding:
-		_step_acc += Vector2(st.pos.x - prev.pos.x, st.pos.z - prev.pos.z).length()
-		var stride := FOOTFALL * (1.2 if st.sprinting else 1.0)
-		if _step_acc >= stride:
-			_step_acc = 0.0
-			sfx.play(sfx.step_name(), -22.0 if st.crouched else -14.0, randf_range(0.92, 1.08))
+		steps += Vector2(st.pos.x - prev.pos.x, st.pos.z - prev.pos.z).length() / STEP_LENGTH
+		if roundf(steps) > roundf(prev_steps):
+			sfx.play(sfx.step_name(), -14.0 if st.crouched else -6.0, randf_range(0.92, 1.08))
 
 
 # ------------------------------------------------------------------ packets

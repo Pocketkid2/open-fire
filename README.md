@@ -376,9 +376,9 @@ on you go straight in. The start of a round puts everyone in who has been in
 before.
 
 **Windows** have glass in them. A bullet, a thrown grenade, a blast close by
-or somebody going through one breaks it. Glass stops nothing: bullets go
-through it at full strength, and bots see through it. Broken windows are put
-back when the next round starts.
+or somebody going through one breaks it. Glass stops nothing: the bullet that
+breaks it goes on a tenth slower and hits as hard as ever, and bots see through
+it. Broken windows are put back when the next round starts.
 
 **The stats bar** (F3, or the button in either menu; it stays the way you left
 it) runs along the top of the window. Values turn orange, then red, when they
@@ -424,7 +424,7 @@ with `tools/play.sh --connect=host:port` (Windows:
 `godot --path . -- --connect=host:port`). Open or forward the UDP port.
 
 **Everyone must run the same build as the server.** The server prints its
-build id when it starts (`0.17.4-5b0216de`: the version, then a fingerprint of
+build id when it starts (`0.17.5-5b0216de`: the version, then a fingerprint of
 the game's scripts, weapons and maps) and the main menu shows yours under the
 title. A client with a different one is turned away with a message naming
 both. The fix is the same on both machines: `git pull`, then
@@ -484,7 +484,7 @@ core per tick on different days (the budget at 60 ticks per second is 16.7 ms).
   `tools/play.sh`): `.wav`, `.ogg` and `.mp3` files in it, named the same way,
   are used instead of the game's own. Only you hear them, so you can still join
   anyone running the same build.
-- **Maps** are scripts in `content/maps/` that place boxes, ramps, spawns,
+- **Maps** are scripts in `content/maps/` that place boxes, ramps, stairs, spawns,
   windows and hotspots (see `range.gd` for a short one). Ledges need no
   marking: the game feels for them with the player's own outline, so anything
   low enough can be vaulted or climbed. Register a new map in
