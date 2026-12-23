@@ -3,6 +3,9 @@ extends RefCounted
 ## Advances one player by one tick. This is the only entry point the client
 ## and server use, which is what keeps prediction and authority in agreement.
 
+## Ticks between one spotting and the next, however often the key is pressed.
+const SPOT_EVERY := 75
+
 static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, pid: int, shots: Array) -> void:
 	if not st.alive:
 		st.yaw = cmd.yaw
@@ -13,6 +16,11 @@ static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, pi
 	var speed_mult := def.move_mult * lerpf(1.0, def.ads_move_mult, st.aim_t)
 	PlayerMotor.step(st, cmd, probe, dt, speed_mult)
 	WeaponSim.step(st, cmd, dt, pid, shots)
+	# Whom it marks is the server's business (see Spotting). When it can be done
+	# is counted here, so that the pointing arm never waits for an answer.
+	st.spot_wait = maxi(st.spot_wait - 1, 0)
+	if st.spot_wait == 0 and cmd.buttons & ~st.prev_buttons & InputCmd.SPOT != 0:
+		st.spot_wait = SPOT_EVERY
 	st.prev_buttons = cmd.buttons
 	st.snap_floats()
 

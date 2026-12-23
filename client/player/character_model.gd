@@ -88,6 +88,7 @@ var _melee := false
 var _swing_t := 0.0
 var _throw_t := 0.0
 var _stab_t := 0.0
+var _point_t := 0.0
 var _knife: Node3D
 var _vault := 0.0 # 0..1: how far into the vaulting pose
 var _reload: ReloadMotion
@@ -97,6 +98,7 @@ var _shells := 1
 const SWING_TIME := 0.32
 const THROW_TIME := 0.5
 const STAB_TIME := 0.5
+const POINT_TIME := 0.9
 # Where the gun sits and where the hands go, set per weapon.
 var _long_gun := true
 var _mount_rest := Vector3(0.06, -0.06, -0.4)
@@ -281,6 +283,11 @@ func throw() -> void:
 	_throw_t = THROW_TIME
 
 
+## Pointing somebody out: the free arm goes up, then forward and down.
+func point() -> void:
+	_point_t = POINT_TIME
+
+
 func flash() -> void:
 	if _suppressed or _melee:
 		return
@@ -314,6 +321,7 @@ func apply(delta: float, pos: Vector3, vel: Vector3, yaw: float, pitch: float, f
 	_swing_t = maxf(_swing_t - delta, 0.0)
 	_throw_t = maxf(_throw_t - delta, 0.0)
 	_stab_t = maxf(_stab_t - delta, 0.0)
+	_point_t = maxf(_point_t - delta, 0.0)
 	if _knife != null:
 		_knife.visible = _stab_t > STAB_TIME * 0.2
 	if not alive:
@@ -448,6 +456,13 @@ func _pose_arms() -> void:
 		cut = (Basis(Vector3.RIGHT, _aim_pivot.rotation.x) * cut).normalized()
 		var held := (gun * _support - left).normalized()
 		_point(0, left, left + cut.lerp(held, smoothstep(0.65, 1.0, u)) * HAND_REACH)
+		return
+	if _point_t > 0.0 and _vault <= 0.0 and _reload_t <= 0.0:
+		var u := 1.0 - _point_t / POINT_TIME
+		var aim := Vector3(-0.3, 0.75, -0.75).lerp(Vector3(0.1, -0.05, -1.0), smoothstep(0.25, 0.5, u))
+		aim = (Basis(Vector3.RIGHT, _aim_pivot.rotation.x) * aim).normalized()
+		var held := (gun * _support - left).normalized() if not _melee else Vector3(-0.07, -1.0, -0.13)
+		_point(0, left, left + held.lerp(aim, smoothstep(0.0, 0.25, u) * (1.0 - smoothstep(0.75, 1.0, u))) * HAND_REACH)
 		return
 	if _vault > 0.0:
 		# Down on the ledge, a little out to the side.

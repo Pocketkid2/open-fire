@@ -65,6 +65,10 @@ func _run() -> void:
 		await _weapon_pose(WeaponDB.melee_id, 0, {"swing": 0.1})
 		await _weapon_pose(0, 0, {"stab": 0.08})
 		await _weapon_pose(0, 0, {"stab": 0.25})
+		for moment: float in [0.12, 0.28, 0.38, 0.55]:
+			await _weapon_pose(0, 0, {"point": moment})
+		await _weapon_pose(0, 0, {"point": 0.55, "aim": 1.0})
+		await _weapon_pose(WeaponDB.melee_id, 0, {"point": 0.55})
 		await _weapon_pose(0, 0, {"throw": 0.42})
 		await _weapon_pose(0, 0, {"throw": 0.2})
 		await _weapon_pose(WeaponDB.find("Bramble Shotgun"), 0, {"cycle": 0.5})
@@ -292,6 +296,10 @@ func _weapon_pose(weapon: int, mods: int, opts: Dictionary) -> void:
 	if opts.has("swing"):
 		vm.on_shot(0.0)
 		for i in int(float(opts["swing"]) * 60.0):
+			vm.update(1.0 / 60.0, st, Vector2.ZERO, vel)
+	if opts.has("point"):
+		vm.on_spot(st)
+		for i in int(float(opts["point"]) * 60.0):
 			vm.update(1.0 / 60.0, st, Vector2.ZERO, vel)
 	await _grab()
 	vm.stow()

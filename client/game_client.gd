@@ -91,7 +91,9 @@ var map_name := ""
 ## them is ours (-1 when we have not voted).
 var votes := PackedInt32Array()
 var my_vote := -1
-## Enemies our side has spotted, by pid, and whether theirs has spotted us.
+## Enemies our side has spotted, by pid, with the time (in msec) at which the
+## mark wears off, or 0 while somebody has them in view. And whether their side
+## has spotted us.
 var spotted := {}
 var exposed := false
 var killed_by := ""
@@ -393,6 +395,13 @@ func _goes_in_alone() -> bool:
 	return auto_respawn() and (entered and not sent_back or hud == null or not hud.paused)
 
 
+## How much of the mark on a spotted enemy is left: 1 while somebody has them in
+## view, then down to 0.
+func mark_left(pid: int) -> float:
+	var ends: int = spotted.get(pid, 0)
+	return 1.0 if ends == 0 else clampf((ends - Time.get_ticks_msec()) / (1000.0 * Spotting.LAST_TICKS / TICK_RATE), 0.0, 1.0)
+
+
 ## Out of the field, and staying there until we say otherwise.
 func waiting_to_spawn() -> bool:
 	return in_game and not state.alive and not spawn_asked and not _goes_in_alone()
@@ -653,6 +662,8 @@ func _after_tick(cmd: InputCmd) -> void:
 		stat_vaults += 1
 	if st.slot != prev.slot:
 		sfx.play("equip", -6.0)
+	if st.spot_wait > prev.spot_wait and view:
+		view.viewmodel.on_spot(st)
 
 	# Reload sounds follow the same timeline the viewmodel animates to.
 	var handling := sfx.handling_pitch(def)
@@ -788,7 +799,13 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 			exposed = r.get_u8() == 1
 			spotted.clear()
 			for i in r.get_u8():
-				spotted[r.get_u8()] = true
+				var pid := r.get_u8()
+				var left := r.get_u8()
+				spotted[pid] = 0 if left == Protocol.MARK_HELD else Time.get_ticks_msec() + left * 2000 / TICK_RATE
+		Protocol.S_POINT:
+			var who: ClientPlayer = players.get(r.get_u8())
+			if who != null and who.model and who.model.visible:
+				who.model.point()
 		Protocol.S_MAP:
 			if in_game:
 				var to := r.get_utf8_string()

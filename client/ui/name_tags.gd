@@ -3,7 +3,8 @@ extends CanvasLayer
 ## Names over teammates' heads, so they are never mistaken for targets, and in
 ## red over the enemies our side has spotted. Close by it is their name; further
 ## away, where letters would come out too small to read, it is a dot instead, and
-## one fades into the other.
+## one fades into the other. A line under an enemy's is full while somebody has
+## them in view and runs out as the mark wears off.
 ##
 ## The text is drawn straight onto the screen's own pixels, at a whole number
 ## of pixels high and starting on a whole pixel, whatever size the window is.
@@ -20,6 +21,9 @@ const DOT_SHARE := 0.0017
 const DOT_MIN := 1.6
 const MATE := Color.WHITE
 const SPOTTED := Color(1.0, 0.31, 0.24)
+## The line under an enemy's: how much of the mark is left. In pixels for a
+## screen a thousand high, and never fewer than two high.
+const LINE := Vector2(24.0, 2.0)
 const ABOVE_HEAD := 0.42 ## metres from the middle of the head
 
 var client: GameClient
@@ -87,3 +91,8 @@ func _draw_tags() -> void:
 		if show.y > 0.01:
 			_canvas.draw_circle(at, radius + 1.2, Color(0, 0, 0, 0.5 * show.y), true, -1.0, true)
 			_canvas.draw_circle(at, radius, Color(paint, show.y), true, -1.0, true)
+		if not mate:
+			var full := Vector2(roundf(LINE.x * maxf(screen.y / 1000.0, 1.0)), maxf(roundf(LINE.y * screen.y / 1000.0), 2.0))
+			var from := (at + Vector2(-full.x * 0.5, lerpf(4.0, radius + 3.0, show.y))).round()
+			_canvas.draw_rect(Rect2(from - Vector2.ONE, full + Vector2(2.0, 2.0)), Color(0, 0, 0, 0.55))
+			_canvas.draw_rect(Rect2(from, Vector2(roundf(full.x * client.mark_left(p.pid)), full.y)), paint)

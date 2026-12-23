@@ -55,6 +55,7 @@ func _run() -> void:
 	_test_server_rules()
 	_test_teams()
 	_test_spotting()
+	_test_pointing()
 	_test_spawning()
 	_test_name_tags()
 	_test_stats_bar()
@@ -2390,7 +2391,12 @@ func _test_spotting() -> void:
 		var out: Array = [r.get_u8() == Protocol.S_SPOTTED and r.get_u8() == 1]
 		for i in r.get_u8():
 			out.append(r.get_u8())
+			r.get_u8()
 		return out
+	# What is left of the one mark that `a` sees.
+	var left := func() -> int:
+		var news := spots.news_for(a)
+		return news[4] if news.size() == 5 else -1
 	# An open lane the length of the map, and a corner behind walls.
 	var here := Vector3(-46, 0, 30)
 	var there := Vector3(-26, 0, 30)
@@ -2413,8 +2419,8 @@ func _test_spotting() -> void:
 		a.state.aim_t = aim
 		spots.spot(a, 0.0)
 		return spots.has(b.pid)
-	check(aside.call(7.5, 0.0) and aside.call(-7.5, 0.0) and not aside.call(12.0, 0.0), "20 m away, 7.5 degrees off the crosshair counts and 12 does not")
-	check(aside.call(3.0, 1.0) and not aside.call(7.5, 1.0), "zoomed in it takes more care")
+	check(aside.call(12.0, 0.0) and aside.call(-12.0, 0.0) and not aside.call(13.5, 0.0), "20 m away, 12 degrees off the crosshair counts and 13.5 does not")
+	check(aside.call(6.0, 1.0) and not aside.call(12.0, 1.0), "zoomed in it takes more care")
 	check(not aside.call(180.0, 0.0), "nobody is spotted behind you")
 	put.call(b, hidden, east)
 	b._h_pos[(srv.tick - 6) % ServerPlayer.H] = there
@@ -2439,9 +2445,18 @@ func _test_spotting() -> void:
 	mate.state.yaw = east
 	pass_time.call(20 * 60)
 	check(spots.has(b.pid), "also when somebody else takes over watching")
+	check(left.call() == Protocol.MARK_HELD, "meanwhile the team is told that it is not wearing off")
+	b.state.pos = hidden
+	pass_time.call(Spotting.LOOK_EVERY)
+	var first: int = left.call()
+	check(first >= 135 and first <= 143, "out of sight, that it has the rest of 5 seconds left (%.1f)" % (first / 30.0))
+	pass_time.call(4 * 60 - Spotting.LOOK_EVERY)
+	check(spots.has(b.pid) and left.call() < 40, "4 seconds after they got out of sight they are still marked, for another second")
+	b.state.pos = there
+	pass_time.call(Spotting.LOOK_EVERY)
+	check(left.call() == Protocol.MARK_HELD, "seen again, it holds again")
 	b.state.pos = hidden
 	pass_time.call(4 * 60)
-	check(spots.has(b.pid), "4 seconds after they got out of sight they are still marked")
 	pass_time.call(75)
 	check(not spots.has(b.pid) and told.call(b) == [false] and told.call(a) == [false], "after 5 they are not")
 
@@ -2474,8 +2489,18 @@ func _test_spotting() -> void:
 	srv._sim(a, make_cmd(a.state, 0, 0, InputCmd.SPOT))
 	was = spots.has(b.pid)
 	spots.clear()
-	srv._sim(a, make_cmd(a.state, 0, 0, InputCmd.SPOT))
-	check(was and not spots.has(b.pid), "each press spots once")
+	for i in PlayerSim.SPOT_EVERY + 5:
+		srv._sim(a, make_cmd(a.state, 0, 0, InputCmd.SPOT))
+	check(was and not spots.has(b.pid), "each press spots once, however long the key is held")
+	# Hammering the key, a tick down and a tick up, does it once in 1.25 seconds.
+	put.call(a, here, east)
+	var did: Array[int] = []
+	for i in 160:
+		srv._sim(a, make_cmd(a.state, 0, 0, InputCmd.SPOT if i % 2 == 0 else 0))
+		if spots.has(b.pid):
+			did.append(i)
+			spots.clear()
+	check(did == [0, 76, 152], "hammering it does it every 1.25 seconds (ticks %s)" % str(did))
 
 	# --- the bonus when somebody else kills them
 	var gun: int = WeaponDB.primaries[0]
@@ -2538,14 +2563,86 @@ func _test_spotting() -> void:
 	check(b.state.health == PlayerState.MAX_HEALTH - roundi(knife.damage_near) and a.state.slot == 0, "a quick swing with a gun in hand cuts like the knife (health %d)" % b.state.health)
 	srv.queue_free()
 
+	# --- bots leave the key alone
+	srv = GameServer.new()
+	srv.port = 27934
+	srv.fill = 12
+	root.add_child(srv)
+	srv.set_physics_process(false)
+	var pointed := 0
+	for i in 60 * 60:
+		srv._physics_process(DT)
+		for p: ServerPlayer in srv.players.values():
+			pointed += 1 if p.last_cmd != null and p.last_cmd.buttons & InputCmd.SPOT else 0
+	check(srv.total_kills > 0 and pointed == 0 and srv.spotting.total == 0, "a minute of twelve bots: %d kills and nobody spotted" % srv.total_kills)
+	srv.queue_free()
+
+
+## The arm that points: in the bottom half of the screen, and never much of it.
+func _test_pointing() -> void:
+	print("pointing")
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	var vm := Viewmodel.new()
+	cam.add_child(vm)
+	var st := PlayerState.new()
+	PlayerSim.spawn(st, Vector3.ZERO, 0.0, WeaponDB.primaries[0], WeaponDB.sidearms[0])
+	st.equip_left = 0.0
+	# An arm as thick as this one would be this long on the figure.
+	var whole := CharacterModel.ARM * Viewmodel.ARM / CharacterModel.ARM_WIDTH
+	var middle := Viewmodel.ARM_TOP - Viewmodel.ARM * 0.5
+	for slot: int in [0, PlayerState.SLOT_MELEE]:
+		st.slot = slot
+		for fov: float in [60.0, 80.0, 110.0]:
+			cam.fov = fov
+			for i in 30:
+				vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
+			vm.on_spot(st)
+			var top := -9.0
+			var most := 0.0
+			var up := t_half(fov)
+			for i in 58:
+				vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
+				var arm := vm._point_arm.transform
+				var seen := 0.0
+				for k in 100:
+					var z := -0.055 + k * 0.01
+					var p := arm * Vector3(0.0, middle, z)
+					if p.z < -0.03 and absf(p.y / p.z) < up and absf(p.x / p.z) < up * 16.0 / 9.0:
+						seen += 0.01
+					for corner: Vector2 in [Vector2(-0.5, 0.5), Vector2(0.5, 0.5), Vector2(-0.5, -0.5), Vector2(0.5, -0.5)]:
+						p = arm * Vector3(corner.x * Viewmodel.ARM, middle + corner.y * Viewmodel.ARM, z)
+						if p.z < -0.03:
+							top = maxf(top, p.y / -p.z / up)
+				# On its way to and from the gun it shows as much as when it holds it.
+				if i > 14 and i < 42:
+					most = maxf(most, seen / whole)
+			check(top < -0.1 and most > 0.4 and most <= 0.667, "at %d degrees with the %s: %.0f%% of the way down at its highest, %.0f%% of the arm in view" % [fov, "gun" if slot == 0 else "knife", -top * 100.0, most * 100.0])
+			vm.update(1.0, st, Vector2.ZERO, Vector3.ZERO)
+			vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
+			check(not vm._point_arm.visible and (vm._left_arm == null or vm._left_arm.visible), "and then the hand is back")
+	st.slot = 0
+	vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
+	st.reload_left = 1.0
+	vm.on_spot(st)
+	vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
+	check(not vm._point_arm.visible, "a hand that is reloading goes on reloading")
+	cam.free()
+
+
+func t_half(fov: float) -> float:
+	return tan(deg_to_rad(fov * 0.5))
+
 
 func _test_name_tags() -> void:
 	print("name tags")
 	# What the client makes of the server's list.
 	var client := GameClient.new()
-	client._on_packet(1, PackedByteArray([Protocol.S_SPOTTED, 1, 2, 4, 9]))
+	client._on_packet(1, PackedByteArray([Protocol.S_SPOTTED, 1, 2, 4, Protocol.MARK_HELD, 9, 75]))
 	check(client.exposed and client.spotted.keys() == [4, 9], "the client knows it is spotted, and which enemies are")
-	client._on_packet(1, PackedByteArray([Protocol.S_SPOTTED, 0, 1, 9]))
+	check(client.mark_left(4) == 1.0 and absf(client.mark_left(9) - 0.5) < 0.02, "and that one mark is held and the other half gone (%.2f)" % client.mark_left(9))
+	client._on_packet(1, PackedByteArray([Protocol.S_SPOTTED, 0, 1, 9, 0]))
+	check(client.mark_left(9) == 0.0, "down to nothing")
 	check(not client.exposed and client.spotted.keys() == [9], "and each list takes the place of the last")
 	client.free()
 	check(NameTags.blend(10.0) == Vector2(1, 0), "a teammate 10 m away has a name")
@@ -3204,6 +3301,7 @@ func _test_serialization() -> void:
 	st.grenades = 1
 	st.throw_left = 0.25
 	st.stab_left = 0.4
+	st.spot_wait = 31
 	st.slot = PlayerState.SLOT_MELEE
 	st.snap_floats()
 	w = StreamPeerBuffer.new()
@@ -3211,7 +3309,7 @@ func _test_serialization() -> void:
 	r = StreamPeerBuffer.new()
 	r.data_array = w.data_array
 	back.read(r)
-	check(back.grenades == 1 and back.throw_left == st.throw_left and back.stab_left == st.stab_left and back.slot == PlayerState.SLOT_MELEE and not back.mispredicted(st),
+	check(back.grenades == 1 and back.throw_left == st.throw_left and back.stab_left == st.stab_left and back.spot_wait == 31 and back.slot == PlayerState.SLOT_MELEE and not back.mispredicted(st),
 			"grenade count, throw and swing timers and the melee slot survive the wire")
 	st.prone = true
 	st.crouched = true

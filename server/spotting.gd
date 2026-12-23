@@ -9,7 +9,7 @@ extends RefCounted
 
 ## How far from the crosshair is close, as a share of the way from there to the
 ## top of the screen. Aiming zooms in, so then it is a smaller angle.
-const CLOSE := 0.17
+const CLOSE := 0.25
 ## And how far out somebody is still on the screen at all.
 const ON_SCREEN := 1.4
 const BODY := 0.3 ## metres from the middle of somebody to their side
@@ -19,6 +19,7 @@ const LOOK_EVERY := 15 ## ticks
 var server: GameServer
 var total := 0
 var _until := {} ## pid of everybody spotted -> the tick it wears off
+var _away := {} ## pid of those of them who were out of view when last looked for
 var _seer := {} ## pid of everybody spotted -> pid of whoever saw them last
 var _spotter := {} ## pid of everybody spotted -> the ServerPlayer who marked them
 var changed := false ## there is news to send
@@ -48,6 +49,8 @@ func spot(p: ServerPlayer, lag: float) -> void:
 		if not _until.has(q.pid):
 			total += 1
 			changed = true
+		elif _away.erase(q.pid):
+			changed = true
 		if spotter_of(q) == null:
 			_spotter[q.pid] = p
 		_until[q.pid] = server.tick + LAST_TICKS
@@ -58,12 +61,18 @@ func spot(p: ServerPlayer, lag: float) -> void:
 func update() -> void:
 	for pid: int in _until.keys():
 		var q: ServerPlayer = server.players.get(pid)
+		var look := (server.tick + pid) % LOOK_EVERY == 0
 		if q == null or not q.state.alive:
 			_forget(pid)
-		elif (server.tick + pid) % LOOK_EVERY == 0 and _in_view(q):
+		elif look and _in_view(q):
 			_until[pid] = server.tick + LAST_TICKS
+			if _away.erase(pid):
+				changed = true
 		elif server.tick >= _until[pid]:
 			_forget(pid)
+		elif look and not _away.has(pid):
+			_away[pid] = true
+			changed = true
 	if changed:
 		_tell_everyone()
 
@@ -82,17 +91,19 @@ func _tell_everyone() -> void:
 			server.transport.send(p.peer, news_for(p), true)
 
 
-## The whole list of enemies that `p` sees marked, and whether they are marked
-## themselves. It only goes out when that may have changed.
+## The whole list of enemies that `p` sees marked, each with the time it has
+## left, and whether they are marked themselves. It only goes out when that may
+## have changed: nobody needs telling that a mark is still wearing off.
 func news_for(p: ServerPlayer) -> PackedByteArray:
 	var marked := PackedByteArray()
 	for pid: int in _until:
 		var q: ServerPlayer = server.players.get(pid)
 		if q != null and q.team != p.team:
 			marked.append(pid)
+			marked.append(ceili((_until[pid] - server.tick) * 0.5) if _away.has(pid) else Protocol.MARK_HELD)
 	var w := Protocol.writer(Protocol.S_SPOTTED)
 	w.put_u8(1 if _until.has(p.pid) else 0)
-	w.put_u8(marked.size())
+	w.put_u8(marked.size() / 2)
 	w.put_data(marked)
 	return w.data_array
 
@@ -126,6 +137,7 @@ func _in_view(q: ServerPlayer) -> bool:
 
 func _forget(pid: int) -> void:
 	_until.erase(pid)
+	_away.erase(pid)
 	_seer.erase(pid)
 	_spotter.erase(pid)
 	changed = true

@@ -625,6 +625,26 @@ func _selftest_input() -> void:
 	print("SELFTEST quick_knife=", stabbed)
 	ok = ok and stabbed
 
+	# Q points, once however soon it is pressed again.
+	var pointed: Array[int] = []
+	for press in 2:
+		var q := InputEventKey.new()
+		q.physical_keycode = KEY_Q
+		q.pressed = true
+		Input.parse_input_event(q)
+		for i in 8:
+			await get_tree().physics_frame
+		q = q.duplicate()
+		q.pressed = false
+		Input.parse_input_event(q)
+		for i in 8:
+			await get_tree().physics_frame
+		pointed.append(c.state.spot_wait)
+	if shots_dir != "":
+		await _screenshot(shots_dir.path_join("pointing.png"))
+	print("SELFTEST spot_wait=", pointed)
+	ok = ok and pointed[0] > 50 and pointed[1] > 30 and pointed[1] < pointed[0] - 10
+
 	# The wheel: on to the knife, round to the primary, and back twice.
 	var slots: Array[int] = []
 	for button: MouseButton in [MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_UP]:

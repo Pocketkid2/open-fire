@@ -501,7 +501,8 @@ func resume_text() -> String:
 	if client == null or client.state.alive:
 		return "Resume"
 	var wait := client.respawn_at - _clock_now()
-	return "Spawn in %d" % ceili(wait) if wait > 0.0 else "Spawn"
+	# A hair less, or five seconds can come out as 5.0000001 and read 6.
+	return "Spawn in %d" % ceili(wait - 0.001) if wait > 0.0 else "Spawn"
 
 
 func set_paused(p: bool) -> void:

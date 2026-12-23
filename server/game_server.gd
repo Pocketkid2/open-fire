@@ -238,14 +238,16 @@ func _sim(p: ServerPlayer, cmd: InputCmd) -> void:
 	var lag := 0.0
 	if not p.is_bot and lag_compensation:
 		lag = clampf(tick - cmd.render_tick, 0.0, NetConfig.MAX_REWIND_TICKS)
+	var spot_wait := p.state.spot_wait
 	PlayerSim.step(p.state, cmd, probe, DT, p.pid, _shots)
 	p.last_cmd = cmd
 	if p.state.alive and not drops.is_empty():
 		if pressed & InputCmd.USE != 0:
 			_swap(p)
 		_pick_up(p)
-	if p.state.alive and pressed & InputCmd.SPOT != 0:
+	if p.state.spot_wait > spot_wait:
 		spotting.spot(p, lag)
+		_broadcast(PackedByteArray([Protocol.S_POINT, p.pid]), false, p.peer)
 	if not _shots.is_empty() and _shots[0].throw:
 		_throw(p, _shots[0])
 	elif not _shots.is_empty():

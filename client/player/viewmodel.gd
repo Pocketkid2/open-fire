@@ -78,7 +78,12 @@ var _throw_grenade: Node3D
 var _stab_arm: Node3D
 var _vault_arm: Node3D
 var _vault := 0.0
+var _point_arm: Node3D
+var _point_t := 0.0
+var _point_off := 0.0 # 0..1: called back to the gun early
 const SWING_TIME := 0.3
+## Pointing somebody out, from the hand leaving the gun to its being back.
+const POINT_TIME := 1.0
 const SLIDE_TIME := 0.055
 const RIGHT_REST := Vector3(0.0, -0.055, 0.035)
 const RIGHT_TURN := Vector3(0.593, 0.384, 0.0)
@@ -229,7 +234,15 @@ func on_jump() -> void:
 	_land.impulse(Vector3(0.0, -0.12, 0.0))
 
 
+## The player pointed at something. A hand that is busy stays where it is.
+func on_spot(st: PlayerState) -> void:
+	if st.reload_left <= 0.0 and not st.hands_full() and st.mantle_left <= 0.0:
+		_point_t = POINT_TIME
+		_point_off = 0.0
+
+
 func reset_motion() -> void:
+	_point_t = 0.0
 	_sway.reset()
 	_drift.reset()
 	_kick_pos.reset()
@@ -370,6 +383,18 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 	rot.x += _land.pos.y * 0.9
 	rot.z += -local_vel.x * 0.011 * calm + sin(stride - BOB_BEHIND) * 0.012 * bob_scale
 
+	# Pointing takes the other hand off the gun, which sinks a little.
+	var away := 0.0
+	if _point_t > 0.0:
+		_point_t = maxf(_point_t - delta, 0.0)
+		_point_off = move_toward(_point_off, 1.0 if st.reload_left > 0.0 else 0.0, delta * 8.0)
+		if st.hands_full() or st.mantle_left > 0.0 or _point_off >= 1.0:
+			_point_t = 0.0
+		var u := 1.0 - _point_t / POINT_TIME
+		away = smoothstep(0.0, 0.24, u) * (1.0 - smoothstep(0.7, 1.0, u)) * (1.0 - _point_off)
+		pos += Vector3(0.012, -0.014, 0.01) * away * (1.0 - aim)
+		rot += Vector3(-0.02, -0.03, -0.06) * away * (1.0 - aim)
+
 	position = pos
 	rotation = rot
 
@@ -377,6 +402,10 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 	var scoped := def.sight != null and def.sight.scope_overlay
 	scope_t = smoothstep(0.78, 0.97, st.aim_t) if scoped and st.reload_left <= 0.0 else 0.0
 	gun.visible = scope_t < 0.5
+	if _point_t > 0.0 and gun.visible:
+		_pose_point(1.0 - _point_t / POINT_TIME, away)
+	elif _point_arm != null:
+		_point_arm.visible = false
 
 
 ## Put away anything that is not the gun itself.
@@ -387,6 +416,34 @@ func stow() -> void:
 		_vault_arm.visible = false
 	if _stab_arm != null:
 		_stab_arm.visible = false
+	if _point_arm != null:
+		_point_arm.visible = false
+
+
+## Pointing: the hand comes off the gun and up, swings forward and down until it
+## points ahead, and goes back. All of it stays in the bottom half of the screen,
+## with no more than two thirds of an arm as long as the figure's in view, at any
+## field of view. `u` runs 0 to 1; `away` is how far the hand is from its hold.
+func _pose_point(u: float, away: float) -> void:
+	if _point_arm == null:
+		_point_arm = Node3D.new()
+		_arm_mesh(_point_arm, CharacterModel.sleeve_material(), 1.0)
+		get_parent().add_child(_point_arm)
+		_no_shadows(_point_arm)
+	var hand := ReloadMotion.track(u, [0.0, Vector3(-0.27, -0.34, -0.4), 0.22, Vector3(-0.24, -0.15, -0.43), 0.28, Vector3(-0.24, -0.145, -0.43), 0.44, Vector3(-0.1, -0.255, -0.57), 0.56, Vector3(-0.1, -0.235, -0.57)])
+	var turn := ReloadMotion.track(u, [0.0, Vector3(1.0, -0.2, 0.0), 0.22, Vector3(1.3, -0.12, 0.1), 0.28, Vector3(1.33, -0.12, 0.1), 0.44, Vector3(0.16, -0.36, 0.0), 0.56, Vector3(0.24, -0.36, 0.0)])
+	var there := Transform3D(Basis.from_euler(turn), hand)
+	# From its hold on the gun, wherever that is now, or from below with a knife out.
+	var hold := Transform3D(Basis.from_euler(Vector3(0.9, -0.3, 0.0)), Vector3(-0.3, -0.62, -0.4))
+	if _left_arm != null:
+		hold = transform * gun.transform * _left_arm.transform
+		_left_arm.visible = false
+	var at := hold.interpolate_with(there, away)
+	# A wide view would show more of it, so it is drawn that much nearer.
+	var view := tan(deg_to_rad(80.0) * 0.5) / tan(deg_to_rad((get_parent() as Camera3D).fov) * 0.5)
+	var near := lerpf(1.0, clampf(view, 0.3, 1.35), away)
+	_point_arm.transform = Transform3D(Basis.from_scale(Vector3(1.0, 1.0, near)), Vector3.ZERO) * at
+	_point_arm.visible = true
 
 
 ## The knife in the left hand, held as the right one holds it when it is drawn.

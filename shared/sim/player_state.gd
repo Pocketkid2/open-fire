@@ -72,6 +72,8 @@ var grenades := 0
 var throw_left := 0.0
 ## The same for a swing of the knife while a gun is in the other hand.
 var stab_left := 0.0
+## Ticks until pressing the key spots again. It is set as the arm goes up to point.
+var spot_wait := 0
 
 # --- server-authoritative, never predicted
 var health := MAX_HEALTH
@@ -229,6 +231,7 @@ func copy_from(o: PlayerState) -> void:
 	grenades = o.grenades
 	throw_left = o.throw_left
 	stab_left = o.stab_left
+	spot_wait = o.spot_wait
 	health = o.health
 	alive = o.alive
 	spawn_count = o.spawn_count
@@ -318,6 +321,7 @@ func write(w: StreamPeerBuffer) -> void:
 	w.put_u8(grenades)
 	w.put_float(throw_left)
 	w.put_float(stab_left)
+	w.put_u8(spot_wait)
 	w.put_u8(clampi(health, 0, 255))
 	w.put_u8(spawn_count)
 
@@ -365,6 +369,7 @@ func read(r: StreamPeerBuffer) -> void:
 	grenades = r.get_u8()
 	throw_left = r.get_float()
 	stab_left = r.get_float()
+	spot_wait = r.get_u8()
 	health = r.get_u8()
 	spawn_count = r.get_u8()
 
@@ -391,7 +396,7 @@ func mispredicted(server: PlayerState) -> bool:
 		return true
 	if absf(stab_left - server.stab_left) > 0.004:
 		return true
-	if burst_left != server.burst_left:
+	if burst_left != server.burst_left or spot_wait != server.spot_wait:
 		return true
 	return false
 
