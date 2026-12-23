@@ -12,5 +12,8 @@ var mods := 0
 var sub_t := 0.0
 ## First pellet of a shot. Sounds and recoil trigger once per shot, not per pellet.
 var first := true
-## A grenade leaving the hand instead of a bullet leaving a muzzle.
+## A grenade leaving the hand instead of a bullet leaving a muzzle. With no
+## `dir` it is not thrown but falls, or goes off right there.
 var throw := false
+## Ticks left on its fuse. Below 0 it is all still to come.
+var fuse := -1

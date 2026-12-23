@@ -30,7 +30,8 @@ var autopilot: Autopilot
 ## getting up.
 var _crouch_on := false
 var _prone_on := false
-## The weapon in hand, 0 to 2, for the scroll wheel to go on from, and which way
+## What is in hand (PlayerState.slot), for the scroll wheel to go on from. It stops
+## at the guns and the knife and passes over the grenade. And which way
 ## it was turned since the last tick: 1 to the next, -1 to the one before.
 var slot := 0
 var _wheel := 0
@@ -53,6 +54,7 @@ static func setup_actions() -> void:
 		"slot_a": [KEY_1],
 		"slot_b": [KEY_2],
 		"slot_c": [KEY_3],
+		"slot_d": [KEY_4],
 		"grenade": [KEY_G],
 		"use": [KEY_E],
 		"spot": [KEY_Q],
@@ -188,6 +190,8 @@ func sample(seq: int, render_tick: float) -> InputCmd:
 			b |= InputCmd.SLOT_B
 		if Input.is_action_pressed("slot_c"):
 			b |= InputCmd.SLOT_C
+		if Input.is_action_pressed("slot_d"):
+			b |= InputCmd.SLOT_D
 		if Input.is_action_pressed("grenade"):
 			b |= InputCmd.GRENADE
 		if Input.is_action_pressed("use"):
@@ -197,7 +201,7 @@ func sample(seq: int, render_tick: float) -> InputCmd:
 		if Input.is_action_pressed("melee"):
 			b |= InputCmd.MELEE
 		if _wheel != 0:
-			b |= [InputCmd.SLOT_A, InputCmd.SLOT_B, InputCmd.SLOT_C][posmod(slot + _wheel, 3)]
+			b |= [InputCmd.SLOT_A, InputCmd.SLOT_B, InputCmd.SLOT_C][posmod(slot + _wheel, 4 if slot == PlayerState.SLOT_GRENADE else 3)]
 		var held := 0
 		var pressed := 0
 		for key: Array in [["crouch", InputCmd.CROUCH], ["prone", InputCmd.PRONE], ["jump", InputCmd.JUMP], ["sprint", InputCmd.SPRINT]]:

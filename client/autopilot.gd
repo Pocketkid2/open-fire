@@ -21,6 +21,7 @@ var _buttons := 0
 var _move := Vector2(0, 1)
 var _tick := 0
 var _fire_toggle := false
+var _cook := 0
 
 
 func drive(input: ClientInput, cmd: InputCmd) -> void:
@@ -48,10 +49,16 @@ func drive(input: ClientInput, cmd: InputCmd) -> void:
 		buttons |= InputCmd.SLOT_B if st.slot == 0 else InputCmd.SLOT_A
 	elif rng.randf() < 0.0007:
 		buttons |= InputCmd.SLOT_C
-	if st.slot == PlayerState.SLOT_MELEE and rng.randf() < 0.01:
+	if st.slot >= PlayerState.SLOT_MELEE and rng.randf() < 0.01:
 		buttons |= InputCmd.SLOT_A # not for long: this is a shooting test
+	# Grenades: a tap or held for a while, with the key or in hand.
 	if not stationary and rng.randf() < 0.004:
+		_cook = 1 if rng.randf() < 0.5 else rng.randi_range(20, 140)
+	if _cook > 0:
+		_cook -= 1
 		buttons |= InputCmd.GRENADE
+	if not stationary and rng.randf() < 0.0015:
+		buttons |= InputCmd.SLOT_D
 	# Ammunition lying about: go and get it.
 	var drop := _find_drop(st) if not stationary else null
 	if drop != null:

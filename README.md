@@ -7,7 +7,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.24, first playable.** Team deathmatch on nine maps, with 24 guns
+Status: **0.25, first playable.** Team deathmatch on nine maps, with 24 guns
 and their attachments, a knife, grenades, bots, ledges and windows to vault, and
 glass that breaks.
 
@@ -114,10 +114,10 @@ adds ambient occlusion and smoother edges. Everything there applies at once.
 | Climb | Hold Space in the air against a ledge up to 2 m above your feet |
 | Fire / aim | Left / right mouse |
 | Reload | R. A round left in the chamber is kept |
-| Primary / sidearm / knife | 1 / 2 / 3, or the scroll wheel |
+| Primary / sidearm / knife / grenade | 1 / 2 / 3 / 4, or the scroll wheel for the first three |
 | Quick knife | F, without putting your gun away |
 | Spot | Q. Enemies in view near the crosshair, once every 1.25 seconds |
-| Grenade | G. Two per life, with a 2.6 second fuse |
+| Grenade | Hold G, or the left mouse button with one in hand (4): the pin comes out. Let go to throw. The 2.6 second fuse runs from the pin on, in your hand too. Two per life |
 | Swap gun | E, by a gun on the ground. They lie there for 30 seconds |
 | Ammo | Walk over a fallen player or their gun |
 | Spawn | Space, or the button in the menu |
@@ -140,7 +140,7 @@ adds ambient occlusion and smoother edges. Everything there applies at once.
 - **Windows** break when shot, blasted or gone through, and are put back for
   the next round. The bullet that breaks one goes on a tenth slower.
 - **Grenades** hurt you as much as the enemy, but never your team, and not
-  through walls. **The knife** does more than double damage from behind.
+  through walls. Shot with the pin out, you drop it. **The knife** does more than double damage from behind.
 
 A kill scores one for the team and 100 points for you. An assist is worth the
 health you took, and an enemy you spotted 10 when somebody else kills them, but
@@ -260,7 +260,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.24.0-2791a05f`: the version, then a fingerprint of the scripts,
+it starts (`0.25.0-2791a05f`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message naming both. To fix it, run `git pull` and
 `godot --headless --path . --import` on both machines.

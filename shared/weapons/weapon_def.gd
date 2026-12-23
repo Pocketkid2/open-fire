@@ -68,7 +68,7 @@ extends Resource
 @export var back_mult := 1.0
 
 @export_group("Thrown")
-## Grenades only. Seconds from leaving the hand to going off, and how hard it
+## Grenades only. Seconds from the pin coming out to going off, and how hard it
 ## is thrown. A grenade's damage_near is dealt within range_near metres of
 ## the blast and falls away to damage_far at range_far; `reserve` is how many
 ## are carried.
@@ -196,6 +196,14 @@ func shot_interval() -> float:
 
 func is_melee() -> bool:
 	return slot_type == SLOT_MELEE
+
+
+func is_grenade() -> bool:
+	return slot_type == SLOT_GRENADE
+
+
+func fuse_ticks() -> int:
+	return roundi(fuse * NetConfig.TICK_RATE)
 
 
 ## Seconds from one pull of the trigger to when the next is answered.

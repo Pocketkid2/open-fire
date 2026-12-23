@@ -694,11 +694,16 @@ func _selftest_input() -> void:
 	var had := c.state.grenades
 	var blasts := c.stat_blasts
 	Input.action_press("grenade")
-	for i in 4:
+	for i in 40:
 		await get_tree().physics_frame
+	var cooking := c.state.cook > 0 and c.state.grenades == had and c.grenades.is_empty()
+	if shots_dir != "":
+		await _screenshot(shots_dir.path_join("cooking.png"))
 	Input.action_release("grenade")
-	for i in 50:
+	for i in 20:
 		await get_tree().physics_frame
+	print("SELFTEST cooking=", cooking)
+	ok = ok and cooking
 	print("SELFTEST grenades=%d -> %d in_flight=%d" % [had, c.state.grenades, c.grenades.size()])
 	ok = ok and c.state.grenades == had - 1 and c.grenades.size() >= 1
 	if shots_dir != "":
@@ -713,6 +718,29 @@ func _selftest_input() -> void:
 		for i in 4:
 			await get_tree().process_frame
 		await _screenshot(shots_dir.path_join("blast.png"))
+
+	# The other one in hand, thrown with the mouse.
+	for i in 30:
+		await get_tree().physics_frame
+	Input.action_press("slot_d")
+	for i in 4:
+		await get_tree().physics_frame
+	Input.action_release("slot_d")
+	for i in 40:
+		await get_tree().physics_frame
+	var in_hand := c.state.slot == PlayerState.SLOT_GRENADE
+	if shots_dir != "":
+		await _screenshot(shots_dir.path_join("grenade_in_hand.png"))
+	for down: bool in [true, false]:
+		var trigger := InputEventMouseButton.new()
+		trigger.button_index = MOUSE_BUTTON_LEFT
+		trigger.pressed = down
+		Input.parse_input_event(trigger)
+		for i in 40:
+			await get_tree().physics_frame
+		in_hand = in_hand and (c.state.cook > 0) == down
+	print("SELFTEST grenade_in_hand=%s left=%d slot=%d" % [in_hand, c.state.grenades, c.state.slot])
+	ok = ok and in_hand and c.state.grenades == had - 2 and c.state.slot == PlayerState.SLOT_MELEE
 
 	# Change sides from the pause menu and come back on the other team.
 	if c.other_side_open():

@@ -4,9 +4,12 @@ extends RefCounted
 ## Deterministic like PlayerMotor, so the client can predict its own shots.
 
 const SPRINT_FIRE_GATE := 0.25
-## A throw takes this long, and the grenade leaves the hand when this much of
-## it is left.
-const THROW_TIME := 0.55
+## Pulling the pin of a grenade takes this long. The fuse runs from the moment
+## it is out, in the hand or not.
+const PIN_TIME := 0.3
+## From letting go of the key a throw takes this long, and the grenade leaves the
+## hand when this much of it is left.
+const THROW_TIME := 0.42
 const THROW_RELEASE := 0.3
 ## A quick swing of the knife lands at once. The gun is back up this long after,
 ## a little longer than between swings with the knife drawn.
@@ -25,6 +28,8 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 		want_slot = 1
 	elif pressed & InputCmd.SLOT_C and WeaponDB.melee_id >= 0:
 		want_slot = PlayerState.SLOT_MELEE
+	elif pressed & InputCmd.SLOT_D and WeaponDB.grenade_id >= 0 and st.grenades > 0:
+		want_slot = PlayerState.SLOT_GRENADE
 	if want_slot >= 0 and want_slot != st.slot and not st.hands_full():
 		draw(st, want_slot)
 		def = st.def()
@@ -32,21 +37,8 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 
 	var mantling := st.mantle_left > 0.0
 
-	# --- throw a grenade
-	if st.throw_left > 0.0:
-		var before := st.throw_left
-		st.throw_left = maxf(st.throw_left - dt, 0.0)
-		if before > THROW_RELEASE and st.throw_left <= THROW_RELEASE and st.grenades > 0:
-			st.grenades -= 1
-			var ev := ShotEvent.new()
-			ev.origin = st.eye_pos()
-			ev.dir = DetRng.cone(st.yaw, st.pitch, 0.0, 0)
-			ev.weapon = WeaponDB.grenade_id
-			ev.throw = true
-			shots.append(ev)
-	elif (pressed & InputCmd.GRENADE) != 0 and st.grenades > 0 and st.equip_left <= 0.0 and st.stab_left <= 0.0 and not mantling:
-		st.throw_left = THROW_TIME
-		st.reload_left = 0.0
+	_step_grenade(st, cmd, pressed, dt, shots)
+	def = st.def()
 
 	# --- swing the knife with a gun in the other hand
 	st.stab_left = maxf(st.stab_left - dt, 0.0)
@@ -72,7 +64,7 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 			st.reload_left = def.reload_time
 
 	# --- aim
-	var want_aim := (cmd.buttons & InputCmd.AIM) != 0 and ready and st.reload_left <= 0.0 and not def.is_melee()
+	var want_aim := (cmd.buttons & InputCmd.AIM) != 0 and ready and st.reload_left <= 0.0 and not def.is_melee() and not def.is_grenade()
 	st.aim_t = move_toward(st.aim_t, 1.0 if want_aim else 0.0, dt / def.ads_time)
 
 	# --- fire
@@ -88,7 +80,7 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 			trigger = true
 		else:
 			st.burst_left = 0
-	if trigger and can_fire and st.cooldown <= 0.0:
+	if trigger and can_fire and st.cooldown <= 0.0 and not def.is_grenade():
 		var sub_t := clampf(-st.cooldown, 0.0, dt)
 		st.cooldown = -sub_t + def.shot_interval()
 		st.set_ammo(st.ammo() - 1)
@@ -102,8 +94,64 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 		st.cooldown = 0.0
 
 
+## Grenades. The key, or fire with one in hand, pulls the pin. From then on the
+## fuse runs, and the grenade is thrown when the key is let go. One held for too
+## long goes off in the hand.
+static func _step_grenade(st: PlayerState, cmd: InputCmd, pressed: int, dt: float, shots: Array) -> void:
+	var drawn := st.slot == PlayerState.SLOT_GRENADE
+	var fire := cmd.buttons & InputCmd.FIRE != 0
+	st.held_over = st.held_over and fire
+	if st.throw_left > 0.0:
+		st.throw_left = maxf(st.throw_left - dt, 0.0)
+		if st.cook > 0:
+			st.cook -= 1
+			if st.throw_left <= THROW_RELEASE or st.cook == 0:
+				_let_go(st, st.throw_left <= THROW_RELEASE, shots)
+		if st.throw_left <= 0.0 and drawn:
+			draw(st, PlayerState.SLOT_GRENADE if st.grenades > 0 else st.slot_before)
+	elif st.cook > 0:
+		st.cook -= 1
+		if st.cook == 0:
+			_let_go(st, false, shots)
+		elif cmd.buttons & InputCmd.GRENADE == 0 and not (drawn and fire):
+			st.throw_left = THROW_TIME
+	elif st.pin_left > 0.0:
+		st.pin_left = maxf(st.pin_left - dt, 0.0)
+		if st.pin_left <= 0.0:
+			st.cook = WeaponDB.get_def(WeaponDB.grenade_id).fuse_ticks()
+	elif st.grenades > 0 and st.equip_left <= 0.0 and st.stab_left <= 0.0 and st.mantle_left <= 0.0:
+		if pressed & InputCmd.GRENADE != 0 or (drawn and fire and not st.held_over):
+			st.pin_left = PIN_TIME
+			st.reload_left = 0.0
+
+
+## The live grenade leaves the hand: `thrown` along the view, or not.
+static func _let_go(st: PlayerState, thrown: bool, shots: Array) -> void:
+	var ev := fumble(st)
+	if thrown:
+		ev.dir = DetRng.cone(st.yaw, st.pitch, 0.0, 0)
+	st.throw_left = minf(st.throw_left, THROW_RELEASE) if thrown else THROW_RELEASE
+	shots.append(ev)
+
+
+## The live grenade in `st`'s hand, falling out of it.
+static func fumble(st: PlayerState) -> ShotEvent:
+	var ev := ShotEvent.new()
+	ev.origin = st.eye_pos()
+	ev.dir = Vector3.ZERO
+	ev.weapon = WeaponDB.grenade_id
+	ev.throw = true
+	ev.fuse = st.cook
+	st.cook = 0
+	st.grenades -= 1
+	return ev
+
+
 ## Bring up what is in `slot`.
 static func draw(st: PlayerState, slot: int) -> void:
+	if slot == PlayerState.SLOT_GRENADE and st.slot != slot:
+		st.slot_before = st.slot
+		st.held_over = true
 	var swung := st.cooldown if st.def().is_melee() else 0.0
 	st.slot = slot
 	st.equip_left = st.def().equip_time

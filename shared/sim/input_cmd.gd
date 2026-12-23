@@ -16,10 +16,11 @@ const SLOT_B := 128
 ## the predicted simulation does.
 const USE := 256
 const SLOT_C := 512 ## the melee weapon
-const GRENADE := 1024
+const GRENADE := 1024 ## held down: pin out. Let go: throw
 const PRONE := 2048
 const SPOT := 4096 ## point out the enemies in view
 const MELEE := 8192 ## one swing of the knife, whatever is in hand
+const SLOT_D := 16384 ## a grenade in hand
 
 const WIRE_SIZE := 17
 

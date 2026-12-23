@@ -146,7 +146,10 @@ was in front of you on your screen. From behind it does more. With a gun in
 hand the same swing is one key, and a timer in the player's state
 (`stab_left`) keeps the hands busy until it is over.
 
-A grenade is owned by the server from the moment it leaves the hand
+The pin and the fuse of a grenade in the hand are part of the predicted state
+too (`pin_left`, `cook`), so your own hands never wait for the server. Nothing
+others are sent says that a pin is out. A grenade is owned by the server from
+the moment it leaves the hand, with what is left of its fuse
 (`shared/sim/grenade.gd`): it flies, bounces and rolls there, and the server
 decides where it goes off and whom it hurts (distance, and whether anything
 solid is in the way). Clients are told about the throw and run the same code
@@ -244,7 +247,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.24.0-3fa91c07`: the project version followed by a fingerprint of every
+`0.25.0-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu.

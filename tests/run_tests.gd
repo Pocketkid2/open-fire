@@ -1238,7 +1238,7 @@ func _test_quick_knife() -> void:
 	run(st, 1, 0, 0, F)
 	check(reloading and st.reload_left == 0.0 and st.ammo_a == 3, "it breaks off a reload")
 	st = make_state(Vector3(-46, 0, 0))
-	run(st, 5, 0, 0, InputCmd.GRENADE)
+	run(st, 25, 0, 0, InputCmd.GRENADE)
 	shots.clear()
 	run(st, 1, 0, 0, F, shots)
 	check(shots.is_empty(), "it waits for a throw to finish")
@@ -1267,32 +1267,85 @@ func _test_grenades() -> void:
 	var st := make_state(Vector3(-46, 0, 0))
 	check(st.grenades == def.reserve and st.grenades > 0, "a fresh life carries %d" % st.grenades)
 	var events: Array = []
-	var c := make_cmd(st, 0, 0, InputCmd.GRENADE)
-	PlayerSim.step(st, c, _probe, DT, 0, events)
-	check(st.throw_left > 0.0 and events.is_empty() and st.grenades == def.reserve, "pressing the key starts the throw; nothing has left the hand yet")
+	const G := InputCmd.GRENADE
+	const FIRE := InputCmd.FIRE
+	var pin := ceili(WeaponSim.PIN_TIME * 60.0)
+	var full := def.fuse_ticks()
+	run(st, 1, 0, 0, G, events)
+	check(st.pin_left > 0.0 and st.cook == 0 and events.is_empty(), "pressing the key goes for the pin; the fuse is not lit yet")
+	run(st, pin, 0, 0, G, events)
+	check(st.pin_left == 0.0 and st.cook >= full - 1, "it runs from the moment the pin is out (%d ticks)" % st.cook)
+	var held_for := st.cook
 	var fired: Array = []
-	run(st, 8, 0, 0, InputCmd.FIRE, fired)
-	check(fired.is_empty(), "the gun cannot fire during a throw")
-	var release_tick := -1
-	for i in 60:
-		var before := events.size()
-		c = make_cmd(st, 0, 0, InputCmd.GRENADE) # still holding the key down
-		c.seq = i
-		PlayerSim.step(st, c, _probe, DT, 0, events)
-		if events.size() > before and release_tick < 0:
-			release_tick = i
-	check(events.size() == 1 and events[0].throw and events[0].weapon == def.id, "exactly one grenade leaves the hand per key press")
-	check(st.grenades == def.reserve - 1 and st.throw_left == 0.0, "and the count goes down by one")
-	c = make_cmd(st)
-	PlayerSim.step(st, c, _probe, DT, 0, events)
-	for n in def.reserve + 2:
-		c = make_cmd(st, 0, 0, InputCmd.GRENADE)
-		PlayerSim.step(st, c, _probe, DT, 0, events)
-		run(st, 50, 0, 0, 0, events)
-	check(st.grenades == 0 and events.size() == def.reserve, "no more throws than grenades carried (%d thrown)" % events.size())
+	run(st, 60, 0, 0, G | FIRE | InputCmd.AIM | InputCmd.SLOT_B, fired)
+	check(fired.is_empty() and st.slot == 0 and st.aim_t == 0.0, "with the key held, it stays in the hand, and there is no firing, aiming or changing weapons")
+	check(st.cook == held_for - 60 and st.grenades == def.reserve, "while the fuse burns down")
+	run(st, 1, 0, 0, 0, events)
+	check(events.is_empty() and st.throw_left > 0.0, "letting go starts the throw")
+	run(st, 12, 0, 0, 0, events)
+	check(events.size() == 1 and events[0].throw and events[0].weapon == def.id, "and one grenade leaves the hand")
+	check(events[0].fuse < held_for - 60 and events[0].fuse > held_for - 75, "with what is left of its fuse (%d ticks)" % events[0].fuse)
+	check(events[0].dir.angle_to(DetRng.cone(st.yaw, st.pitch, 0.0, 0)) < 0.001, "where its owner is looking")
+	run(st, 40, 0, 0, 0, events)
+	check(st.grenades == def.reserve - 1 and not st.hands_full() and events.size() == 1, "and the count goes down by one")
+	run(st, 1, 0, 0, G, events)
+	var tapped := 1
+	while events.size() < 2 and tapped < 120:
+		run(st, 1, 0, 0, 0, events)
+		tapped += 1
+	check(tapped <= pin + 10 and events.size() == 2, "a tap pulls the pin and throws (%.2f s)" % (tapped / 60.0))
+	run(st, 40)
+	run(st, 60, 0, 0, G, events)
+	check(st.grenades == 0 and events.size() == def.reserve and not st.throwing(), "no more throws than grenades carried (%d thrown)" % events.size())
 	fired.clear()
-	run(st, 10, 0, 0, InputCmd.FIRE, fired)
+	run(st, 1)
+	run(st, 10, 0, 0, FIRE, fired)
 	check(not fired.is_empty(), "afterwards the gun works again")
+
+	# Held for too long.
+	st = make_state(Vector3(-46, 0, 0))
+	events.clear()
+	run(st, pin + full + 5, 0, 0, G, events)
+	check(events.size() == 1 and events[0].fuse == 0 and events[0].dir == Vector3.ZERO, "held for too long it goes off in the hand")
+	check(st.grenades == def.reserve - 1 and st.cook == 0, "and that one is gone")
+
+	# In hand, like a weapon.
+	st = make_state(Vector3(-46, 0, 0))
+	events.clear()
+	run(st, 1, 0, 0, InputCmd.SLOT_B)
+	run(st, 1, 0, 0, InputCmd.SLOT_D | FIRE, events)
+	check(st.slot == PlayerState.SLOT_GRENADE and st.def() == def and st.weapon_id() == def.id, "its own key takes one in hand")
+	run(st, 60, 0, 0, FIRE, events)
+	check(not st.throwing() and events.is_empty(), "a trigger still down from the gun before does nothing to it")
+	run(st, 1)
+	run(st, pin + 30, 0, 0, FIRE, events)
+	check(st.cook > 0 and st.cook < full - 20 and events.is_empty(), "fire pulls the pin, and holding it holds the grenade")
+	run(st, 10, 0, 0, 0, events)
+	check(events.size() == 1 and events[0].throw and events[0].fuse > 0, "letting go throws it")
+	run(st, 20)
+	check(st.slot == PlayerState.SLOT_GRENADE and st.equip_left > 0.0, "the next one comes to hand")
+	run(st, 5, 0, 0, FIRE, events)
+	run(st, 60, 0, 0, FIRE, events)
+	check(st.cook > 0, "and fire pressed while it does is not lost")
+	run(st, 1, 0, 0, 0, events)
+	run(st, 30, 0, 0, 0, events)
+	check(events.size() == 2 and st.grenades == 0 and st.slot == 1, "after the last one the weapon before is back")
+	run(st, 40, 0, 0, InputCmd.SLOT_D)
+	check(st.slot == 1, "with none left there is nothing to take in hand")
+	st = make_state(Vector3(-46, 0, 0))
+	run(st, 1, 0, 0, InputCmd.SLOT_D)
+	run(st, 40)
+	run(st, 30, 127, 0, FIRE | InputCmd.SPRINT)
+	check(st.sprinting and st.cook > 0, "one can run with it")
+
+	# The pin is its owner's business: nobody else is told.
+	var seen := StreamPeerBuffer.new()
+	Protocol.put_entity(seen, 1, st)
+	st.cook = 0
+	st.pin_left = 0.0
+	var idle := StreamPeerBuffer.new()
+	Protocol.put_entity(idle, 1, st)
+	check(seen.data_array == idle.data_array, "what others are sent does not say whether the pin is out")
 
 	# Flight: thrown level across open floor, it lands, bounces and stops.
 	var ev := ShotEvent.new()
@@ -1301,7 +1354,7 @@ func _test_grenades() -> void:
 	ev.weapon = def.id
 	ev.throw = true
 	var g := Grenade.thrown(ev, Vector3.ZERO, _probe, 1, 0, 0)
-	check(g.fuse == roundi(def.fuse * 60.0) and g.vel.x > 10.0 and g.vel.y > 0.0, "thrown forward and a little up, with the fuse running")
+	check(g.fuse == full and g.vel.x > 10.0 and g.vel.y > 0.0, "thrown forward and a little up, with the fuse running")
 	var bounces := 0
 	var highest := g.pos.y
 	var lowest := g.pos.y
@@ -2182,6 +2235,27 @@ func _test_server_rules() -> void:
 	put.call(a, Vector3(-40, 0, 0.3), east)
 	blast.call(Vector3(-40, 0.07, 0))
 	check(not a.state.alive and a.kills == kills_before + 2, "your own grenade can kill you, and that scores nothing")
+	# With the pin out: too long in the hand, and dropped by a dead one.
+	put.call(a, Vector3(-40, 0, 0), east)
+	put.call(b, Vector3(-40, 0, 2.0), east)
+	a.state.grenades = 1
+	a.state.slot = PlayerState.SLOT_GRENADE
+	a.state.cook = 2
+	a.state.prev_buttons = InputCmd.FIRE
+	for i in 3:
+		srv._sim(a, make_cmd(a.state, 0, 0, InputCmd.FIRE))
+		srv._step_grenades()
+	check(not a.state.alive and not b.state.alive and srv.grenades.is_empty(), "one held for too long kills whoever holds it, and enemies close by")
+	put.call(a, Vector3(-40, 0, 0), east)
+	put.call(b, Vector3(-40, 0, 2.0), east)
+	a.state.grenades = 1
+	a.state.slot = 0
+	a.state.cook = 30
+	srv._kill(a, b, b.state.wpn_a, false)
+	check(srv.grenades.size() == 1 and srv.grenades[0].fuse == 30 and srv.grenades[0].owner == a.pid and a.state.cook == 0, "shot with the pin out, a player drops it with the fuse still burning")
+	for i in 30:
+		srv._step_grenades()
+	check(not b.state.alive and srv.grenades.is_empty(), "and it goes off where they fell")
 
 	# Cover: the same distance, with a 2.6 m container in between.
 	var victim_at := Vector3(-22, 0, 9.2)
@@ -3337,6 +3411,10 @@ func _test_serialization() -> void:
 	check(not back.mispredicted(st), "player state survives the wire (%d bytes)" % w.data_array.size())
 	st.grenades = 1
 	st.throw_left = 0.25
+	st.pin_left = 0.1
+	st.cook = 300
+	st.slot_before = 1
+	st.held_over = true
 	st.stab_left = 0.4
 	st.spot_wait = 31
 	st.slot = PlayerState.SLOT_MELEE
@@ -3348,6 +3426,7 @@ func _test_serialization() -> void:
 	back.read(r)
 	check(back.grenades == 1 and back.throw_left == st.throw_left and back.stab_left == st.stab_left and back.spot_wait == 31 and back.slot == PlayerState.SLOT_MELEE and not back.mispredicted(st),
 			"grenade count, throw and swing timers and the melee slot survive the wire")
+	check(back.pin_left == st.pin_left and back.cook == 300 and back.slot_before == 1 and back.held_over, "and so do the pin, the fuse in the hand and the weapon to go back to")
 	st.prone = true
 	st.crouched = true
 	st.crouch_t = 1.6

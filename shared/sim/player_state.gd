@@ -15,10 +15,12 @@ const F_PRONE := 256 ## set together with F_CROUCHED; others see it in crouch_t
 
 const MAX_HEALTH := 100
 
-## `slot` 2 is the melee weapon, which everyone carries and which has no ammunition.
+## `slot` 2 is the melee weapon, which everyone carries and which has no ammunition,
+## and 3 a grenade, for as long as there are any.
 const SLOT_MELEE := 2
+const SLOT_GRENADE := 3
 
-static var _f32 := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+static var _f32 := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 
 # --- movement
 var pos := Vector3.ZERO ## feet position
@@ -67,9 +69,17 @@ var shots := 0 ## wrapping counter that seeds deterministic spread
 ## Rounds of a burst still to come. They fire by themselves, trigger or no trigger.
 var burst_left := 0
 var grenades := 0
+## Counts down while the pin of a grenade is pulled.
+var pin_left := 0.0
+## Ticks left on the fuse of a grenade still in the hand, its pin out. 0 is none.
+var cook := 0
 ## Counts down through a throw. The grenade leaves the hand part-way, and
 ## nothing else can be done with the hands until it reaches zero.
 var throw_left := 0.0
+## What was in hand before the grenade was: that comes back after the last one.
+var slot_before := 0
+## Fire is still down from the weapon before, so it does not pull the pin yet.
+var held_over := false
 ## The same for a swing of the knife while a gun is in the other hand.
 var stab_left := 0.0
 ## Ticks until pressing the key spots again. It is set as the arm goes up to point.
@@ -87,6 +97,8 @@ func weapon_id() -> int:
 			return wpn_a
 		1:
 			return wpn_b
+		SLOT_GRENADE:
+			return WeaponDB.grenade_id
 	return WeaponDB.melee_id
 
 
@@ -106,6 +118,8 @@ func def() -> WeaponDef:
 			return WeaponDB.get_def(wpn_a, mods_a)
 		1:
 			return WeaponDB.get_def(wpn_b, mods_b)
+		SLOT_GRENADE:
+			return WeaponDB.get_def(WeaponDB.grenade_id)
 	return WeaponDB.get_def(WeaponDB.melee_id)
 
 
@@ -116,6 +130,8 @@ func ammo() -> int:
 			return ammo_a
 		1:
 			return ammo_b
+		SLOT_GRENADE:
+			return grenades
 	return 1
 
 
@@ -157,9 +173,14 @@ func hull() -> int:
 	return MoveProbe.CROUCH if crouched else MoveProbe.STAND
 
 
+## Busy with a grenade, from reaching for the pin to the end of the throw.
+func throwing() -> bool:
+	return pin_left > 0.0 or cook > 0 or throw_left > 0.0
+
+
 ## In the middle of a throw or a quick swing: the hands can do nothing else.
 func hands_full() -> bool:
-	return throw_left > 0.0 or stab_left > 0.0
+	return throwing() or stab_left > 0.0
 
 
 ## Down on the ground and settled, not on the way there.
@@ -229,7 +250,11 @@ func copy_from(o: PlayerState) -> void:
 	shots = o.shots
 	burst_left = o.burst_left
 	grenades = o.grenades
+	pin_left = o.pin_left
+	cook = o.cook
 	throw_left = o.throw_left
+	slot_before = o.slot_before
+	held_over = o.held_over
 	stab_left = o.stab_left
 	spot_wait = o.spot_wait
 	health = o.health
@@ -259,6 +284,7 @@ func snap_floats() -> void:
 	_f32[14] = vault_out
 	_f32[15] = lie_tilt
 	_f32[16] = stab_left
+	_f32[17] = pin_left
 	yaw = _f32[0]
 	pitch = _f32[1]
 	crouch_t = _f32[2]
@@ -276,6 +302,7 @@ func snap_floats() -> void:
 	vault_out = _f32[14]
 	lie_tilt = _f32[15]
 	stab_left = _f32[16]
+	pin_left = _f32[17]
 
 
 func clone() -> PlayerState:
@@ -319,7 +346,10 @@ func write(w: StreamPeerBuffer) -> void:
 	w.put_u16(shots)
 	w.put_u8(burst_left)
 	w.put_u8(grenades)
+	w.put_float(pin_left)
+	w.put_u16(cook)
 	w.put_float(throw_left)
+	w.put_u8(slot_before | (0x80 if held_over else 0))
 	w.put_float(stab_left)
 	w.put_u8(spot_wait)
 	w.put_u8(clampi(health, 0, 255))
@@ -367,7 +397,12 @@ func read(r: StreamPeerBuffer) -> void:
 	shots = r.get_u16()
 	burst_left = r.get_u8()
 	grenades = r.get_u8()
+	pin_left = r.get_float()
+	cook = r.get_u16()
 	throw_left = r.get_float()
+	var before := r.get_u8()
+	slot_before = before & 0x7F
+	held_over = before & 0x80 != 0
 	stab_left = r.get_float()
 	spot_wait = r.get_u8()
 	health = r.get_u8()
@@ -393,6 +428,10 @@ func mispredicted(server: PlayerState) -> bool:
 	if wpn_a != server.wpn_a or wpn_b != server.wpn_b or mods_a != server.mods_a or mods_b != server.mods_b:
 		return true
 	if grenades != server.grenades or absf(throw_left - server.throw_left) > 0.004:
+		return true
+	if cook != server.cook or absf(pin_left - server.pin_left) > 0.004:
+		return true
+	if slot_before != server.slot_before or held_over != server.held_over:
 		return true
 	if absf(stab_left - server.stab_left) > 0.004:
 		return true

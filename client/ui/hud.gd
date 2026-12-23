@@ -639,15 +639,16 @@ func update(delta: float) -> void:
 
 	_health_bar.show_health(st.health, UiKit.DANGER if st.health <= 35 else UiKit.TEXT, delta)
 	var melee := def.is_melee()
+	var frag := def.is_grenade()
 	_ammo.text = "—" if melee else str(st.ammo())
 	_ammo.add_theme_color_override("font_color", UiKit.DANGER if st.ammo() <= def.mag_size / 4 and not melee else UiKit.TEXT)
-	_reserve.text = "" if melee else "/ %d" % st.reserve()
+	_reserve.text = "" if melee or frag else "/ %d" % st.reserve()
 	_weapon.text = def.display_name.to_upper() + (" · " + def.ammo.display_name.to_upper() if def.ammo != null else "")
-	_grenades.text = "[G]  GRENADES  %d" % st.grenades
+	_grenades.text = "[G · 4]  GRENADES  %d" % st.grenades
 	_grenades.modulate.a = 1.0 if st.grenades > 0 else 0.45
 	if st.reload_left > 0.0:
 		_status.text = "RELOADING"
-	elif st.ammo() == 0 and st.reserve() == 0:
+	elif st.ammo() == 0 and st.reserve() == 0 and not frag:
 		# Point at whatever still has something in it.
 		var other := 2 if st.slot == 0 else 1
 		if (st.ammo_b + st.reserve_b if other == 2 else st.ammo_a + st.reserve_a) == 0:
@@ -893,7 +894,7 @@ class Overlay:
 		var want := tan(deg_to_rad(spread)) / tan(fov * 0.5) * size.y * 0.5 + 4.0
 		_gap = lerpf(_gap, want, 0.35)
 		var cross_a := (1.0 - st.aim_t) * (1.0 - st.sprint_t * 0.75)
-		if def.is_melee():
+		if def.is_melee() or def.is_grenade():
 			cross_a = 0.0 # the dot is enough for a knife
 		if st.reload_left > 0.0 or st.mantle_left > 0.0:
 			cross_a *= 0.3

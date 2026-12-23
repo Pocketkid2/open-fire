@@ -69,7 +69,7 @@ func _draw_rings() -> void:
 	var st := client.state
 	var def := st.def()
 	var show := smoothstep(0.0, 0.6, st.aim_t)
-	if show <= 0.0 or def.is_melee():
+	if show <= 0.0 or def.is_melee() or def.is_grenade():
 		return
 	var cam := client.view.camera
 	var to_pixels := get_viewport().get_stretch_transform()

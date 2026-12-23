@@ -73,8 +73,17 @@ var _last_reload_p := 0.0
 var _rng := RandomNumberGenerator.new()
 var _melee := false
 var _swing_t := 0.0
+var _frag := false # a grenade is what is in hand
 var _throw_arm: Node3D
 var _throw_grenade: Node3D
+var _throw_side := 0.0 # -1: the left hand throws, 1: the right
+var _pin: Node3D # in the grenade
+var _pin_arm: Node3D # the other hand, with the pin it has pulled
+var _pulled: Node3D
+var _pin_u := 0.0 # 0..1 pulling the pin, 1..2 taking it away
+var _busy := 0.0 # 0..1: how far the hands have gone over to a grenade
+var _timer := 0.0
+var _timer_age := 0.0
 var _stab_arm: Node3D
 var _vault_arm: Node3D
 var _vault := 0.0
@@ -97,7 +106,9 @@ func set_weapon(p_def: WeaponDef) -> void:
 	def = p_def
 	if gun:
 		gun.queue_free()
-	gun = GunBuilder.build(def)
+	_frag = def.is_grenade()
+	# A grenade is drawn in the throwing hand, not where a gun would be.
+	gun = GunBuilder.build(def) if not _frag else Node3D.new()
 	add_child(gun)
 	_slide = gun.get_node_or_null("Slide") as Node3D
 	_slide_t = 0.0
@@ -124,6 +135,10 @@ func set_weapon(p_def: WeaponDef) -> void:
 
 
 func _build_arms() -> void:
+	if _frag:
+		_left_arm = null
+		_right_arm = null
+		return
 	var cloth := CharacterModel.sleeve_material()
 	# Right arm: from the grip back towards the shoulder.
 	_right_arm = Node3D.new()
@@ -272,6 +287,12 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 	var aim := st.aim_t * st.aim_t * (3.0 - 2.0 * st.aim_t)
 	var sprint := st.sprint_t * st.sprint_t * (3.0 - 2.0 * st.sprint_t)
 	var calm := 1.0 - 0.82 * aim # most motion is damped while aiming
+	# The hands go over to a grenade and stay on it until it is on its way.
+	var at_it := st.pin_left > 0.0 or st.cook > 0 or st.throw_left > WeaponSim.THROW_RELEASE
+	_busy = move_toward(_busy, 1.0 if at_it else 0.0, delta * (8.0 if at_it else 4.5))
+	var busy := smoothstep(0.0, 1.0, _busy)
+	if _frag:
+		sprint *= 1.0 - busy
 
 	# --- sway: mouse movement throws the gun, the spring brings it back
 	var throw := Vector3(-mouse.y, -mouse.x, -mouse.x * 1.4) * 0.0105 * calm
@@ -296,6 +317,10 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 	# --- poses
 	var pos := HIP_POS.lerp(_ads_pos, aim)
 	var rot := Vector3(0.0, deg_to_rad(1.5) * (1.0 - aim), 0.0)
+	if _frag:
+		# From here on these are how far the hand is from where it holds it.
+		pos = Vector3.ZERO
+		rot = Vector3.ZERO
 
 	# Sprint: gun swings across the body and down.
 	pos += Vector3(-0.06, -0.075, 0.06) * sprint
@@ -320,7 +345,7 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 	_vault = lerpf(_vault, 1.0 if vaulting else 0.0, minf(delta * (17.0 if vaulting else 9.0), 1.0))
 	pos += Vector3(0.0, -0.035, 0.09) * _vault
 	rot += Vector3(deg_to_rad(30.0), deg_to_rad(26.0), deg_to_rad(-20.0)) * _vault
-	if vaulting:
+	if vaulting and (_frag or not at_it):
 		_pose_vault(1.0 - st.mantle_left / PlayerMotor.vault_duration(st))
 	elif _vault_arm != null:
 		_vault_arm.visible = false
@@ -354,15 +379,10 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 			pos += Vector3(-0.3 * across + 0.05 * out, 0.05 * out, -0.2 * out)
 			rot += Vector3(-0.3 * out, 1.15 * across, 0.9 * across)
 
-	# Throwing: the gun dips out of the way while the other arm throws.
-	if st.throw_left > 0.0:
-		var u := 1.0 - st.throw_left / WeaponSim.THROW_TIME
-		var dip := sin(clampf(u, 0.0, 1.0) * PI)
-		pos += Vector3(0.04, -0.14, 0.03) * dip
-		rot += Vector3(-0.45, -0.2, 0.3) * dip
-		_pose_throw(u, st.throw_left > WeaponSim.THROW_RELEASE)
-	elif _throw_arm != null:
-		_throw_arm.visible = false
+	# A grenade from behind the gun: that goes down while both hands are on it.
+	if not _frag:
+		pos += Vector3(0.05, -0.3, 0.05) * busy
+		rot += Vector3(-0.5, -0.2, 0.3) * busy
 
 	# A quick swing: the gun goes aside in one hand while the other has the knife.
 	if st.stab_left > 0.0:
@@ -376,7 +396,8 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 	elif _stab_arm != null:
 		_stab_arm.visible = false
 
-	pos += _drift.pos + bob + Vector3(0.0, _land.pos.y, 0.0)
+	var carried := _drift.pos + bob + Vector3(0.0, _land.pos.y, 0.0)
+	pos += carried
 	pos += Vector3(_kick_pos.pos.x, _kick_pos.pos.y, _kick_pos.pos.z)
 	rot += Vector3(_sway.pos.x, _sway.pos.y, _sway.pos.z) * 0.05
 	rot += Vector3(_kick_rot.pos.x, _kick_rot.pos.y, _kick_rot.pos.z)
@@ -395,6 +416,14 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 		pos += Vector3(0.012, -0.014, 0.01) * away * (1.0 - aim)
 		rot += Vector3(-0.02, -0.03, -0.06) * away * (1.0 - aim)
 
+	if _frag:
+		_pose_grenade(st, delta, pos, rot)
+		pos = HIP_POS
+		rot = Vector3.ZERO
+	elif st.throwing() or _pin_u > 0.0:
+		_pose_grenade(st, delta, carried, Vector3(_sway.pos.x, _sway.pos.y, _sway.pos.z) * 0.05)
+	elif _throw_arm != null:
+		_throw_arm.visible = false
 	position = pos
 	rotation = rot
 
@@ -412,6 +441,10 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 func stow() -> void:
 	if _throw_arm != null:
 		_throw_arm.visible = false
+	if _pin_arm != null:
+		_pin_arm.visible = false
+	_pin_u = 0.0
+	_busy = 0.0
 	if _vault_arm != null:
 		_vault_arm.visible = false
 	if _stab_arm != null:
@@ -477,33 +510,105 @@ func _pose_vault(u: float) -> void:
 	_vault_arm.rotation = ReloadMotion.track(u, [0.0, Vector3(0.7, -0.35, 0.0), 0.24, Vector3(0.24, -0.3, 0.12), 0.72, Vector3(0.0, -0.2, 0.2), 1.0, Vector3(0.0, -0.2, 0.2)])
 
 
-## The throwing arm: up from the bottom left, forward, and away. `holding`
-## is true until the grenade has left the hand.
-func _pose_throw(u: float, holding: bool) -> void:
+## Where the throwing hand is, and which way its arm goes, as the left hand does
+## it: out of view, holding a grenade that is what is in hand, and with the pin
+## out, ready to throw.
+const NADE_AWAY := [Vector3(-0.3, -0.5, -0.32), Vector3(0.95, -0.45, 0.0)]
+const NADE_IDLE := [Vector3(-0.21, -0.245, -0.5), Vector3(0.55, -0.4, 0.0)]
+const NADE_HELD := [Vector3(-0.13, -0.165, -0.5), Vector3(0.8, -0.42, 0.0)]
+## The pin in the hand that pulled it: on the near side, so that the hand is behind it.
+const PIN_TURN := Vector3(0.5, 1.25, 0.0)
+const PIN_HOLD := Vector3(-0.075, 0.045, -0.088)
+
+
+func _build_grenade() -> void:
+	var cloth := CharacterModel.sleeve_material()
+	var nade := WeaponDB.get_def(WeaponDB.grenade_id)
+	_throw_arm = Node3D.new()
+	_arm_mesh(_throw_arm, cloth, 0.8)
+	_throw_grenade = GunBuilder.grenade(nade, true)
+	_throw_grenade.position = Vector3(0.0, 0.085, -0.015)
+	_throw_arm.add_child(_throw_grenade)
+	_pin = _throw_grenade.get_node("Pin")
+	_pin_arm = Node3D.new()
+	_arm_mesh(_pin_arm, cloth, 0.8)
+	_pulled = GunBuilder.grenade_pin(nade)
+	_pulled.rotation.y = PI * 0.5
+	_pin_arm.add_child(_pulled)
+	for arm: Node3D in [_throw_arm, _pin_arm]:
+		get_parent().add_child(arm)
+		_no_shadows(arm)
+
+
+## Both hands at a grenade. Behind a gun it is the left that has it, as in
+## `throw()` on the figure; one that is what is in hand is in the right. The
+## other hand takes the pin by its ring, pulls it out and leaves with it, which
+## nobody but its owner sees. `off` and `tilt` move all of it.
+func _pose_grenade(st: PlayerState, delta: float, off: Vector3, tilt: Vector3) -> void:
 	if _throw_arm == null:
-		_throw_arm = Node3D.new()
-		_arm_mesh(_throw_arm, CharacterModel.sleeve_material(), 0.6)
-		get_parent().add_child(_throw_arm)
-		if WeaponDB.grenade_id >= 0:
-			_throw_grenade = GunBuilder.grenade(WeaponDB.get_def(WeaponDB.grenade_id))
-			_throw_grenade.position = Vector3(0.0, 0.05, -0.03)
-			_throw_arm.add_child(_throw_grenade)
-		_no_shadows(_throw_arm)
-	_throw_arm.visible = true
-	if _throw_grenade:
-		_throw_grenade.visible = holding
-	var release := 1.0 - WeaponSim.THROW_RELEASE / WeaponSim.THROW_TIME
-	var low := Vector3(-0.3, -0.42, -0.3)
-	var high := Vector3(-0.1, 0.0, -0.72)
-	var away := Vector3(-0.05, -0.62, -0.55)
-	if u < release:
-		var a := smoothstep(0.0, 1.0, u / release)
-		_throw_arm.position = low.lerp(high, a)
-		_throw_arm.rotation = Vector3(lerpf(0.95, 0.6, a), -0.45, 0.0)
+		_build_grenade()
+	var side := 1.0 if _frag else -1.0
+	if side != _throw_side:
+		_throw_side = side
+		# The ring faces the hand that pulls it.
+		_throw_grenade.rotation.y = 0.0 if _frag else PI
+		_pulled.position = PIN_HOLD * Vector3(-side, 1.0, 1.0)
+	# The state moves in ticks; the hands should not.
+	var timer := st.pin_left + st.throw_left
+	_timer_age = 0.0 if timer != _timer else _timer_age + delta
+	_timer = timer
+	var left := maxf(timer - minf(_timer_age, NetConfig.TICK_DT), 0.0)
+	var pose := NADE_IDLE if _frag else NADE_AWAY
+	var hand: Vector3 = pose[0]
+	var turn: Vector3 = pose[1]
+	var there: Vector3 = NADE_HELD[0]
+	var there_turn: Vector3 = NADE_HELD[1]
+	var shown := _frag
+	if st.throw_left > 0.0:
+		var u := 1.0 - left / WeaponSim.THROW_TIME
+		var release := 1.0 - WeaponSim.THROW_RELEASE / WeaponSim.THROW_TIME
+		shown = u < 1.0
+		hand = ReloadMotion.track(u, [0.0, there, release * 0.45, Vector3(-0.17, -0.09, -0.4), release, Vector3(-0.08, -0.01, -0.74), 0.8, Vector3(-0.03, -0.72, -0.55)])
+		turn = ReloadMotion.track(u, [0.0, there_turn, release * 0.45, Vector3(0.95, -0.4, 0.0), release, Vector3(0.55, -0.42, 0.0), 0.8, Vector3(1.0, -0.35, 0.0)])
+		_throw_grenade.visible = st.throw_left > WeaponSim.THROW_RELEASE and st.cook > 0
+	elif st.cook > 0:
+		shown = true
+		hand = there
+		turn = there_turn
+		_throw_grenade.visible = true
+	elif st.pin_left > 0.0:
+		shown = true
+		_pin_u = 1.0 - left / WeaponSim.PIN_TIME
+		# It gives a little as the pin comes free.
+		var up := smoothstep(0.0, 0.45, _pin_u)
+		hand = hand.lerp(there, up) + Vector3(-0.014, 0.0, 0.0) * smoothstep(0.6, 1.0, _pin_u)
+		turn = turn.lerp(there_turn, up)
+		_throw_grenade.visible = true
 	else:
-		var b := smoothstep(0.0, 1.0, (u - release) / (1.0 - release))
-		_throw_arm.position = high.lerp(away, b)
-		_throw_arm.rotation = Vector3(lerpf(0.6, 1.0, b), -0.35, 0.0)
+		_throw_grenade.visible = _frag and st.grenades > 0
+	if st.pin_left <= 0.0 and _pin_u > 0.0:
+		_pin_u = maxf(_pin_u, 1.0) + delta / 0.24
+		if _pin_u >= 2.0:
+			_pin_u = 0.0
+	var flip := Vector3(-side, 1.0, 1.0)
+	var spin := Vector3(1.0, -side, -side)
+	_throw_arm.visible = shown
+	_throw_arm.position = hand * flip + off
+	_throw_arm.rotation = turn * spin + tilt
+	# The pin is in one hand or the other.
+	_pin.visible = st.cook == 0 and st.throw_left <= 0.0 and _pin_u < 0.55
+	_pin_arm.visible = _pin_u > 0.0
+	_pulled.visible = not _pin.visible
+	if _pin_u > 0.0:
+		var other_turn := ReloadMotion.track(_pin_u, [0.0, Vector3(0.75, 0.85, 0.0), 0.5, PIN_TURN, 1.0, PIN_TURN, 2.0, Vector3(0.85, 0.7, 0.0)])
+		# Where the hand has to be for its fingers to meet the ring: worked out as
+		# the left hand holds the grenade, like all the numbers here.
+		var held := Transform3D(Basis.from_euler(there_turn), there)
+		var pin := held * (_throw_grenade.position + Vector3(-GunBuilder.PIN_AT.x, GunBuilder.PIN_AT.y, 0.0))
+		var ring := pin - Basis.from_euler(PIN_TURN) * PIN_HOLD
+		var other := ReloadMotion.track(_pin_u, [0.0, Vector3(0.5, -0.55, -0.36), 0.5, ring, 0.6, ring, 1.0, ring + Vector3(0.045, 0.008, 0.006), 1.35, ring + Vector3(0.17, 0.0, 0.05), 2.0, Vector3(0.6, -0.62, -0.3)])
+		_pin_arm.position = other * flip + off
+		_pin_arm.rotation = other_turn * spin + tilt
 
 
 ## How the hands' work moves the whole gun this frame.

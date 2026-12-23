@@ -191,7 +191,8 @@ static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, sp
 	st.crouch_t = move_toward(st.crouch_t, low, (PRONE_RATE if maxf(st.crouch_t, low) > 1.0 and st.crouch_t >= 1.0 else CROUCH_RATE) * dt)
 
 	# --- sprint
-	var busy := cmd.buttons & (InputCmd.FIRE | InputCmd.AIM) != 0
+	# Holding a grenade back is no reason to slow down, whichever key does it.
+	var busy := cmd.buttons & (InputCmd.FIRE | InputCmd.AIM) != 0 and st.slot != PlayerState.SLOT_GRENADE
 	# Sprinting works in every direction, not only forwards.
 	st.sprinting = (cmd.buttons & InputCmd.SPRINT) != 0 and wish_len > 0.3 and not st.crouched and not busy
 	if st.sprinting:

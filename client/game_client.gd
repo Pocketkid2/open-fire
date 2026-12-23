@@ -27,6 +27,7 @@ const CONNECT_TIMEOUT := 8.0
 const MAX_PENDING := 90
 ## Coming down slower than this makes no sound: jumps and vaults are silent from
 ## start to finish, and only a real drop is heard.
+const PIN_HEARD := WeaponSim.PIN_TIME * 0.45 ## of pulling a pin, what is left when it clicks
 const HEARD_LANDING := PlayerMotor.JUMP_SPEED + 0.5
 ## Metres the player covers with each step. The view, the gun in hand and the
 ## sound of the foot coming down all go by this.
@@ -634,11 +635,12 @@ func _after_tick(cmd: InputCmd) -> void:
 			shatter(pane.index, pane.nearest(st.pos + Vector3(0.0, 0.6, 0.0)), st.vel)
 
 	var def := st.def()
-	if st.throw_left > 0.0 and prev.throw_left <= 0.0:
-		sfx.play("pin", -7.0)
+	if st.pin_left < PIN_HEARD and prev.pin_left >= PIN_HEARD:
+		sfx.play("pin", -7.0) # as it starts to come out; nobody else hears it
 	if not _shots.is_empty() and _shots[0].throw:
 		# The grenade itself appears when the server says it is in the air.
-		sfx.play("throw", -6.0, randf_range(0.95, 1.05))
+		if not _shots[0].dir.is_zero_approx():
+			sfx.play("throw", -6.0, randf_range(0.95, 1.05))
 	elif not _shots.is_empty() and WeaponDB.get_def(_shots[0].weapon).is_melee():
 		stat_shots += 1
 		if view and def.is_melee():
@@ -656,7 +658,7 @@ func _after_tick(cmd: InputCmd) -> void:
 			fx.tracer(ev, my_pid, my_team, muzzle)
 		sfx.play_shot(def, -3.0, randf_range(0.97, 1.03))
 	elif (cmd.buttons & InputCmd.FIRE) != 0 and (prev.prev_buttons & InputCmd.FIRE) == 0 \
-			and st.ammo() == 0 and st.reload_left <= 0.0:
+			and st.ammo() == 0 and st.reload_left <= 0.0 and not def.is_grenade():
 		sfx.play("dry", -8.0)
 
 	if prev.on_floor and not st.on_floor and st.vel.y > 3.0:
@@ -1338,9 +1340,9 @@ func _on_grenade(r: StreamPeerBuffer) -> void:
 		node.global_position = g.pos
 	grenades[g.id] = [g, node, g.pos]
 	var p: ClientPlayer = players.get(g.owner)
-	if p != null and g.owner != my_pid:
-		if p.model and p.model.visible:
-			p.model.throw()
+	# One that fell from a dead hand, or went off in a live one, was not thrown.
+	if p != null and g.owner != my_pid and g.fuse > 0 and p.model and p.model.visible:
+		p.model.throw()
 		sfx.play_at("throw", g.pos, -6.0)
 
 

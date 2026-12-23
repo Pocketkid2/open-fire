@@ -47,6 +47,7 @@ const EYEPIECE_Z := 0.07 ## and how far back the end of a scope comes
 ## scope's goes by its length.
 const OPTIC_FEET := {0: 0.036, 1: 0.0525, 3: 0.015, 5: 0.015, 6: 0.0375}
 const HOLE := GunMesh.HOLE
+const PIN_AT := Vector3(-0.013, 0.058, 0.0) ## where the pin sits in a grenade
 const SHELL_RED := Color(0.62, 0.12, 0.09)
 
 static var _bodies := {}
@@ -64,7 +65,7 @@ static func build(def: WeaponDef, plain := false) -> Node3D:
 	if def.is_melee():
 		return _knife(def)
 	if def.slot_type == WeaponDef.SLOT_GRENADE:
-		return grenade(def)
+		return grenade(def, true)
 	_plain = plain
 	var body: Dictionary = _body_of(def)
 	var fit: Dictionary = _fittings(def, body)
@@ -1181,7 +1182,7 @@ static func _knife(def: WeaponDef) -> Node3D:
 
 
 ## A hand grenade, about fist sized, centred on its middle.
-static func grenade(def: WeaponDef) -> Node3D:
+static func grenade(def: WeaponDef, pinned := false) -> Node3D:
 	var g := Node3D.new()
 	g.name = "Grenade"
 	var body_mat := _mat(def.color_body, 0.75)
@@ -1199,7 +1200,31 @@ static func grenade(def: WeaponDef) -> Node3D:
 	_box(g, "Fuze", Vector3(0.0, 0.058, 0.0), Vector3(0.026, 0.03, 0.026), metal)
 	var lever := _box(g, "Lever", Vector3(0.027, 0.03, 0.0), Vector3(0.008, 0.075, 0.018), metal)
 	lever.rotation.z = deg_to_rad(-22.0)
+	if pinned:
+		var pin := grenade_pin(def)
+		pin.position = PIN_AT
+		g.add_child(pin)
 	return g
+
+
+## The pin of a grenade, with the ring to pull it by. It comes out towards -x.
+static func grenade_pin(def: WeaponDef) -> Node3D:
+	var pin := Node3D.new()
+	pin.name = "Pin"
+	var metal := _mat(def.color_accent, 0.4)
+	_box(pin, "Rod", Vector3(0.012, 0.0, 0.0), Vector3(0.036, 0.006, 0.006), metal)
+	var ring := MeshInstance3D.new()
+	var mesh := TorusMesh.new()
+	mesh.inner_radius = 0.016
+	mesh.outer_radius = 0.022
+	mesh.rings = 12
+	mesh.ring_segments = 6
+	ring.mesh = mesh
+	ring.material_override = metal
+	ring.position.x = -0.026
+	ring.rotation.x = PI * 0.5
+	pin.add_child(ring)
+	return pin
 
 
 ## Bounding box of everything drawn, in the gun's own space.

@@ -631,6 +631,9 @@ func _kill(victim: ServerPlayer, killer: ServerPlayer, weapon: int, headshot: bo
 	if drop != null:
 		drop.write(w, tick)
 	_broadcast(w.data_array, true)
+	# A grenade with its pin out falls from the hand and goes on burning.
+	if victim.state.cook > 0:
+		_throw(victim, WeaponSim.fumble(victim.state))
 
 
 ## Walking over a drop is enough: `p` gets the loose rounds that fit their weapons.

@@ -85,8 +85,10 @@ var _lean := Vector2.ZERO
 var _twist := 0.0
 var _suppressed := false
 var _melee := false
+var _frag := false # a grenade is what is in hand
 var _swing_t := 0.0
 var _throw_t := 0.0
+var _throw_right := false
 var _stab_t := 0.0
 var _point_t := 0.0
 var _knife: Node3D
@@ -204,6 +206,9 @@ func set_weapon(id: int, mods := 0) -> void:
 		return
 	weapon_id = id
 	weapon_mods = mods
+	if _throw_right:
+		_throw_t = 0.0 # it has something else in it now
+		_throw_right = false
 	if _gun:
 		_gun.queue_free()
 	var def := WeaponDB.get_def(id, mods)
@@ -225,6 +230,9 @@ func set_weapon(id: int, mods := 0) -> void:
 	# far arm reaches the fore-end; pistols are held out in front in both hands.
 	_long_gun = def.stock_length > 0.0
 	_melee = def.is_melee()
+	_frag = def.is_grenade()
+	if _frag:
+		_gun.position = Vector3(0.0, 0.07, -0.03) # on top of the fist
 	var body_front := def.body_size.z - 0.09
 	_twist = LONG_GUN_TWIST if _long_gun else 0.0
 	if _long_gun:
@@ -240,8 +248,9 @@ func set_weapon(id: int, mods := 0) -> void:
 			_support_want = -hold.z
 			_support_min = minf(_support_min, _support_want)
 	else:
-		# A knife is held low in the right hand alone, in the middle of the fist.
-		_mount_rest = Vector3(0.2, -0.16, 0.0) if _melee else Vector3(0.0, 0.08, 0.0)
+		# A knife is held low in the right hand alone, in the middle of the fist,
+		# and a grenade likewise.
+		_mount_rest = Vector3(0.2, -0.16, 0.0) if _melee or _frag else Vector3(0.0, 0.08, 0.0)
 		_support_sunk = GRIP_SUNK
 		_support = Vector3(-0.03, -0.06, 0.03)
 		_support_min = 0.0
@@ -278,9 +287,10 @@ func swing() -> void:
 		_arms[0].add_child(_knife)
 
 
-## A grenade throw: the free arm comes up and over.
+## A grenade throw: an arm comes up and over, the free one if there is a gun.
 func throw() -> void:
 	_throw_t = THROW_TIME
+	_throw_right = _frag
 
 
 ## Pointing somebody out: the free arm goes up, then forward and down.
@@ -289,7 +299,7 @@ func point() -> void:
 
 
 func flash() -> void:
-	if _suppressed or _melee:
+	if _suppressed or _melee or _frag:
 		return
 	_flash_t = 0.05
 	_flash.visible = true
@@ -442,13 +452,17 @@ func _pose_arms() -> void:
 	var left := turn * Vector3(-SHOULDER_X, SHOULDER_Y, 0.0)
 	var right := turn * Vector3(SHOULDER_X, SHOULDER_Y, 0.0)
 	var up := gun.basis.y
-	_point(1, right, gun * _grip, up, 0.0 if _melee else _under(GRIP_SUNK))
+	_point(1, right, gun * _grip, up, 0.0 if _melee or _frag else _under(GRIP_SUNK))
+	if _frag:
+		_gun.visible = _throw_t <= 0.0
 	if _throw_t > 0.0:
 		# Back over the shoulder, then forward and through.
 		var u := 1.0 - _throw_t / THROW_TIME
 		var over := Vector3(-0.1, 0.75, 0.6).lerp(Vector3(0.1, 0.1, -1.0), smoothstep(0.25, 0.7, u))
-		_point(0, left, left + over.normalized() * HAND_REACH)
-		return
+		if not _throw_right:
+			_point(0, left, left + over.normalized() * HAND_REACH)
+			return
+		_point(1, right, right + over.normalized() * Vector3(-1.0, 1.0, 1.0) * HAND_REACH)
 	if _stab_t > 0.0:
 		# Across from the left, then back to the gun.
 		var u := 1.0 - _stab_t / STAB_TIME
@@ -461,7 +475,7 @@ func _pose_arms() -> void:
 		var u := 1.0 - _point_t / POINT_TIME
 		var aim := Vector3(-0.3, 0.75, -0.75).lerp(Vector3(0.1, -0.05, -1.0), smoothstep(0.25, 0.5, u))
 		aim = (Basis(Vector3.RIGHT, _aim_pivot.rotation.x) * aim).normalized()
-		var held := (gun * _support - left).normalized() if not _melee else Vector3(-0.07, -1.0, -0.13)
+		var held := (gun * _support - left).normalized() if not _melee and not _frag else Vector3(-0.07, -1.0, -0.13)
 		_point(0, left, left + held.lerp(aim, smoothstep(0.0, 0.25, u) * (1.0 - smoothstep(0.75, 1.0, u))) * HAND_REACH)
 		return
 	if _vault > 0.0:
@@ -471,7 +485,7 @@ func _pose_arms() -> void:
 		var gone := smoothstep(0.0, 1.0, _vault)
 		_point(0, left, left + held.normalized().lerp(plant, gone) * HAND_REACH, up.lerp(Vector3.ZERO, gone), _under(_support_sunk) * (1.0 - gone))
 		return
-	if _melee:
+	if _melee or _frag:
 		_point(0, left, left + Vector3(-0.07, -1.0, -0.13) * HAND_REACH)
 		return
 

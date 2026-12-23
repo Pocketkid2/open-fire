@@ -40,8 +40,10 @@ static func thrown(ev: ShotEvent, carrier_vel: Vector3, probe: MoveProbe, p_id: 
 	g.pos = ev.origin + ev.dir * 0.35 + Vector3(0.0, -0.1, 0.0)
 	if not probe.ray(ev.origin, g.pos + ev.dir * (RADIUS * 2.0)).is_empty():
 		g.pos = ev.origin
-	g.vel = ev.dir * def.throw_speed + Vector3(0.0, LIFT, 0.0) + carrier_vel * 0.5
-	g.fuse = roundi(def.fuse * NetConfig.TICK_RATE)
+	g.vel = ev.dir * def.throw_speed + carrier_vel * 0.5
+	if not ev.dir.is_zero_approx():
+		g.vel.y += LIFT
+	g.fuse = ev.fuse if ev.fuse >= 0 else def.fuse_ticks()
 	return g
 
 
