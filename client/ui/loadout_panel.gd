@@ -39,6 +39,7 @@ var _chip: Label
 var _class: Label
 var _summary: Label
 var _preview: GunPreview
+var _sights: SightPreview
 var _fact_names: Array[Label] = []
 var _facts: Array[Label] = []
 var _bar_names: Array[Label] = []
@@ -81,7 +82,7 @@ func _ready() -> void:
 	_list_scroll.add_child(_list)
 	var side := VBoxContainer.new()
 	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	side.add_theme_constant_override("separation", 6)
+	side.add_theme_constant_override("separation", 5)
 	halves.add_child(side)
 	_build_gun(side)
 	_show_slot(0)
@@ -106,8 +107,15 @@ func _build_gun(side: VBoxContainer) -> void:
 	_summary = UiKit.label("", 13, UiKit.MUTED)
 	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	side.add_child(_summary)
+	# The gun from the side, and what aiming with it looks like.
+	var views := HBoxContainer.new()
+	views.add_theme_constant_override("separation", 10)
+	side.add_child(views)
 	_preview = GunPreview.new()
-	side.add_child(_preview)
+	_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	views.add_child(_preview)
+	_sights = SightPreview.new()
+	views.add_child(_sights)
 
 	var facts := GridContainer.new()
 	facts.columns = 4
@@ -117,8 +125,8 @@ func _build_gun(side: VBoxContainer) -> void:
 	for n in FACT_NAMES:
 		var tile := PanelContainer.new()
 		var plate := UiKit.box(Color(1, 1, 1, 0.05), 4, 7)
-		plate.content_margin_top = 3
-		plate.content_margin_bottom = 4
+		plate.content_margin_top = 2
+		plate.content_margin_bottom = 3
 		tile.add_theme_stylebox_override("panel", plate)
 		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var lines := VBoxContainer.new()
@@ -159,7 +167,7 @@ func _build_gun(side: VBoxContainer) -> void:
 		line.add_child(slot_label)
 		var picker := OptionButton.new()
 		picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		picker.custom_minimum_size.y = 27
+		picker.custom_minimum_size.y = 25
 		picker.add_theme_font_size_override("font_size", 14)
 		picker.get_popup().add_theme_font_size_override("font_size", 14)
 		UiKit.compact(picker)
@@ -276,6 +284,9 @@ func _refresh() -> void:
 	_class.text = base.class_name_text()
 	_summary.text = base.summary
 	_preview.show_def(def)
+	_sights.visible = _slot < MELEE
+	if _slot < MELEE:
+		_sights.show_def(def)
 	var facts := facts_of(def)
 	var change := _changes(base, def)
 	var fact_names := fact_names_of(def)

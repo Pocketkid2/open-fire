@@ -178,14 +178,16 @@ func update(delta: float, frac: float) -> void:
 	camera.rotation = Vector3(pitch + _shake.pos.x * 0.05 - deg_to_rad(2.6) * _over, yaw + _shake.pos.y * 0.05, _roll + deg_to_rad(4.2) * _over)
 
 	# Field of view: zoom for aiming, widen slightly at speed.
-	var def := st.def()
 	var base := Settings.fov
-	var ads := def.ads_fov * base / 80.0
-	var aim := st.aim_t * st.aim_t * (3.0 - 2.0 * st.aim_t)
-	var want := lerpf(base, ads, aim) + st.sprint_t * 3.5 + (5.0 if st.sliding else 0.0)
+	var want := fov_at(st.def(), st.aim_t) + st.sprint_t * 3.5 + (5.0 if st.sliding else 0.0)
 	_fov = lerpf(_fov, want, minf(delta * 16.0, 1.0))
 	camera.fov = _fov
 	input.zoom_scale = tan(deg_to_rad(_fov) * 0.5) / tan(deg_to_rad(base) * 0.5)
 
 	viewmodel.update(delta, st, input.sway_accum, local_vel, stride)
 	input.sway_accum = Vector2.ZERO
+
+
+## The field of view with `def` in hand and the sights `aim_t` of the way up.
+static func fov_at(def: WeaponDef, aim_t: float) -> float:
+	return lerpf(Settings.fov, def.ads_fov * Settings.fov / 80.0, aim_t * aim_t * (3.0 - 2.0 * aim_t))

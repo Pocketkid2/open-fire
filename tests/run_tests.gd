@@ -696,6 +696,30 @@ func _test_loadout_page() -> void:
 	check(cut.is_empty(), "and the list needs no scrolling %s" % [cut])
 	check(long.is_empty(), "with everything fitted each still fits it without scrolling %s" % [long])
 	check(wide.is_empty(), "and no fact is cut off %s" % [wide])
+
+	# The view through the sights.
+	var sights := panel._sights
+	var rifle := WeaponDB.find("Condor Heavy Rifle")
+	Settings.set_mods(rifle, WeaponDB.with_mod(0, AttachmentDef.SLOT_SIGHT, (WeaponDB.options(WeaponDB.get_def(rifle), AttachmentDef.SLOT_SIGHT)[-1] as AttachmentDef).index))
+	panel._show_slot(0)
+	panel._choose(rifle)
+	check(sights.visible and sights._state.aim_t == 0.0, "another gun is at the hip to begin with")
+	for i in 60:
+		sights._process(1.0 / 30.0)
+	var through := WeaponDB.get_def(rifle, Settings.mods_for(rifle))
+	check(sights._gun.def == through and sights._gun.scope_t == 1.0 and near(sights._camera.fov, through.ads_fov * Settings.fov / 80.0, 0.001), "then its sights come up, with the zoom they have in a match")
+	sights.enlarge()
+	for i in 2:
+		await process_frame
+	check(sights._large != null and sights._viewport.size.y > 600, "a click shows that larger (%d dots high)" % sights._viewport.size.y)
+	var esc := InputEventAction.new()
+	esc.action = "ui_cancel"
+	esc.pressed = true
+	view.push_input(esc)
+	await process_frame
+	check(sights._cover == null and view.is_input_handled(), "Esc puts it away, and does nothing else")
+	panel._show_slot(LoadoutPanel.MELEE)
+	check(not sights.visible, "there is none for a knife")
 	view.queue_free()
 	await process_frame
 	Settings.attachments = kept
