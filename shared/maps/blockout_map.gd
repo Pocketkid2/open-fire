@@ -25,6 +25,9 @@ var palette := {
 ## the sky seen through a roof.
 var unlit: Array[String] = []
 
+## Colours that say whose end it is. They trade places when the teams do.
+var team_colors := {"orange": "blue", "blue": "orange", "orange_wall": "blue_wall", "blue_wall": "orange_wall"}
+
 ## When true, every piece added is mirrored through the map centre as well.
 var symmetric := false
 
@@ -620,7 +623,8 @@ func _material(color: String) -> ShaderMaterial:
 		return _materials[color]
 	var m := ShaderMaterial.new()
 	m.shader = UNLIT_SHADER if unlit.has(color) else SHADER
-	m.set_shader_parameter("base_color", palette.get(color, Color.MAGENTA))
+	var paint: String = team_colors.get(color, color) if swapped else color
+	m.set_shader_parameter("base_color", palette.get(paint, Color.MAGENTA))
 	_materials[color] = m
 	return m
 

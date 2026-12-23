@@ -479,7 +479,7 @@ func _look_on() -> void:
 	const EYE := Vector3(0.0, 1.6, 0.0)
 	var best: Array = []
 	var furthest := -1.0
-	for spot: Array in map.spawns[my_team]:
+	for spot: Array in map.spawns_of(my_team):
 		var from: Vector3 = spot[0] + EYE
 		var to := from + Basis(Vector3.UP, spot[1]) * Vector3(0.0, 0.0, -120.0)
 		var hit := probe.ray(from, to)
@@ -842,7 +842,8 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 		Protocol.S_MAP:
 			if in_game:
 				var to := r.get_utf8_string()
-				_on_map(to, r.get_u8())
+				var ends := r.get_u8() == 1
+				_on_map(to, ends, r.get_u8())
 		Protocol.S_GRENADE:
 			if in_game:
 				_on_grenade(r)
@@ -867,11 +868,13 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 	my_pid = r.get_u8()
 	var tick := r.get_u32()
 	map_name = r.get_utf8_string()
+	var ends := r.get_u8() == 1
 	server_tick = tick
 	render_tick = tick
 	clock.read(r)
 
 	map = MapDB.instantiate(map_name)
+	map.swapped = ends
 	map.for_bots = false
 	add_child(map)
 	_light_map()
@@ -954,9 +957,10 @@ func _new_fx() -> void:
 	add_child(fx)
 
 
-## The next round is on another map: load it now, while the scoreboard is up
-## and nobody moves. Nothing left lying on the old one comes along.
-func _on_map(to: String, seconds: int) -> void:
+## The next round is on another map, or on this one from the other end: load it
+## now, while the scoreboard is up and nobody moves. Nothing left lying on the old
+## one comes along.
+func _on_map(to: String, ends: bool, seconds: int) -> void:
 	_note("on_map")
 	if hud:
 		hud.curtain(true)
@@ -965,18 +969,20 @@ func _on_map(to: String, seconds: int) -> void:
 			child.queue_free()
 	_corpses.clear()
 	_new_fx()
+	var same := to == map_name
 	map_name = to
 	remove_child(map)
 	probe.zones.clear()
 	map.free()
 	map = MapDB.instantiate(map_name)
+	map.swapped = ends
 	map.for_bots = false
 	add_child(map)
 	probe.ladders = map.ladders
 	_light_map()
 	stat_maps += 1
 	if hud:
-		hud.banner("Next map: %s" % map.display_name, "Starting in %d seconds" % seconds, float(seconds) + 1.0)
+		hud.banner("%s again, from the other end" % map.display_name if same else "Next map: %s" % map.display_name, "Starting in %d seconds" % seconds, float(seconds) + 1.0)
 		hud.refresh_votes()
 
 

@@ -4,6 +4,10 @@ extends BlockoutMap
 ## tests (see tools/test_netcode.sh), and is handy for trying out weapon tuning.
 
 
+func _init() -> void:
+	fixed_ends = true
+
+
 func build() -> void:
 	display_name = "Range"
 	box(Vector3(0, -0.5, 0), Vector3(90, 1, 60), "ground")

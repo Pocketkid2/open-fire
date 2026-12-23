@@ -59,6 +59,7 @@ const PALLET_TRUCK := [
 
 func build() -> void:
 	display_name = "Coldstore"
+	team_colors = {} # orange and blue are what the racks are painted
 	palette.merge({
 		"floor": Color(0.46, 0.46, 0.45),
 		"ice": Color(0.62, 0.76, 0.84),

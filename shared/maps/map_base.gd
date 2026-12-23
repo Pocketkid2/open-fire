@@ -14,8 +14,14 @@ const GLASS_THICKNESS := 0.04
 const LADDER_COST := 1.6
 
 var display_name := "Map"
-## Per team: Array of [Vector3 position, float yaw].
+## Per end of the map: Array of [Vector3 position, float yaw]. The first is where
+## Orange comes in as the map is described. See spawns_of().
 var spawns: Array = [[], []]
+## Whether the teams have changed ends. Drawn for every round. Set it before the
+## map is added to the tree, because an end is painted in its team's colours.
+var swapped := false
+## True for a map on which they never do.
+var fixed_ends := false
 ## Places bots like to fight over.
 var hotspots: Array[Vector3] = []
 ## Every pane of window glass, whole or broken, in the order it was added.
@@ -53,8 +59,13 @@ func own_hour() -> float:
 	return light.own_hour if light != null else 12.0
 
 
-func add_spawn(team: int, pos: Vector3, yaw_deg: float) -> void:
-	spawns[team].append([pos, deg_to_rad(yaw_deg)])
+func add_spawn(end: int, pos: Vector3, yaw_deg: float) -> void:
+	spawns[end].append([pos, deg_to_rad(yaw_deg)])
+
+
+## Where a team comes in this round.
+func spawns_of(team: int) -> Array:
+	return spawns[1 - team if swapped else team]
 
 
 # ------------------------------------------------------------------ glass

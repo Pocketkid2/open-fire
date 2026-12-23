@@ -131,6 +131,7 @@ func _ready() -> void:
 	map_name = MapDB.pick(map_name, rng)
 	clock.new_round(0, rng)
 	map = MapDB.instantiate(map_name)
+	map.swapped = _draw_ends(map)
 	add_child(map)
 	probe = MoveProbe.new()
 	probe.ladders = map.ladders
@@ -342,7 +343,7 @@ func _spawn(p: ServerPlayer) -> void:
 
 ## The team spawn point farthest from any living enemy, with a little randomness.
 func _pick_spawn(team: int) -> Array:
-	var spots: Array = map.spawns[team]
+	var spots := map.spawns_of(team)
 	var best: Array = spots[0]
 	var best_score := -INF
 	for s: Array in spots:
@@ -863,6 +864,7 @@ static func pick_map(votes: PackedInt32Array, with: RandomNumberGenerator) -> in
 
 ## The scoreboard has been up long enough: count the votes and go to the map
 ## that won. With nobody on the server there was no vote, and it stays put.
+## Which team gets which end is drawn again every time.
 func _choose_map() -> void:
 	var votes := map_votes()
 	var won := pick_map(votes, rng) if _human_count() > 0 else -1
@@ -872,25 +874,37 @@ func _choose_map() -> void:
 	var next := MapDB.ballot()[won] if won >= 0 else map_name
 	if won >= 0:
 		print("Next map: %s (%d of %d votes)" % [next, votes[won], Array(votes).reduce(func(a: int, b: int) -> int: return a + b, 0)])
-	if next == map_name:
+	var ends := _draw_ends(map)
+	if next == map_name and ends == map.swapped:
 		_start_round()
 		return
-	_change_map(next)
+	_change_map(next, ends)
 	map_chosen = true
 	phase_end_tick = tick + MAP_LOAD_SECONDS * TICK_RATE
 
 
-## Put another map in place of this one. Only between rounds, when nothing is
-## in the air and nobody moves; everyone spawns on it when the round starts.
-func _change_map(to: String) -> void:
-	map_name = to
-	remove_child(map)
-	map.free()
-	map = MapDB.instantiate(map_name)
-	add_child(map)
-	probe.ladders = map.ladders
+## Which team gets which end of the map: heads or tails.
+func _draw_ends(on: MapBase) -> bool:
+	return rng.randi() % 2 == 1 and not on.fixed_ends
+
+
+## Put another map in place of this one, or this one with the teams at the other
+## ends. Only between rounds, when nothing is in the air and nobody moves; everyone
+## spawns on it when the round starts.
+func _change_map(to: String, ends: bool) -> void:
+	if to != map_name:
+		map_name = to
+		remove_child(map)
+		map.free()
+		map = MapDB.instantiate(map_name)
+		map.swapped = ends
+		add_child(map)
+		probe.ladders = map.ladders
+	# Only a client has to paint it again.
+	map.swapped = ends
 	var w := Protocol.writer(Protocol.S_MAP)
 	w.put_utf8_string(map_name)
+	w.put_u8(1 if map.swapped else 0)
 	w.put_u8(MAP_LOAD_SECONDS)
 	_broadcast(w.data_array, true)
 
@@ -1162,6 +1176,7 @@ func _on_hello(peer: int, r: StreamPeerBuffer) -> void:
 	w.put_u8(me.pid)
 	w.put_u32(tick)
 	w.put_utf8_string(map_name)
+	w.put_u8(1 if map.swapped else 0)
 	clock.write(w)
 	w.put_u8(players.size())
 	for p: ServerPlayer in players.values():

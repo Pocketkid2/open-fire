@@ -93,6 +93,7 @@ func _run() -> void:
 	_test_navigation()
 	await _test_penetration()
 	await _test_map_vote()
+	_test_ends()
 	await _test_maps()
 	await _test_transport()
 	print("\n%d passed, %d failed" % [_passed, _failed])
@@ -1969,7 +1970,7 @@ func _test_map_vote() -> void:
 	check(srv.clock.start != sun_was and srv.clock.since == srv.tick, "at another time of day")
 	var at_home := true
 	for p: ServerPlayer in srv.players.values():
-		at_home = at_home and p.state.alive and srv.map.spawns[p.team].any(func(s: Array) -> bool: return p.state.pos.distance_to(s[0]) < 0.6)
+		at_home = at_home and p.state.alive and srv.map.spawns_of(p.team).any(func(s: Array) -> bool: return p.state.pos.distance_to(s[0]) < 0.6)
 	check(at_home, "with everybody on a spawn point of the new map")
 	var before := {}
 	for p: ServerPlayer in srv.players.values():
@@ -1980,11 +1981,31 @@ func _test_map_vote() -> void:
 		if p.is_bot and before.has(p.pid) and p.state.pos.distance_to(before[p.pid]) > 4.0:
 			walked += 1
 	check(walked >= 1, "and the bots find their way around it (%d on the move)" % walked)
-	srv._on_vote(a, cold)
-	srv._end_round()
+	# The same map again. The coin decides who comes in where.
 	old_map = srv.map
-	turn.call(GameServer.INTERMISSION_SECONDS * GameServer.TICK_RATE)
-	check(srv.map == old_map and srv.phase == Protocol.PHASE_PLAYING, "voting for the map you are on plays it again, without the wait")
+	var kept := 0
+	var changed := 0
+	var right := true
+	for i in 20:
+		srv._on_vote(a, cold)
+		var was := srv.map.swapped
+		srv._end_round()
+		srv.phase_end_tick = srv.tick + 1
+		turn.call(1)
+		if srv.map.swapped == was:
+			kept += 1
+			right = right and srv.phase == Protocol.PHASE_PLAYING
+		else:
+			changed += 1
+			right = right and srv.phase == Protocol.PHASE_INTERMISSION
+			turn.call(GameServer.MAP_LOAD_SECONDS * GameServer.TICK_RATE)
+			right = right and srv.phase == Protocol.PHASE_PLAYING
+		right = right and srv.map == old_map and a.state.pos.x * (-1.0 if a.team == 0 else 1.0) * (-1.0 if srv.map.swapped else 1.0) > 0.0
+	check(right and kept + changed == 20, "voting for the map you are on plays it again, without the wait unless the teams change ends")
+	check(kept >= 3 and changed >= 3, "which they do about every other time (%d of 20)" % changed)
+	var flat := MapDB.instantiate("range")
+	check(range(20).all(func(_i: int) -> bool: return not srv._draw_ends(flat)), "but never on the Range, where the distances are measured from one end")
+	flat.free()
 	srv._remove_player(a)
 	srv._remove_player(c)
 	var stayed := true
@@ -2037,12 +2058,43 @@ func _test_map_vote() -> void:
 	for i in 90:
 		await physics_frame
 	Input.action_release("move_forward")
+	check(guest.map.swapped == host.map.swapped, "it has the teams at the ends the server drew")
 	check(is_equal_approx(guest.clock.start, host.clock.start) and guest.clock.since == host.clock.since and guest.clock.running, "it has the time of day the round started at")
 	check(playing and guest.stat_corrections == wrong, "and plays on there with every step predicted right (%d corrections)" % (guest.stat_corrections - wrong))
+	# And the same map from the other end.
+	host._end_round()
+	host.phase = Protocol.PHASE_INTERMISSION
+	host._change_map("vespers", not host.map.swapped)
+	host.map_chosen = true
+	host.phase_end_tick = host.tick + 30
+	var loaded := guest.stat_maps
+	var turned: bool = await wait.call(func() -> bool: return guest.stat_maps > loaded and guest.phase == Protocol.PHASE_PLAYING and guest.state.alive)
+	var home := func(p: Vector3) -> bool: return host.map.spawns_of(guest.my_team).any(func(s: Array) -> bool: return p.distance_to(s[0]) < 1.0)
+	check(turned and guest.map.swapped == host.map.swapped and home.call(guest.state.pos), "when the teams change ends it does too, and comes in at the other one")
 	guest.leave()
 	there.queue_free()
 	here.queue_free()
 	await physics_frame
+
+
+## The end a team has is painted in its colours, whichever that is.
+func _test_ends() -> void:
+	print("ends")
+	var seen := []
+	for swapped: bool in [false, true]:
+		var map := MapDB.instantiate("highsteel") as BlockoutMap
+		map.swapped = swapped
+		map.visual = true
+		map.merged = false
+		map.for_bots = false
+		root.add_child(map)
+		seen.append([map._material("orange").get_shader_parameter("base_color"), map._material("blue").get_shader_parameter("base_color"),
+				map._material("dirt").get_shader_parameter("base_color"), map.spawns_of(0), map.spawns_of(1)])
+		map.free()
+	var a: Array = seen[0]
+	var b: Array = seen[1]
+	check(a[0] == b[1] and a[1] == b[0] and a[0] != a[1] and a[2] == b[2], "when the teams change ends, their colours on the walls go with them")
+	check(a[3] == b[4] and a[4] == b[3] and a[3] != a[4], "and so do the places they come in at")
 
 
 ## Bullets going through people, and through walls when that is switched on. The

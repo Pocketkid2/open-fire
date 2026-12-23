@@ -237,9 +237,11 @@ A vote (`C_VOTE`) is a place in `MapDB.ballot()`, which is the same on both
 sides because the build is. The server keeps one per player, throws away
 anything that is not on the list, and sends the count to everybody, at most ten
 times a second (`S_VOTES`). It counts when the scoreboard has been up for its
-eight seconds. If the map stays, the next round starts at once. If not, the
-server swaps it, names the new one (`S_MAP`) and waits `MAP_LOAD_SECONDS`
-before the round starts, so that slower machines have it built by then.
+eight seconds. Which team gets which end is drawn at random for every round. If
+the map and the ends both stay, the next round starts at once. If not, the
+server swaps them, says what comes next (`S_MAP`) and waits `MAP_LOAD_SECONDS`
+before the round starts, so that slower machines have it built by then: an end
+is painted in its team's colours, so clients build the map again for that too.
 Nobody reconnects.
 
 ## What the server trusts
@@ -257,7 +259,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.34.0-3fa91c07`: the project version followed by a fingerprint of every
+`0.35.0-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu.
