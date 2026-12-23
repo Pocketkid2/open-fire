@@ -545,13 +545,13 @@ func _selftest_input() -> void:
 	if shots_dir != "":
 		await _screenshot(shots_dir.path_join("pause.png"))
 	# Vote for a map, and take it back.
-	c.hud.vote_buttons[0].pressed.emit()
+	c.hud.map_vote.cards[0].pressed.emit()
 	for i in 20:
 		await get_tree().physics_frame
 	var voted: bool = c.my_vote == 0 and c.votes[0] == 1
 	if shots_dir != "":
 		await _screenshot(shots_dir.path_join("vote.png"))
-	c.hud.vote_buttons[0].pressed.emit()
+	c.hud.map_vote.cards[0].pressed.emit()
 	for i in 20:
 		await get_tree().physics_frame
 	voted = voted and c.my_vote == -1 and c.votes[0] == 0

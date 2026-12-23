@@ -73,6 +73,7 @@ func _run() -> void:
 	_test_daylight()
 	_test_graphics()
 	await _test_options_tabs()
+	await _test_map_cards()
 	_test_standing()
 	_test_walk_and_sprint()
 	_test_wall()
@@ -3321,10 +3322,55 @@ func _test_options_tabs() -> void:
 				long.append("%d: %.0f of %.0f" % [page, needs, options._scroll.size.y])
 			if page > 0 and options._pages[page].find_children("*", "Label", true, false).size() < 2:
 				silent.append(str(page))
-		check(options._pages.size() == 5 and long.is_empty(), "%s: all %d pages fit %s" % [title, options._pages.size(), long])
+		check(options._pages.size() == (5 if title == "title screen" else 6) and long.is_empty(), "%s: all %d pages fit %s" % [title, options._pages.size(), long])
 		check(silent.is_empty(), "%s: and say what each choice does %s" % [title, silent])
 		view.queue_free()
 		await process_frame
+
+
+## The page where the next map is voted on: every map that can be next has its
+## own picture and says in two lines what it is like.
+func _test_map_cards() -> void:
+	print("map cards")
+	var view := SubViewport.new()
+	view.size = Vector2i(1280, 720)
+	root.add_child(view)
+	var hud := Hud.new()
+	view.add_child(hud)
+	hud._pause.show()
+	check(not hud.map_vote.is_visible_in_tree() and hud.map_vote._pictures.all(func(p: TextureRect) -> bool: return p.texture == null), "the pictures wait until somebody looks")
+	hud._vote_button.pressed.emit()
+	check(hud.map_vote.is_visible_in_tree(), "the button in the menu opens the vote")
+	var ballot := MapDB.ballot()
+	for i in ballot.size() + 3:
+		await process_frame
+	var seen := {}
+	var bad: Array[String] = []
+	for i in ballot.size():
+		var picture := hud.map_vote._pictures[i].texture
+		if picture == null or not picture.get_image().has_mipmaps() or picture.get_width() < 2.0 * hud.map_vote._pictures[i].size.x:
+			bad.append("%s has no good picture" % ballot[i])
+			continue
+		seen[picture] = true
+		for label: Label in hud.map_vote.cards[i].find_children("*", "Label", true, false):
+			if label.text == MapDB.about(ballot[i]) and label.get_line_count() > 2:
+				bad.append("%s takes %d lines" % [ballot[i], label.get_line_count()])
+		if MapDB.about(ballot[i]) == "" or not MapDB.size_text(ballot[i]).ends_with(" m"):
+			bad.append("%s says nothing" % ballot[i])
+	check(hud.map_vote.cards.size() == ballot.size() and bad.is_empty() and seen.size() == ballot.size(), "each of the %d maps has its own picture and two lines about it %s" % [ballot.size(), bad])
+	var votes := PackedInt32Array()
+	votes.resize(ballot.size())
+	votes[2] = 2
+	hud.map_vote.refresh(votes, 2, ballot[4], "")
+	var lit := range(ballot.size()).filter(func(i: int) -> bool: return hud.map_vote.cards[i].button_pressed or hud.map_vote._counts[i].visible or hud.map_vote._yours[i].visible)
+	check(lit == [2] and hud.map_vote._counts[2].text == "2 VOTES", "the one you voted for is lit and counted")
+	check(range(ballot.size()).filter(func(i: int) -> bool: return hud.map_vote._here[i].visible) == [4], "and the one being played says so")
+	var got: Array[int] = []
+	hud.map_voted.connect(func(choice: int) -> void: got.append(choice))
+	hud.map_vote.cards[5].pressed.emit()
+	check(got == [5], "pressing a card votes for its map")
+	view.queue_free()
+	await process_frame
 
 
 func _test_standing() -> void:

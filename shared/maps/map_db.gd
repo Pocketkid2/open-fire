@@ -29,6 +29,21 @@ const TITLES := {
 	"terminus": "Terminus · underground station, 130 × 53 m",
 	"vespers": "Vespers · cathedral, 120 × 77 m",
 }
+## What to expect there, in two short lines, for players who vote on the next one.
+const ABOUT := {
+	"coldstore": "A warehouse: tall racks, cold rooms, catwalks and a tunnel.",
+	"crossdock": "A small freight yard: containers around a covered loading dock.",
+	"drydock": "A ferry to fight through, from the engine room to the bridge.",
+	"flyover": "Stacked freeways over a street market and its subways.",
+	"highsteel": "A tower being built: five floors, open lift shafts and two cranes.",
+	"hothouse": "Glasshouses full of panes to break, a treetop walk and gardens.",
+	"range": "Flat open ground for testing.",
+	"ridgeline": "Open country for big teams: a hamlet, a farm and a ridge.",
+	"terminus": "An underground station: galleries above, trains below.",
+	"vespers": "A cathedral with galleries, a tower room, a crypt and cloisters.",
+}
+## Made by tests/map_pictures.gd, for every map players can vote for.
+const PICTURE := "res://assets/maps/%s.webp"
 ## Never offered when players vote on the next map: the Range is for testing.
 const NOT_VOTED: Array[String] = ["range"]
 
@@ -40,6 +55,21 @@ static func title(map_name: String) -> String:
 ## Just the name, without what it is and how big.
 static func short_title(map_name: String) -> String:
 	return title(map_name).get_slice(" · ", 0)
+
+
+## How big it is, as in "130 × 90 m".
+static func size_text(map_name: String) -> String:
+	return title(map_name).get_slice(", ", 1)
+
+
+static func about(map_name: String) -> String:
+	return ABOUT.get(map_name, "")
+
+
+## A view of the map, or null when there is none.
+static func picture(map_name: String) -> Texture2D:
+	var path := PICTURE % map_name
+	return load(path) as Texture2D if ResourceLoader.exists(path) else null
 
 
 ## The maps players can vote for. A vote is sent as a place in this list, which

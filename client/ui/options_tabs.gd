@@ -18,6 +18,11 @@ const KEYS: Array = [
 	["Esc", "Menu"], ["F11", "Full screen"],
 ]
 
+## Further pages, by title, after the ones every menu has. Set it before this
+## enters the tree.
+var extra := {}
+
+var _titles: Array[String] = []
 var _pages: Array[Control] = []
 var _scroll: ScrollContainer
 
@@ -41,10 +46,12 @@ func _ready() -> void:
 	var loadout := LoadoutPanel.new()
 	loadout.changed.connect(func(lo: PackedInt32Array) -> void: loadout_changed.emit(lo))
 	var contents := {"Loadout": loadout, "Game": _game(), "Controls": _controls(), "Graphics": _graphics(), "Sound": _sound()}
+	contents.merge(extra)
 	for title: String in contents:
 		var page: Control = contents[title]
 		page.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		stack.add_child(page)
+		_titles.append(title)
 		_pages.append(page)
 		var b := UiKit.toggle(title, func() -> bool: return page.visible, func(_on: bool) -> void: show_page(_pages.find(page)))
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -58,6 +65,11 @@ func show_page(which: int) -> void:
 	for i in _pages.size():
 		_pages[i].visible = i == which
 	_scroll.scroll_vertical = 0
+
+
+## Show the page with this title.
+func open(title: String) -> void:
+	show_page(_titles.find(title))
 
 
 func _game() -> Control:

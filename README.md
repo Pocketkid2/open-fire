@@ -7,7 +7,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.28, first playable.** Team deathmatch on nine maps, with 24 guns
+Status: **0.29, first playable.** Team deathmatch on nine maps, with 24 guns
 and their attachments, six melee weapons, seven kinds of grenade, bots, ledges and
 windows to vault, and glass that breaks.
 
@@ -133,8 +133,9 @@ adds ambient occlusion and smoother edges. Everything there applies at once.
 - **Spawning.** After a death you wait five seconds, then come back when you
   press Space. **Auto-respawn**, on the Game page, does it for you. A new loadout
   applies from the next spawn.
-- **The next map** is voted on in the Esc menu, all through the round. A tie is
-  settled at random, and bots have no vote.
+- **The next map** is voted on all through the round, on the **Next map** page of
+  the Esc menu, with a picture of each. A tie is settled at random, and bots
+  have no vote.
 - **Spotting** an enemy marks them in red for your whole team, through walls
   too, until 5 seconds after the last of you had them in view. The line under
   the mark shows the time it has left. They are told. Bots never spot anyone.
@@ -288,7 +289,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.28.0-2791a05f`: the version, then a fingerprint of the scripts,
+it starts (`0.29.0-2791a05f`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message naming both. To fix it, run `git pull` and
 `godot --headless --path . --import` on both machines.
@@ -300,7 +301,7 @@ shared/    simulation used by both sides: movement, weapons, hit boxes, protocol
 server/    game server, match rules, bots
 client/    prediction, interpolation, input, view, effects, audio, interface
 content/   weapons, attachments and maps
-assets/    recorded sounds
+assets/    recorded sounds, pictures of the maps
 tests/     headless tests and tools that render or measure things
 tools/     run and test scripts; tools/windows/ has the Windows installer and launcher
 docs/      how the netcode works

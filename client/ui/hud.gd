@@ -70,8 +70,10 @@ var team_buttons: Array[Button] = []
 var _team_note: Label
 var _team_refused := ""
 var _team_refresh := 0.0
-var vote_buttons: Array[Button] = []
-var _vote_note: Label
+var map_vote: MapVote
+var _vote_button: Button
+var _vote_standing: Label
+var _menu_between := false
 var _prompt: Label
 var _awards: VBoxContainer
 var _note: Label
@@ -387,6 +389,7 @@ func _build_pause() -> void:
 	options = OptionsTabs.new()
 	options.custom_minimum_size = Vector2(MainMenu.OPTIONS_WIDTH - 40.0, 646.0)
 	options.loadout_changed.connect(func(lo: PackedInt32Array) -> void: loadout_chosen.emit(lo))
+	options.extra = {MapVote.TITLE: map_vote}
 	halves.add_child(options)
 
 	var space := Control.new()
@@ -401,28 +404,16 @@ func _build_pause() -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 
-## A button for every map that can be next, with its votes.
+## The way to the page where the next map is voted on, and how that stands.
 func _build_vote(col: VBoxContainer) -> void:
-	col.add_child(UiKit.label("NEXT MAP  ·  vote for one", 14, UiKit.MUTED))
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 5)
-	col.add_child(grid)
-	var ballot := MapDB.ballot()
-	for i in ballot.size():
-		var b := UiKit.button("", func() -> void: _vote(i), 0.0)
-		b.toggle_mode = true
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size.y = 32
-		b.add_theme_font_size_override("font_size", 14)
-		b.clip_text = true
-		b.tooltip_text = MapDB.title(ballot[i])
-		UiKit.compact(b)
-		grid.add_child(b)
-		vote_buttons.append(b)
-	_vote_note = UiKit.label("", 13, UiKit.MUTED)
-	col.add_child(_vote_note)
+	map_vote = MapVote.new()
+	map_vote.chosen.connect(_vote)
+	col.add_child(UiKit.label("NEXT MAP", 14, UiKit.MUTED))
+	_vote_button = UiKit.button("", func() -> void: options.open(MapVote.TITLE), 0.0)
+	col.add_child(_vote_button)
+	_vote_standing = UiKit.note("")
+	_vote_standing.custom_minimum_size.x = 360
+	col.add_child(_vote_standing)
 
 
 func _vote(choice: int) -> void:
@@ -430,27 +421,30 @@ func _vote(choice: int) -> void:
 	refresh_votes()
 
 
-## How the vote stands: a count on every map that has one, ours lit up.
+## How the vote stands, in the menu and under the scores.
 func refresh_votes() -> void:
 	if client == null:
 		return
 	var ballot := MapDB.ballot()
 	var cast := 0
-	var standing: PackedStringArray = []
+	var wanted: Array[int] = []
 	for i in ballot.size():
 		var n := client.votes[i] if i < client.votes.size() else 0
 		cast += n
 		if n > 0:
-			standing.append("%s %d" % [MapDB.short_title(ballot[i]), n])
-		vote_buttons[i].text = MapDB.short_title(ballot[i]) + (" (now)" if ballot[i] == client.map_name else "") + ("  ·  %d" % n if n > 0 else "")
-		vote_buttons[i].set_pressed_no_signal(i == client.my_vote)
+			wanted.append(i)
+	wanted.sort_custom(func(a: int, b: int) -> bool: return client.votes[a] > client.votes[b] or client.votes[a] == client.votes[b] and a < b)
 	var people := 0
 	for p: ClientPlayer in client.players.values():
 		if not p.is_bot:
 			people += 1
-	_board_votes.text = "Votes for the next map:  %s" % "  ·  ".join(standing) if cast > 0 else "Vote for the next map in the menu (Esc)"
-	_vote_note.text = "%d of %d players voted. Ties are settled at random." % [cast, people] if cast > 0 \
-			else "No votes yet. Without any, it is picked at random."
+	var votes := "  ·  ".join(wanted.map(func(i: int) -> String: return "%s %d" % [MapDB.short_title(ballot[i]), client.votes[i]]))
+	_board_votes.text = "Votes for the next map:  %s" % votes if cast > 0 else "Vote for the next map in the menu (Esc)"
+	_vote_button.text = "Your vote: %s" % MapDB.short_title(ballot[client.my_vote]) if client.my_vote >= 0 else "Vote for the next map"
+	_vote_standing.text = "Votes:  %s" % votes if cast > 0 else "No votes yet. Without any, it is picked at random."
+	map_vote.refresh(client.votes, client.my_vote, client.map_name,
+			("%d of %d players voted. Ties are settled at random." % [cast, people] if cast > 0 else "No votes yet. Without any, the next map is picked at random.")
+			+ "  Press a map to vote for it, and again to take that back.")
 
 
 func _choose_team(team: int) -> void:
@@ -509,6 +503,11 @@ func set_paused(p: bool) -> void:
 	paused = p
 	_refresh_way_out()
 	_pause.visible = p
+	# Between rounds the menu opens on the vote, and in the next one no longer.
+	var between := client != null and client.phase == Protocol.PHASE_INTERMISSION
+	if p and between != _menu_between:
+		_menu_between = between
+		options.open(MapVote.TITLE if between else "Loadout")
 	_team_refused = ""
 	refresh_team()
 	refresh_votes()
