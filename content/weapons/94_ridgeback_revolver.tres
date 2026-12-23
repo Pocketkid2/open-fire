@@ -7,6 +7,7 @@ script = ExtResource("1")
 display_name = "Ridgeback Revolver"
 slot_type = 1
 weapon_class = 6
+class_label = "Revolver"
 summary = "Six heavy rounds. A headshot up close is final."
 ammo_type = ".357"
 automatic = false

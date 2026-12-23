@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="AttachmentDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/attachment_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Drum Magazine"
+slot = 4
+summary = "Twice the rounds. Heavy, and very slow to change."
+classes = 3
+magazine = 2.0
+reload = 1.5
+ads_time = 1.16
+equip_time = 1.2
+move = 0.95
+spread_move = 1.15
+shape = 2

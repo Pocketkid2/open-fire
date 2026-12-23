@@ -67,6 +67,7 @@ var _land := Spring.new(4.2, 0.55)
 var _bob_amount := 0.0
 var _lower := 0.0
 var _sliding := 0.0
+var _lying := 0.0
 var _flash_t := 0.0
 var _last_reload_p := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -133,7 +134,7 @@ func _build_arms() -> void:
 	_left_rest_rot = Vector3(deg_to_rad(21.0), deg_to_rad(-27.0), 0.0)
 	if def.stock_length <= 0.0:
 		_left_rest_rot = Vector3(deg_to_rad(30.0), deg_to_rad(-30.0), 0.0)
-	if def.grip == null and _left_rest.z < -SUPPORT_REACH and _pump == null:
+	if (def.grip == null or def.grip.shape == GunBuilder.BIPOD) and _left_rest.z < -SUPPORT_REACH and _pump == null:
 		# Too far: come up from underneath just ahead of the magazine.
 		var ahead := -0.2
 		var mag := gun.get_node_or_null("Mag") as Node3D
@@ -195,14 +196,14 @@ func muzzle_position() -> Vector3:
 	return _muzzle.global_position if _muzzle else global_position
 
 
-## A shot was fired this tick.
-func on_shot(aim_t: float) -> void:
+## A shot was fired this tick. `share` is how much of the kick gets through.
+func on_shot(aim_t: float, share := 1.0) -> void:
 	if def == null:
 		return
 	if _melee:
 		_swing_t = SWING_TIME
 		return
-	var ads := lerpf(1.0, 0.55, aim_t)
+	var ads := lerpf(1.0, 0.55, aim_t) * share
 	var w := TAU * _kick_pos.frequency
 	_kick_pos.impulse(Vector3(_rng.randf_range(-0.25, 0.25), 0.2, 1.0) * def.kick_back * w * 1.5 * ads)
 	var wr := TAU * _kick_rot.frequency
@@ -314,6 +315,9 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 	_sliding = lerpf(_sliding, 1.0 if st.sliding else 0.0, minf(delta * 10.0, 1.0))
 	rot.z += deg_to_rad(16.0) * _sliding * (1.0 - aim * 0.6)
 	pos.y -= 0.012 * _sliding
+
+	_lying = move_toward(_lying, 1.0 if st.lying() else 0.0, delta * 3.5)
+	GunBuilder.pose_bipod(gun, smoothstep(0.0, 1.0, _lying))
 
 	_slide_t = maxf(_slide_t - delta, 0.0)
 	_hold_pos = Vector3.ZERO

@@ -47,4 +47,4 @@ sound_set = "pistol"
 sound_pitch = 1.45
 sound_body = 0.3
 sound_tail = 0.14
-attach_slots = 3
+attach_slots = 19

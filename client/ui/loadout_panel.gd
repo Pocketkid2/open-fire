@@ -1,30 +1,46 @@
 class_name LoadoutPanel
 extends VBoxContainer
-## Choose a primary, a sidearm and the attachments on each. Used on the title
-## screen and in the pause menu. Every choice is saved to Settings straight
-## away; `changed` carries the whole loadout whenever one is made.
+## Choose a primary, a sidearm and the attachments on each: every gun on the
+## left, by kind, and what there is to know about the chosen one on the right.
+## Used on the title screen and in the pause menu. Every choice is saved to
+## Settings straight away; `changed` carries the whole loadout whenever one is
+## made.
 
 signal changed(loadout: PackedInt32Array)
 
-const STAT_NAMES: Array[String] = ["Damage", "Fire rate", "Range", "Bullet speed", "Penetration", "Hip accuracy", "Recoil control", "Aim speed", "Mobility"]
+const STAT_NAMES: Array[String] = ["Damage", "Fire rate", "Range", "Penetration", "Hip accuracy", "Recoil control", "Aim speed", "Mobility"]
+const FACT_NAMES: Array[String] = ["Fire", "Rounds a minute", "Magazine", "Spare rounds", "Ammunition", "Damage", "Reload", "Bullet speed"]
+## How a gun fires is written beside its name in one of these colours.
+const FIRE_COLORS := {
+	"AUTO": Color(1.0, 0.64, 0.3), "BURST": Color(0.98, 0.86, 0.42), "SEMI": Color(0.55, 0.8, 1.0),
+	"BOLT": Color(0.8, 0.81, 0.84), "PUMP": Color(0.8, 0.81, 0.84),
+}
+const BETTER := Color(0.45, 0.9, 0.52)
+const WORSE := Color(1.0, 0.47, 0.42)
+const LIST_WIDTH := 212.0
+const HEIGHT := 556.0
 
 var _slot := 0 # 0 primary, 1 sidearm: the one being edited
 var _weapon: Array[int] = [0, 0]
 var _tabs: Array[Button] = []
-var _grid: GridContainer
+var _list: VBoxContainer
+var _list_scroll: ScrollContainer
 var _weapon_buttons: Array[Button] = []
-var _info: Label
+var _name: Label
+var _chip: Label
+var _class: Label
 var _summary: Label
 var _preview: GunPreview
+var _facts: Array[Label] = []
 var _bars: Array[StatBar] = []
 var _pickers: Array[OptionButton] = []
 var _picker_rows: Array[Control] = []
 var _note: Label
-var _choices: Array = [[], [], [], []] # per slot, the AttachmentDefs listed (null first)
+var _choices: Array = [[], [], [], [], []] # per slot, the AttachmentDefs listed (null first)
 
 
 func _ready() -> void:
-	add_theme_constant_override("separation", 5)
+	add_theme_constant_override("separation", 8)
 	var lo := Settings.loadout()
 	_weapon = [lo[0], lo[2]]
 
@@ -35,51 +51,101 @@ func _ready() -> void:
 		var b := UiKit.button("", func() -> void: _show_slot(i), 0.0)
 		b.toggle_mode = true
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size.y = 38
+		b.custom_minimum_size.y = 34
 		b.clip_text = true
+		b.add_theme_font_size_override("font_size", 15)
 		UiKit.compact(b)
 		tabs.add_child(b)
 		_tabs.append(b)
 
-	_grid = GridContainer.new()
-	_grid.columns = 3
-	_grid.add_theme_constant_override("h_separation", 5)
-	_grid.add_theme_constant_override("v_separation", 4)
-	add_child(_grid)
+	var halves := HBoxContainer.new()
+	halves.add_theme_constant_override("separation", 16)
+	add_child(halves)
+	_list_scroll = ScrollContainer.new()
+	_list_scroll.custom_minimum_size = Vector2(LIST_WIDTH, HEIGHT)
+	_list_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	halves.add_child(_list_scroll)
+	_list = VBoxContainer.new()
+	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list.add_theme_constant_override("separation", 2)
+	_list_scroll.add_child(_list)
+	var side := VBoxContainer.new()
+	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	side.add_theme_constant_override("separation", 6)
+	halves.add_child(side)
+	_build_gun(side)
+	_show_slot(0)
 
-	_preview = GunPreview.new()
-	add_child(_preview)
 
-	_info = UiKit.label("", 13, UiKit.ACCENT)
-	add_child(_info)
+## Everything about the chosen gun.
+func _build_gun(side: VBoxContainer) -> void:
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 9)
+	side.add_child(head)
+	_name = UiKit.styled("", 19, UiKit.TEXT, true)
+	head.add_child(_name)
+	_chip = UiKit.chip("", UiKit.TEXT)
+	_chip.add_theme_font_size_override("font_size", 12)
+	_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_chip.mouse_filter = Control.MOUSE_FILTER_STOP # for its tooltip
+	head.add_child(_chip)
+	_class = UiKit.label("", 13, UiKit.ACCENT)
+	_class.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_class.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	head.add_child(_class)
 	_summary = UiKit.label("", 13, UiKit.MUTED)
 	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	add_child(_summary)
+	side.add_child(_summary)
+	_preview = GunPreview.new()
+	side.add_child(_preview)
+
+	var facts := GridContainer.new()
+	facts.columns = 4
+	facts.add_theme_constant_override("h_separation", 6)
+	facts.add_theme_constant_override("v_separation", 6)
+	side.add_child(facts)
+	for n in FACT_NAMES:
+		var tile := PanelContainer.new()
+		var plate := UiKit.box(Color(1, 1, 1, 0.05), 4, 7)
+		plate.content_margin_top = 3
+		plate.content_margin_bottom = 4
+		tile.add_theme_stylebox_override("panel", plate)
+		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var lines := VBoxContainer.new()
+		lines.add_theme_constant_override("separation", -2)
+		tile.add_child(lines)
+		lines.add_child(UiKit.label(n, 11, UiKit.MUTED))
+		var value := UiKit.label("", 15)
+		value.clip_text = true
+		lines.add_child(value)
+		facts.add_child(tile)
+		_facts.append(value)
 
 	var stats := GridContainer.new()
-	stats.columns = 2
-	stats.add_theme_constant_override("h_separation", 12)
+	stats.columns = 4
+	stats.add_theme_constant_override("h_separation", 10)
 	stats.add_theme_constant_override("v_separation", 0)
-	add_child(stats)
+	side.add_child(stats)
 	for n in STAT_NAMES:
-		var name_label := UiKit.label(n, 12, UiKit.MUTED)
-		name_label.custom_minimum_size.x = 116
-		stats.add_child(name_label)
+		stats.add_child(UiKit.label(n, 12, UiKit.MUTED))
 		var bar := StatBar.new()
 		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		stats.add_child(bar)
 		_bars.append(bar)
 
+	var fitted := VBoxContainer.new()
+	fitted.add_theme_constant_override("separation", 4)
+	side.add_child(fitted)
 	for slot in AttachmentDef.SLOT_COUNT:
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 10)
-		add_child(line)
+		fitted.add_child(line)
 		var slot_label := UiKit.label(AttachmentDef.SLOT_NAMES[slot], 13, UiKit.MUTED)
-		slot_label.custom_minimum_size.x = 54
+		slot_label.custom_minimum_size.x = 84
 		line.add_child(slot_label)
 		var picker := OptionButton.new()
 		picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		picker.custom_minimum_size.y = 30
+		picker.custom_minimum_size.y = 27
 		picker.add_theme_font_size_override("font_size", 14)
 		picker.get_popup().add_theme_font_size_override("font_size", 14)
 		UiKit.compact(picker)
@@ -90,9 +156,8 @@ func _ready() -> void:
 	# What the fitted attachments do, in one place under the pickers.
 	_note = UiKit.label("", 12, UiKit.MUTED)
 	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_note.custom_minimum_size.y = 18
-	add_child(_note)
-	_show_slot(0)
+	_note.add_theme_constant_override("line_spacing", 0)
+	side.add_child(_note)
 
 
 ## The loadout as chosen right now.
@@ -102,24 +167,49 @@ func loadout() -> PackedInt32Array:
 
 func _show_slot(slot: int) -> void:
 	_slot = slot
-	for child in _grid.get_children():
-		_grid.remove_child(child)
+	for child in _list.get_children():
+		_list.remove_child(child)
 		child.queue_free()
 	_weapon_buttons.clear()
-	_grid.columns = 3 if slot == 0 else 2
-	for id: int in (WeaponDB.primaries if slot == 0 else WeaponDB.sidearms):
-		var def := WeaponDB.get_def(id)
-		var b := UiKit.button(def.display_name, func() -> void: _choose(id), 0.0)
-		b.toggle_mode = true
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size.y = 26
-		b.add_theme_font_size_override("font_size", 13)
-		b.clip_text = true
-		UiKit.compact(b)
-		b.set_meta("weapon", id)
-		_grid.add_child(b)
-		_weapon_buttons.append(b)
+	for group: Array in WeaponDB.by_category(WeaponDB.primaries if slot == 0 else WeaponDB.sidearms):
+		var heading := UiKit.label(str(group[0]).to_upper(), 11, UiKit.ACCENT)
+		heading.custom_minimum_size.y = 20
+		heading.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		_list.add_child(heading)
+		for id: int in group[1]:
+			_list.add_child(_row(id))
+	_list_scroll.scroll_vertical = 0
 	_refresh()
+
+
+## A gun in the list: its name, and how it fires.
+func _row(id: int) -> Button:
+	var def := WeaponDB.get_def(id)
+	var b := UiKit.button(def.display_name, func() -> void: _choose(id), 0.0)
+	b.toggle_mode = true
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.custom_minimum_size.y = 21
+	b.add_theme_font_size_override("font_size", 13)
+	b.clip_text = true
+	b.tooltip_text = def.fire_mode_text()
+	UiKit.compact(b)
+	for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		var look: StyleBoxFlat = b.get_theme_stylebox(state)
+		look.content_margin_top = 1
+		look.content_margin_bottom = 1
+	b.set_meta("weapon", id)
+	var chip := UiKit.chip(def.fire_mode(), FIRE_COLORS[def.fire_mode()])
+	chip.custom_minimum_size.x = 44
+	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var seat := HBoxContainer.new()
+	seat.alignment = BoxContainer.ALIGNMENT_END
+	seat.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	seat.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	seat.offset_right = -4
+	seat.add_child(chip)
+	b.add_child(seat)
+	_weapon_buttons.append(b)
+	return b
 
 
 func _choose(id: int) -> void:
@@ -143,8 +233,7 @@ func _pick(slot: int, item: int) -> void:
 
 func _refresh() -> void:
 	for i in 2:
-		_tabs[i].text = "%s\n%s" % ["PRIMARY" if i == 0 else "SIDEARM", WeaponDB.get_def(_weapon[i]).display_name]
-		_tabs[i].add_theme_font_size_override("font_size", 13)
+		_tabs[i].text = "%s:  %s" % ["Primary" if i == 0 else "Sidearm", WeaponDB.get_def(_weapon[i]).display_name]
 		_tabs[i].set_pressed_no_signal(i == _slot)
 	var id := _weapon[_slot]
 	for b in _weapon_buttons:
@@ -152,10 +241,18 @@ func _refresh() -> void:
 	var mods := Settings.mods_for(id)
 	var base := WeaponDB.get_def(id)
 	var def := WeaponDB.get_def(id, mods)
-	_info.text = "%s · %s · %d + %d rounds · %d m/s%s%s" % [base.class_name_text().to_upper(), base.ammo_type, base.mag_size, base.reserve,
-			roundi(def.muzzle_velocity), "" if base.action == 0 else (" · bolt" if base.action == WeaponDef.ACTION_BOLT else " · pump"), _shell_text(def)]
+	_name.text = base.display_name
+	_chip.text = base.fire_mode()
+	_chip.tooltip_text = base.fire_mode_text()
+	_chip.add_theme_color_override("font_color", FIRE_COLORS[base.fire_mode()])
+	_class.text = base.class_name_text()
 	_summary.text = base.summary
 	_preview.show_def(def)
+	var facts := facts_of(def)
+	var change := _changes(base, def)
+	for i in _facts.size():
+		_facts[i].text = facts[i]
+		_facts[i].add_theme_color_override("font_color", UiKit.TEXT if absf(change[i]) < 0.005 else (BETTER if change[i] > 0.0 else WORSE))
 	var was := stats_of(base)
 	var now := stats_of(def)
 	for i in _bars.size():
@@ -179,21 +276,29 @@ func _refresh() -> void:
 	_note.text = "\n".join(notes)
 
 
-## What is in a shotgun's shell, which the damage bar is too short to show:
-## "10 × 18 dmg", or "117 dmg" for a slug.
-static func _shell_text(def: WeaponDef) -> String:
-	if def.weapon_class != WeaponDef.CLASS_SHOTGUN:
-		return ""
-	return " · %s%d dmg" % ["%d × " % def.pellets if def.pellets > 1 else "", roundi(def.damage_near)]
+## The plain facts about `def`, in the order of FACT_NAMES.
+static func facts_of(def: WeaponDef) -> PackedStringArray:
+	var fire: String = {"AUTO": "Automatic", "SEMI": "Semi-auto", "BURST": "Burst of %d" % def.burst, "BOLT": "Bolt action", "PUMP": "Pump action"}[def.fire_mode()]
+	var damage := "%d to %d" % [roundi(def.damage_near), roundi(def.damage_far)]
+	if def.pellets > 1:
+		damage = "%d × %d" % [def.pellets, roundi(def.damage_near)]
+	return PackedStringArray([fire, "%d" % roundi(def.rpm), str(def.mag_size), str(def.reserve), def.ammo_type, damage,
+			"%.1f s" % def.reload_time, "%d m/s" % roundi(def.muzzle_velocity)])
 
 
-## Nine numbers from 0 to 1 for the bars, in the order of STAT_NAMES.
+## How much better or worse each of those is than on the bare gun, as a share.
+static func _changes(base: WeaponDef, def: WeaponDef) -> Array[float]:
+	var hit := def.damage_near * def.pellets / (base.damage_near * base.pellets) - 1.0
+	return [0.0, def.rpm / base.rpm - 1.0, float(def.mag_size) / base.mag_size - 1.0, 0.0, 0.0, hit,
+			1.0 - def.reload_time / base.reload_time, def.muzzle_velocity / base.muzzle_velocity - 1.0]
+
+
+## Numbers from 0 to 1 for the bars, in the order of STAT_NAMES.
 static func stats_of(def: WeaponDef) -> Array[float]:
 	return [
 		clampf(def.damage_near * def.pellets / 100.0, 0.0, 1.0),
 		clampf(def.sustained_rpm() / 1000.0, 0.0, 1.0),
 		clampf(def.range_far / 200.0, 0.0, 1.0),
-		clampf(def.muzzle_velocity / 1000.0, 0.0, 1.0),
 		clampf(def.penetration / 1.6, 0.0, 1.0),
 		clampf(1.0 - def.spread_hip / 5.5, 0.0, 1.0),
 		clampf(1.0 - (def.recoil_pitch + def.recoil_yaw) / 4.4, 0.0, 1.0),
@@ -211,7 +316,7 @@ class StatBar:
 	var _now := 0.0
 
 	func _init() -> void:
-		custom_minimum_size = Vector2(120, 15)
+		custom_minimum_size = Vector2(60, 16)
 
 	func set_values(base: float, now: float) -> void:
 		_base = base
@@ -241,7 +346,7 @@ class GunPreview:
 
 	func _init() -> void:
 		stretch = true
-		custom_minimum_size = Vector2(0, 68)
+		custom_minimum_size = Vector2(0, 92)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_viewport = SubViewport.new()
 		_viewport.own_world_3d = true

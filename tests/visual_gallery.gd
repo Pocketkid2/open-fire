@@ -67,6 +67,8 @@ func _run() -> void:
 		await _weapon_pose(0, 0, {"throw": 0.2})
 		await _weapon_pose(WeaponDB.find("Bramble Shotgun"), 0, {"cycle": 0.5})
 		await _weapon_pose(WeaponDB.find("Goshawk Bolt Rifle"), 0, {"cycle": 0.5})
+		for n: String in ["Badger LMG", "Harrier Sniper Rifle"]:
+			await _weapon_pose(WeaponDB.find(n), WeaponDB.default_mods(WeaponDB.find(n)), {"prone": true})
 		await _weapon_pose(0, 0, {"vault": 0.15})
 		await _weapon_pose(0, 0, {"vault": 0.4})
 		await _weapon_pose(0, 0, {"vault": 0.75})
@@ -226,7 +228,7 @@ func _character_sheet() -> void:
 		[[[1, 0, 0, -1.1, 0, over, 1.0, 0.0, 5.0], [0, 3, 0, 0.0, 270, over, 1.0, 0.0, 5.0], [1, 1, 7, 1.1, 200, over, 1.0, 0.0, 5.0]], 3.4, 1.0, 0.6],
 		[[[0, 2, 2, -1.5, 235, ALIVE, 0.0, 0.0, 0.0], [1, 3, 3, -0.5, 235, ALIVE, 0.0, 0.0, 0.0], [0, 0, 5, 0.5, 235, ALIVE, 0.0, 0.0, 0.0], [1, 4, 7, 1.5, 235, ALIVE, 0.0, 0.0, 0.0]], 4.2, 1.3, 0.95],
 		[[[0, 1, 0, -1.0, 270, ALIVE, 0.0, 0.0, 0.0], [1, 2, 0, 0.0, 0, ALIVE | PlayerState.F_RELOADING, 0.0, 0.0, 0.0], [0, 3, 7, 1.0, 180, ALIVE, 0.0, 0.0, 0.0]], 18.0, 2.2, 0.95],
-		[[[1, 1, 0, 0.55, 0, down, 2.0, 0.0, 0.0], [0, 3, 2, -1.45, 0, down, 2.0, 0.15, PlayerMotor.PRONE_SPEED]], 3.0, 1.0, 0.25],
+		[[[1, 1, WeaponDB.find("Badger LMG"), -0.2, 0, down, 2.0, 0.0, 0.0], [0, 3, WeaponDB.find("Condor Heavy Rifle"), 0.35, 180, down, 2.0, 0.15, PlayerMotor.PRONE_SPEED]], 3.0, 1.0, 0.25],
 		[[[0, 0, 0, -1.4, 270, down, 2.0, 0.0, 0.0], [1, 3, 7, -0.45, 235, down, 2.0, 0.0, 0.0], [0, 2, 5, 0.5, 90, down, 2.0, 0.0, 0.0], [1, 1, 0, 1.45, 300, down, 1.5, 0.0, 0.0]], 3.6, 1.1, 0.25],
 	]
 	_cam.fov = 40.0
@@ -259,6 +261,9 @@ func _weapon_pose(weapon: int, mods: int, opts: Dictionary) -> void:
 	st.equip_left = 0.0
 	st.aim_t = opts.get("aim", 0.0)
 	st.sprint_t = opts.get("sprint", 0.0)
+	if opts.has("prone"):
+		st.prone = true
+		st.crouch_t = 2.0
 	var def := st.def()
 	if opts.has("reload"):
 		st.reload_left = def.reload_time * (1.0 - float(opts["reload"]))
@@ -306,10 +311,10 @@ func _reload_sheet() -> void:
 func _gun_sheet() -> void:
 	var at := Vector3(-30.0, 1.2, 0.0)
 	var fits := [
-		["Reflex Sight", "Suppressor", "Vertical Grip"],
-		["Holo Sight", "Compensator", "Angled Grip"],
-		["Ranger Scope", "Muzzle Brake", "Stubby Grip"],
-		["Long Scope", "Long Barrel", "Vertical Grip"],
+		["Reflex Sight", "Suppressor", "Vertical Grip", "Extended Magazine"],
+		["Holo Sight", "Compensator", "Angled Grip", "Drum Magazine"],
+		["Ranger Scope", "Muzzle Brake", "Stubby Grip", "Light Magazine"],
+		["Long Scope", "Long Barrel", "Bipod", "Extended Magazine"],
 	]
 	var shotgun_fits := [
 		["Reflex Sight", "Full Choke", "Slugs"],

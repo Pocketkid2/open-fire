@@ -185,6 +185,20 @@ static func option_page(options: Array[Control]) -> VBoxContainer:
 	return page
 
 
+## A word on a small dark plate, for marking the thing it lies on.
+static func chip(text: String, color: Color) -> Label:
+	var l := label(text, 10, color)
+	var plate := box(Color(0.03, 0.035, 0.05, 0.75), 3, 0)
+	plate.content_margin_left = 5
+	plate.content_margin_right = 5
+	plate.content_margin_top = 1
+	plate.content_margin_bottom = 1
+	l.add_theme_stylebox_override("normal", plate)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+
 ## Small print, over as many lines as it takes.
 static func note(text: String) -> Label:
 	var l := label(text, 13, MUTED)

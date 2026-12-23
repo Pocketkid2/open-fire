@@ -9,6 +9,8 @@ extends Resource
 ## first Melee weapon and the first Grenade found in content/weapons/.
 @export_enum("Primary", "Sidearm", "Melee", "Grenade") var slot_type := 0
 @export_enum("Assault rifle", "SMG", "Marksman rifle", "Sniper rifle", "Shotgun", "Machine gun", "Pistol", "Melee", "Grenade") var weapon_class := 0
+## What to call it where that says too little: "Revolver" and not "Pistol".
+@export var class_label := ""
 ## One line for the loadout screen.
 @export var summary := ""
 ## Weapons with the same ammo type can take rounds from each other's drops.
@@ -121,8 +123,6 @@ extends Resource
 @export_enum("Fixed", "Adjustable", "Skeleton", "Thumbhole", "Wire") var stock_style := 0
 @export_enum("Slotted", "Smooth", "Vented") var guard_style := 0
 @export_enum("Flat top", "Stepped", "Boxy") var receiver_style := 0
-## A folded bipod under the barrel.
-@export var bipod := false
 @export var color_body := Color(0.17, 0.18, 0.2)
 @export var color_accent := Color(0.85, 0.5, 0.2)
 ## Grip, stock and handguard. Left see-through they are a darker shade of the body.
@@ -140,7 +140,7 @@ extends Resource
 
 @export_group("Attachments")
 ## Which slots this weapon has at all.
-@export_flags("Sight", "Barrel", "Grip", "Ammo") var attach_slots := 7
+@export_flags("Sight", "Barrel", "Underbarrel", "Ammo", "Magazine") var attach_slots := 23
 ## Names of the attachments it comes with before the player chooses, and what
 ## bots carry.
 @export var attach_default: PackedStringArray = []
@@ -175,7 +175,12 @@ var sight: AttachmentDef
 var barrel: AttachmentDef
 var grip: AttachmentDef
 var ammo: AttachmentDef
+var magazine: AttachmentDef
 var suppressed := false
+## What is left of the kick and of the spread while lying down, on top of what
+## lying down does by itself.
+var lying_recoil := 1.0
+var lying_spread := 1.0
 
 
 ## The kind of magazine, with "auto" worked out.
@@ -213,7 +218,34 @@ func max_rounds() -> int:
 	return mag_size + reserve
 
 
+## How it fires, in a word short enough for a label.
+func fire_mode() -> String:
+	if action == ACTION_BOLT:
+		return "BOLT"
+	if action == ACTION_PUMP:
+		return "PUMP"
+	if burst > 1:
+		return "BURST"
+	return "AUTO" if automatic else "SEMI"
+
+
+## The same said in full.
+func fire_mode_text() -> String:
+	match fire_mode():
+		"BOLT":
+			return "Bolt action: one shot, then the bolt has to be worked."
+		"PUMP":
+			return "Pump action: one shot, then the fore-end has to be worked."
+		"BURST":
+			return "Burst: %d rounds for every pull of the trigger." % burst
+		"AUTO":
+			return "Automatic: keeps firing for as long as you hold the trigger."
+	return "Semi-automatic: one shot for every pull of the trigger."
+
+
 func class_name_text() -> String:
+	if class_label != "":
+		return class_label
 	return CLASS_NAMES[clampi(weapon_class, 0, CLASS_NAMES.size() - 1)]
 
 

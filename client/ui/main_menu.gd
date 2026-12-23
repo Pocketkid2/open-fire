@@ -8,7 +8,7 @@ signal quit_game
 ## Another time of day was picked for quick play.
 signal time_picked
 
-const OPTIONS_WIDTH := 640.0
+const OPTIONS_WIDTH := 720.0
 
 var options: OptionsTabs
 var _status: Label

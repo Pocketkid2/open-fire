@@ -1,0 +1,51 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Bison .50"
+slot_type = 1
+weapon_class = 6
+class_label = "Heavy pistol"
+summary = "Seven huge rounds. One to the head is final to forty metres."
+ammo_type = ".50"
+automatic = false
+rpm = 150.0
+mag_size = 7
+reserve = 28
+reload_time = 1.9
+equip_time = 0.42
+damage_near = 64.0
+damage_far = 42.0
+range_near = 18.0
+range_far = 60.0
+head_mult = 1.9
+muzzle_velocity = 440.0
+penetration = 0.6
+spread_hip = 2.0
+spread_ads = 0.12
+spread_move = 0.9
+spread_air = 2.8
+ads_time = 0.17
+ads_fov = 60.0
+ads_move_mult = 0.86
+move_mult = 1.04
+recoil_pitch = 4.2
+recoil_yaw = 0.8
+recoil_recover = 6.5
+kick_back = 0.1
+kick_up = 9.0
+body_size = Vector3(0.039, 0.062, 0.232)
+barrel_length = 0.022
+barrel_radius = 0.0135
+stock_length = 0.0
+mag_dims = Vector3(0.034, 0.125, 0.05)
+color_body = Color(0.5, 0.51, 0.53, 1)
+color_accent = Color(0.72, 0.55, 0.27, 1)
+color_furniture = Color(0.1, 0.095, 0.09, 1)
+sound_set = "pistol_heavy"
+sound_pitch = 0.85
+sound_body = 0.8
+sound_tail = 0.36
+attach_slots = 19

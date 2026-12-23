@@ -7,9 +7,9 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.19, first playable.** Team deathmatch on five maps, with nineteen
-guns and their attachments, a knife, grenades, bots, ledges and windows to
-vault, and glass that breaks.
+Status: **0.20, first playable.** Team deathmatch on five maps, with 24 guns
+and their attachments, a knife, grenades, bots, ledges and windows to vault, and
+glass that breaks.
 
 | Map | `--map` | What it is | Size |
 | --- | --- | --- | --- |
@@ -145,6 +145,9 @@ health you took. On top of a kill's 100:
 
 ### Guns
 
+The Loadout page lists them by kind, each labelled with how it fires: AUTO,
+BURST, SEMI, BOLT or PUMP. Click one for its numbers.
+
 Bullets take time to arrive and fall on the way. They stop at walls, but the
 stronger ones go through people, losing speed and damage. The last column is
 what is left after one player hit in the middle of the chest.
@@ -156,10 +159,15 @@ what is left after one player hit in the middle of the chest.
 | Harrier Sniper Rifle | 880 m/s | 57 ms | 5 cm | 18 cm | 58% |
 | Longreach DMR | 840 m/s | 60 ms | 6 cm | 20 cm | 54% |
 | Merlin Scout Rifle | 800 m/s | 63 ms | 6 cm | 22 cm | 44% |
+| Kite Rifle | 740 m/s | 68 ms | 7 cm | 25 cm | 37% |
 | Heron Battle Rifle | 720 m/s | 69 ms | 7 cm | 26 cm | 48% |
 | Badger LMG | 680 m/s | 74 ms | 8 cm | 29 cm | 41% |
 | Shrike Burst Rifle | 660 m/s | 76 ms | 9 cm | 31 cm | 33% |
 | Kestrel Carbine | 640 m/s | 78 ms | 9 cm | 33 cm | 31% |
+| Hornet PDW | 610 m/s | 82 ms | 10 cm | 36 cm | |
+| Rook Rifle | 600 m/s | 83 ms | 10 cm | 37 cm | 44% |
+| Swift Carbine | 590 m/s | 85 ms | 11 cm | 39 cm | |
+| Bison .50 | 440 m/s | 114 ms | 18 cm | 68 cm | 31% |
 | Wasp SMG | 430 m/s | 116 ms | 19 cm | 71 cm | |
 | Cicada SMG | 420 m/s | 119 ms | 20 cm | 74 cm | |
 | Ridgeback Revolver | 410 m/s | 122 ms | 21 cm | 78 cm | |
@@ -171,7 +179,18 @@ what is left after one player hit in the middle of the chest.
 | Gorse Auto Shotgun | 310 m/s | 161 ms | 35 cm | 134 cm | |
 | Nettle Pocket Shotgun | 300 m/s | 167 ms | 37 cm | 143 cm | |
 
-A long barrel adds 12% to the speed and a suppressor takes 10% off.
+A long barrel adds 12% to the speed. A suppressor takes 10% off, and 15% off the
+range; it muffles the shot and hides the flash, so bots only hear it from close by.
+
+**Magazines** fit every gun that is loaded with one, except the machine guns. A
+**bipod** halves the kick while you lie down, on any rifle or machine gun; the
+Badger, the Harrier and the Condor come with one.
+
+| Magazine | Rounds | Reload | Also |
+| --- | --- | --- | --- |
+| Light | a third fewer | 18% quicker | Aims and draws quicker |
+| Extended | a third more | 15% slower | Aims and draws slower |
+| Drum, for assault rifles and SMGs | twice as many | 50% slower | Slower to aim, draw and walk with |
 
 **Shotguns** take three kinds of shell. Birdshot spreads a third wider, loses
 its punch sooner and stops at the first thing it hits. Slugs are one heavy
@@ -230,7 +249,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.19.0-5b0216de`: the version, then a fingerprint of the scripts,
+it starts (`0.20.0-5b0216de`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message naming both. To fix it, run `git pull` and
 `godot --headless --path . --import` on both machines.

@@ -1,0 +1,50 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Kite Rifle"
+slot_type = 0
+weapon_class = 0
+summary = "Long and steady. Four hits as far as you can see them."
+ammo_type = "5.56 mm"
+automatic = true
+rpm = 580.0
+mag_size = 40
+reserve = 120
+reload_time = 2.7
+equip_time = 0.52
+damage_near = 28.0
+damage_far = 23.0
+range_near = 35.0
+range_far = 110.0
+head_mult = 1.5
+muzzle_velocity = 740.0
+penetration = 0.66
+spread_hip = 2.6
+spread_ads = 0.05
+spread_move = 1.5
+spread_air = 3.6
+ads_time = 0.25
+ads_fov = 52.0
+ads_move_mult = 0.64
+move_mult = 0.96
+recoil_pitch = 0.46
+recoil_yaw = 0.18
+recoil_recover = 9.5
+kick_back = 0.042
+kick_up = 1.5
+body_size = Vector3(0.056, 0.1, 0.46)
+barrel_length = 0.42
+stock_length = 0.27
+mag_dims = Vector3(0.034, 0.205, 0.072)
+mag_curve = 24.0
+stock_style = 0
+color_body = Color(0.16, 0.165, 0.165, 1)
+color_accent = Color(0.95, 0.83, 0.3, 1)
+color_furniture = Color(0.36, 0.365, 0.33, 1)
+sound_set = "rifle_long"
+sound_pitch = 0.96
+sound_body = 0.55
+sound_tail = 0.32

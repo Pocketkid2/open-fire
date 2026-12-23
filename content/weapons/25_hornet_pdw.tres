@@ -1,0 +1,52 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Hornet PDW"
+slot_type = 0
+weapon_class = 1
+class_label = "PDW"
+summary = "Small, fast rounds that still sting at thirty metres."
+ammo_type = "4.6 mm"
+automatic = true
+rpm = 900.0
+mag_size = 40
+reserve = 160
+reload_time = 2.1
+equip_time = 0.38
+damage_near = 22.0
+damage_far = 16.0
+range_near = 18.0
+range_far = 55.0
+head_mult = 1.4
+muzzle_velocity = 610.0
+penetration = 0.55
+spread_hip = 1.8
+spread_ads = 0.16
+spread_move = 0.8
+spread_air = 2.4
+ads_time = 0.165
+ads_fov = 59.0
+ads_move_mult = 0.82
+move_mult = 1.03
+recoil_pitch = 0.46
+recoil_yaw = 0.32
+recoil_recover = 11.0
+kick_back = 0.034
+kick_up = 1.2
+body_size = Vector3(0.056, 0.108, 0.31)
+barrel_length = 0.12
+stock_length = 0.17
+mag_dims = Vector3(0.028, 0.205, 0.052)
+mag_curve = 10.0
+stock_style = 1
+receiver_style = 2
+color_body = Color(0.25, 0.255, 0.23, 1)
+color_accent = Color(1, 0.6, 0.12, 1)
+color_furniture = Color(0.11, 0.115, 0.11, 1)
+sound_set = "pdw"
+sound_pitch = 1.25
+sound_body = 0.38
+sound_tail = 0.18

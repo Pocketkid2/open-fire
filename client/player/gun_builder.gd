@@ -26,6 +26,7 @@ extends RefCounted
 ##          "Pump"     a fore-end worked by hand
 ##          "Bolt"     a bolt handle on the right; turned up and pulled back
 ##          "Cover"    a feed cover hinged at its front edge
+##          "Bipod"    its legs, folded back; pose_bipod() puts them down
 ##          "Barrels"  the front half of a gun that breaks open, at its hinge,
 ##                     with its front sight and any choke on it
 ##   meta   "sight_height"  where the eye lines up when aiming
@@ -35,6 +36,8 @@ extends RefCounted
 const BRASS := Color(0.78, 0.58, 0.26)
 const COPPER := Color(0.66, 0.36, 0.2)
 const RING := 4 ## AttachmentDef.shape of a sight that replaces the iron ones
+const BIPOD := 3 ## and of what goes under the barrel without being held
+const BIPOD_STANDS := 0.17 ## metres its legs reach down before they slide out
 const DOT := Color(1.0, 0.1, 0.06)
 const DOT_SIZE := 0.0022 ## metres across, a good half metre from the eye
 const HOLE := GunMesh.HOLE
@@ -81,6 +84,14 @@ static func build(def: WeaponDef, plain := false) -> Node3D:
 		var holder: Node3D = gun.get_node(NodePath(body.sights_on))
 		var sights := _show(holder, "Sights", fit.sights)
 		sights.position = -holder.position
+	if not fit.bipod.is_empty():
+		var legs := Node3D.new()
+		legs.name = "Bipod"
+		legs.position = fit.bipod.at
+		gun.add_child(legs)
+		for x: float in [-1.0, 1.0]:
+			_show(legs, "Leg", fit.bipod.leg).position.x = x * 0.016
+		pose_bipod(gun, 0.0)
 	var muzzle := Marker3D.new()
 	muzzle.name = "Muzzle"
 	muzzle.position = fit.muzzle
@@ -92,10 +103,10 @@ static func build(def: WeaponDef, plain := false) -> Node3D:
 
 
 ## The parts of `def` that are the same whatever is fitted to it. Built the
-## first time they are asked for; ask early to have them ready. (The shells
-## in the hand are part of this, so each kind of ammunition has its own.)
+## first time they are asked for; ask early to have them ready. (The magazine
+## and the shells in the hand are part of this, so each kind has its own.)
 static func _body_of(def: WeaponDef) -> Dictionary:
-	var key := "%d|%s|%d|%d" % [def.id, def.display_name, def.ammo.index if def.ammo != null else 0, int(_plain)]
+	var key := "%d|%s|%d|%d|%d" % [def.id, def.display_name, def.ammo.index if def.ammo != null else 0, def.magazine.index if def.magazine != null else 0, int(_plain)]
 	if not _bodies.has(key):
 		match def.mag_kind():
 			WeaponDef.MAG_CYLINDER:
@@ -243,8 +254,6 @@ static func _long_gun(def: WeaponDef) -> Dictionary:
 		m.box(Vector3(0.0, h * 0.702, mag_z), Vector3(w * 0.7, 0.002, 0.075))
 
 	_stock(m, def, h, w, fur, finish, dark)
-	if def.bipod:
-		_bipod(m, def, front, guard, barrel_y, dark)
 
 	# --- charging handle or bolt
 	if bolt_gun:
@@ -408,15 +417,31 @@ static func _stock(m: GunMesh, def: WeaponDef, h: float, w: float, fur: Color, f
 	m.side([Vector2(end - 0.013, low), Vector2(end - 0.013, high), Vector2(end + 0.004, high - 0.002), Vector2(end + 0.007, (low + high) * 0.5), Vector2(end + 0.004, low + 0.004)], w * 0.7, 0.004)
 
 
-static func _bipod(m: GunMesh, def: WeaponDef, front: float, guard: float, y: float, dark: Color) -> void:
-	var z := front - guard - 0.03
-	var under := y - def.barrel_radius - 0.008
+## The clamp a bipod hangs from goes into `m`. Returns where that is and one leg,
+## lying back along the fore-end.
+static func _bipod(m: GunMesh, def: WeaponDef, front: float, guard: float, y: float, dark: Color) -> Dictionary:
+	var at := Vector3(0.0, y - def.barrel_radius - 0.008, front - guard - 0.03)
 	m.paint(dark, GunMesh.STEEL)
-	m.box(Vector3(0.0, under, z), Vector3(0.036, 0.016, 0.02), 0.003)
-	for x: float in [-1.0, 1.0]:
-		# Folded back along the fore-end.
-		m.rod(Vector3(x * 0.016, under - 0.004, z), Vector3(x * 0.026, under - 0.026, z + minf(guard, 0.19)), 0.0048, 8)
-		m.box(Vector3(x * 0.026, under - 0.027, z + minf(guard, 0.19)), Vector3(0.012, 0.012, 0.022), 0.003)
+	m.box(at, Vector3(0.036, 0.016, 0.02), 0.003)
+	var length := clampf(guard, 0.13, 0.19)
+	var leg := GunMesh.new(_plain)
+	leg.paint(dark, GunMesh.STEEL)
+	leg.rod(Vector3.ZERO, Vector3(0.0, -0.022, length), 0.0048, 8)
+	leg.box(Vector3(0.0, -0.023, length), Vector3(0.012, 0.012, 0.022), 0.003)
+	return {"leg": leg.commit(), "at": at + Vector3(0.0, -0.004, 0.0)}
+
+
+## Swings the legs of `gun`'s bipod, if it has one: 0 is folded, 1 is down. They
+## slide out as far as it takes to stand on something `height` metres below.
+static func pose_bipod(gun: Node3D, down: float, height := 0.3) -> void:
+	var legs := gun.get_node_or_null("Bipod") as Node3D
+	if legs == null:
+		return
+	legs.rotation.x = 1.45 * down
+	for i in mini(legs.get_child_count(), 2):
+		var leg := legs.get_child(i) as Node3D
+		leg.rotation.y = lerpf(0.05, 0.34, down) * (1.0 if i == 1 else -1.0)
+		leg.scale.z = lerpf(1.0, clampf(height / BIPOD_STANDS, 1.0, 2.4), down)
 
 
 # ---------------------------------------------------------------- magazines
@@ -478,19 +503,22 @@ static func _shell(m: GunMesh, a: Vector3, b: Vector3, r: float, color: Color) -
 	m.rod(split, b, r, 10)
 
 
+## A drum as tall as `size` says. The rounds go round in it lying along the gun,
+## so it faces forwards and back, and is about as thick as one of them is long.
 static func _drum(m: GunMesh, size: Vector3, color: Color, accent: Color) -> void:
 	var r := size.y * 0.5
 	var c := Vector3(0.0, -r - 0.012, 0.0)
+	var thick := maxf(size.z * 0.46, 0.027)
 	m.paint(color, GunMesh.METAL)
-	m.box(Vector3(0.0, -0.002, 0.0), Vector3(size.x * 0.5, 0.05, size.z * 0.42), 0.003)
-	m.rod(c - Vector3(size.x * 0.5, 0.0, 0.0), c + Vector3(size.x * 0.5, 0.0, 0.0), r, 18)
+	m.box(Vector3(0.0, -0.004, 0.0), Vector3(size.x, 0.054, size.z), 0.003)
+	m.rod(c - Vector3(0.0, 0.0, thick), c + Vector3(0.0, 0.0, thick), r, 18)
 	for s: float in [-1.0, 1.0]:
-		var face := c + Vector3(s * size.x * 0.5, 0.0, 0.0)
+		var face := c + Vector3(0.0, 0.0, s * thick)
 		m.paint(color.lightened(0.07), GunMesh.METAL)
-		m.rod(face, face + Vector3(s * 0.004, 0.0, 0.0), r * 0.84, 18)
+		m.rod(face, face + Vector3(0.0, 0.0, s * 0.004), r * 0.84, 18)
 		m.paint(accent, GunMesh.POLYMER)
-		m.rod(face, face + Vector3(s * 0.007, 0.0, 0.0), r * 0.2, 10)
-	_cartridge(m, Vector3(0.0, 0.026, 0.0), size.z * 0.36, 0.0055)
+		m.rod(face, face + Vector3(0.0, 0.0, s * 0.007), r * 0.2, 10)
+	_cartridge(m, Vector3(0.0, 0.026, 0.0), size.z * 0.84, minf(size.x * 0.17, 0.0062))
 
 
 ## A box of belted rounds slung under the gun, and the belt up to the feed.
@@ -841,7 +869,10 @@ static func _fittings(def: WeaponDef, body: Dictionary) -> Dictionary:
 		m.rod(at + Vector3(0.0, 0.0, 0.002), at + Vector3(0.0, 0.0, -0.0005), def.barrel_radius * 0.6, 10)
 
 	var support: Vector3 = body.support
-	if def.grip != null and long_gun:
+	var bipod := {}
+	if def.grip != null and def.grip.shape == BIPOD:
+		bipod = _bipod(m, def, front, guard, body.barrel_y, dark)
+	elif def.grip != null and long_gun:
 		var under: float = body.under
 		var gz := front - guard * 0.45 if guard > 0.0 else front + 0.035
 		support = Vector3(-0.004, under - 0.045, gz)
@@ -857,7 +888,7 @@ static func _fittings(def: WeaponDef, body: Dictionary) -> Dictionary:
 			_: # vertical
 				m.rod(Vector3(0.0, under - 0.004, gz), Vector3(0.0, under - 0.094, gz + 0.006), 0.0145, 10, 0.016)
 	_fitted[key] = {"mesh": m.commit(), "ahead": ahead.commit() if hinged else null, "sights": top.commit() if on_part else null, "sight_height": sight_y,
-			"muzzle": at + Vector3(0.0, 0.0, -0.01), "support": support}
+			"muzzle": at + Vector3(0.0, 0.0, -0.01), "support": support, "bipod": bipod}
 	return _fitted[key]
 
 

@@ -12,14 +12,15 @@ const SLOT_SIGHT := 0
 const SLOT_BARREL := 1
 const SLOT_GRIP := 2
 const SLOT_AMMO := 3
-const SLOT_COUNT := 4
-const SLOT_NAMES: Array[String] = ["Sight", "Barrel", "Grip", "Ammo"]
+const SLOT_MAGAZINE := 4
+const SLOT_COUNT := 5
+const SLOT_NAMES: Array[String] = ["Sight", "Barrel", "Underbarrel", "Ammo", "Magazine"]
 ## What the empty choice in each slot is called. For ammo a weapon can have its
 ## own name for it (WeaponDef.standard_ammo).
-const STANDARD_NAMES: Array[String] = ["Iron sights", "Standard barrel", "No grip", "Standard rounds"]
+const STANDARD_NAMES: Array[String] = ["Iron sights", "Standard barrel", "Nothing", "Standard rounds", "Standard magazine"]
 
 @export var display_name := "Attachment"
-@export_enum("Sight", "Barrel", "Grip", "Ammo") var slot := 0
+@export_enum("Sight", "Barrel", "Underbarrel", "Ammo", "Magazine") var slot := 0
 ## One line for the loadout screen.
 @export var summary := ""
 ## Weapon classes this fits; the bits follow WeaponDef.weapon_class.
@@ -48,6 +49,13 @@ const STANDARD_NAMES: Array[String] = ["Iron sights", "Standard barrel", "No gri
 @export var ads_fov := 0.0
 ## Quieter shot, no muzzle flash, and bots hear it from much closer.
 @export var suppressed := false
+## Rounds in the magazine, and the time it takes to change it. Magazines only go
+## on guns that are loaded with one (WeaponDef.MAG_BOX).
+@export var magazine := 1.0
+@export var reload := 1.0
+## Kick and spread while lying down, for what only helps there: a bipod.
+@export var lying_recoil := 1.0
+@export var lying_spread := 1.0
 
 @export_group("Ammunition")
 ## How many pellets the shell holds, as a multiple of the weapon's own. 0 is
@@ -65,7 +73,8 @@ const STANDARD_NAMES: Array[String] = ["Iron sights", "Standard barrel", "No gri
 @export_group("Model")
 ## How GunBuilder draws it. Sights: 0 reflex, 1 holo, 2 scope, 3 micro
 ## dot, 4 ring and post, 5 tube, 6 prism. Barrels: 0 suppressor, 1 compensator, 2 brake, 3 long barrel, 4 choke tube,
-## 5 duckbill. Grips: 0 vertical, 1 angled, 2 stubby.
+## 5 duckbill. Underbarrel: 0 vertical grip, 1 angled, 2 stubby, 3 bipod.
+## Magazines: 0 shorter, 1 longer, 2 drum.
 @export var shape := 0
 ## Sights: tube length for scopes. Barrels: length added to the gun.
 @export var length := 0.1

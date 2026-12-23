@@ -164,7 +164,7 @@ func write(w: StreamPeerBuffer, tick: int) -> void:
 	w.put_u8(weapons[1])
 	w.put_u16(clampi(rounds[1], 0, 65535))
 	w.put_u8(held)
-	w.put_u16(held_mods)
+	w.put_u32(held_mods)
 	w.put_u8(clampi(mag, 0, 255))
 	w.put_u16(clampi(tick - born_tick, 0, 65535))
 
@@ -182,7 +182,7 @@ static func read(r: StreamPeerBuffer, tick: int) -> AmmoDrop:
 	d.weapons[1] = r.get_u8()
 	d.rounds[1] = r.get_u16()
 	d.held = r.get_u8() & 1
-	d.held_mods = r.get_u16()
+	d.held_mods = r.get_u32()
 	d.mag = r.get_u8()
 	d.born_tick = tick - r.get_u16()
 	return d

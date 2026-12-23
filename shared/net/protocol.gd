@@ -151,21 +151,21 @@ static func roster_entry(w: StreamPeerBuffer, pid: int, team: int, is_bot: bool,
 	put_loadout(w, st.wpn_a, st.mods_a, st.wpn_b, st.mods_b)
 
 
-## Two weapons and their attachments: u8 primary, u16 mods, u8 sidearm, u16 mods.
+## Two weapons and their attachments: u8 primary, u32 mods, u8 sidearm, u32 mods.
 static func put_loadout(w: StreamPeerBuffer, primary: int, primary_mods: int, sidearm: int, sidearm_mods: int) -> void:
 	w.put_u8(primary)
-	w.put_u16(primary_mods)
+	w.put_u32(primary_mods)
 	w.put_u8(sidearm)
-	w.put_u16(sidearm_mods)
+	w.put_u32(sidearm_mods)
 
 
-const LOADOUT_SIZE := 6
+const LOADOUT_SIZE := 10
 
 
 ## Returns [primary, primary mods, sidearm, sidearm mods].
 static func get_loadout(r: StreamPeerBuffer) -> PackedInt32Array:
 	var primary := r.get_u8()
-	var primary_mods := r.get_u16()
+	var primary_mods := r.get_u32()
 	var sidearm := r.get_u8()
-	var sidearm_mods := r.get_u16()
+	var sidearm_mods := r.get_u32()
 	return PackedInt32Array([primary, primary_mods, sidearm, sidearm_mods])

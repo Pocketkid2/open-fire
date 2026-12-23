@@ -72,6 +72,7 @@ var _head: Node3D
 var _aim_pivot: Node3D
 var _gun_mount: Node3D
 var _gun: Node3D
+var _bipod: Node3D
 var _legs: Array[Node3D] = [] # [left, right]
 var _arms: Array[Node3D] = [] # [left, right]
 var _flash: MeshInstance3D
@@ -203,6 +204,7 @@ func set_weapon(id: int, mods := 0) -> void:
 	var def := WeaponDB.get_def(id, mods)
 	_gun = GunBuilder.build(def, true)
 	_gun_mount.add_child(_gun)
+	_bipod = _gun.get_node_or_null("Bipod") as Node3D
 	_suppressed = def.suppressed
 	_reload = null
 	_reload_t = 0.0
@@ -398,6 +400,8 @@ func apply(delta: float, pos: Vector3, vel: Vector3, yaw: float, pitch: float, f
 	elif _reload_t > 0.0:
 		_reload_t = 0.0
 		_reload.rest()
+	if _bipod != null:
+		GunBuilder.pose_bipod(_gun, lie, _bipod.global_position.y - pos.y)
 	_gun_mount.rotation = turned
 	_gun_mount.position = _mount_rest + Vector3(-carry * 0.1, -carry * 0.12, carry * 0.08)
 	var twist := LONG_GUN_TWIST * (0.5 if sprinting else 1.0) * (1.0 - 0.75 * lie) if _long_gun else 0.0

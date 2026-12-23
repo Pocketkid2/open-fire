@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="AttachmentDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/attachment_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Extended Magazine"
+slot = 4
+summary = "Four rounds for every three. Slower to reload and aim."
+classes = 95
+magazine = 1.34
+reload = 1.15
+ads_time = 1.06
+equip_time = 1.06
+shape = 1

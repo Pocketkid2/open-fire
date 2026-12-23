@@ -6,7 +6,7 @@
 script = ExtResource("1")
 display_name = "Suppressor"
 slot = 1
-summary = "Quiet, no flash. Bullets fly slower and fall off sooner."
+summary = "Muffled, no flash. Bullets fly slower and fall off sooner."
 classes = 111
 velocity = 0.9
 reach = 0.85

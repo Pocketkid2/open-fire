@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="AttachmentDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/attachment_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Bipod"
+slot = 2
+summary = "Folds down when you lie: half the kick, a steadier gun. Slow to draw."
+classes = 45
+lying_recoil = 0.5
+lying_spread = 0.7
+equip_time = 1.1
+spread_hip = 1.06
+shape = 3

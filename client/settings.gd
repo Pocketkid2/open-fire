@@ -117,6 +117,10 @@ static func mods_for(weapon_id: int) -> int:
 	if not (names is Array):
 		return WeaponDB.default_mods(weapon_id)
 	var mods := 0
+	if names.size() < AttachmentDef.SLOT_COUNT:
+		# Saved when bipods were part of the gun: it keeps the one it had.
+		var under := AttachmentDef.SLOT_GRIP
+		mods = WeaponDB.with_mod(0, under, WeaponDB.mod_index(WeaponDB.default_mods(weapon_id), under))
 	for n: Variant in names:
 		var att := WeaponDB.find_attachment(str(n))
 		if att != null:

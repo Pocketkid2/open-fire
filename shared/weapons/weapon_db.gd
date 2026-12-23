@@ -9,13 +9,24 @@ extends RefCounted
 ## already applied, so the simulation, the viewmodel and the audio read one
 ## WeaponDef and never need to know attachments exist.
 ##
-## `mods` packs the choice for all four slots into 16 bits, 4 per slot:
-## sight | barrel << 4 | grip << 8 | ammo << 12, where 0 means nothing fitted.
+## `mods` packs the choice for all five slots into 20 bits, 4 per slot:
+## sight | barrel << 4 | underbarrel << 8 | ammo << 12 | magazine << 16, where 0
+## means nothing fitted.
 
 const WEAPON_DIR := "res://content/weapons"
 const ATTACHMENT_DIR := "res://content/attachments"
 const MOD_BITS := 4
 const MOD_MASK := 15
+## Guns are shown in these groups, in this order: heading, then the weapon
+## classes in it.
+const CATEGORIES: Array = [
+	["Assault rifles", [WeaponDef.CLASS_ASSAULT]],
+	["SMGs and PDWs", [WeaponDef.CLASS_SMG]],
+	["Machine guns", [WeaponDef.CLASS_MACHINE_GUN]],
+	["Marksman and sniper rifles", [WeaponDef.CLASS_MARKSMAN, WeaponDef.CLASS_SNIPER]],
+	["Pistols", [WeaponDef.CLASS_PISTOL]],
+	["Shotguns", [WeaponDef.CLASS_SHOTGUN]],
+]
 
 static var defs: Array[WeaponDef] = []
 static var primaries: Array[int] = []
@@ -24,7 +35,9 @@ static var sidearms: Array[int] = []
 static var melee_id := -1
 static var grenade_id := -1
 ## Per slot, the attachments for it. Entry 0 is null: nothing fitted.
-static var attachments: Array = [[null], [null], [null], [null]]
+static var attachments: Array = [[null], [null], [null], [null], [null]]
+
+const MAGAZINE_DRUM := 2 ## AttachmentDef.shape
 
 static var _built := {}
 
@@ -94,6 +107,16 @@ static func get_def(id: int, mods := 0) -> WeaponDef:
 	return built
 
 
+## `ids` sorted into CATEGORIES: a list of [heading, ids], without empty ones.
+static func by_category(ids: Array[int]) -> Array:
+	var out: Array = []
+	for each: Array in CATEGORIES:
+		var inside := ids.filter(func(id: int) -> bool: return each[1].has(defs[id].weapon_class))
+		if not inside.is_empty():
+			out.append([each[0], inside])
+	return out
+
+
 static func find(display_name: String) -> int:
 	for d in defs:
 		if d.display_name == display_name:
@@ -103,8 +126,9 @@ static func find(display_name: String) -> int:
 
 # ---------------------------------------------------------------- attachments
 
-static func pack(sight: int, barrel: int, grip: int, ammo := 0) -> int:
-	return (sight & MOD_MASK) | ((barrel & MOD_MASK) << MOD_BITS) | ((grip & MOD_MASK) << (MOD_BITS * 2)) | ((ammo & MOD_MASK) << (MOD_BITS * 3))
+static func pack(sight: int, barrel: int, grip: int, ammo := 0, magazine := 0) -> int:
+	return (sight & MOD_MASK) | ((barrel & MOD_MASK) << MOD_BITS) | ((grip & MOD_MASK) << (MOD_BITS * 2)) | ((ammo & MOD_MASK) << (MOD_BITS * 3)) \
+			| ((magazine & MOD_MASK) << (MOD_BITS * 4))
 
 
 ## Index of the attachment chosen for `slot`, 0 for none.
@@ -133,7 +157,8 @@ static func find_attachment(display_name: String) -> AttachmentDef:
 
 static func fits(def: WeaponDef, att: AttachmentDef) -> bool:
 	return (def.attach_slots & (1 << att.slot)) != 0 and (att.classes & (1 << def.weapon_class)) != 0 \
-			and (def.stock_length > 0.0 or not att.needs_stock)
+			and (def.stock_length > 0.0 or not att.needs_stock) \
+			and (att.slot != AttachmentDef.SLOT_MAGAZINE or def.mag_kind() == WeaponDef.MAG_BOX)
 
 
 ## Every choice for one slot of one weapon, starting with null for none.
@@ -177,9 +202,8 @@ static func default_mods(id: int) -> int:
 	return out
 
 
-## A plausible random set, for bots: the weapon's own sight if it has one,
-## otherwise sometimes an optic, and sometimes a barrel, a grip and other
-## ammunition.
+## A plausible random set, for bots: what the weapon comes with, and in each of
+## the other slots sometimes something else.
 static func random_mods(id: int, rng: RandomNumberGenerator) -> int:
 	var def := get_def(id)
 	var out := default_mods(id)
@@ -188,8 +212,8 @@ static func random_mods(id: int, rng: RandomNumberGenerator) -> int:
 			continue
 		var choices := options(def, slot)
 		var pick: AttachmentDef = choices[rng.randi() % choices.size()]
-		# Bots do not get scopes they would have to be good with.
-		if pick != null and not pick.scope_overlay:
+		# Bots do not get scopes they would have to be good with, and never lie down.
+		if pick != null and not pick.scope_overlay and pick.lying_recoil == 1.0:
 			out = with_mod(out, slot, pick.index)
 	return out
 
@@ -233,6 +257,10 @@ static func _build(base: WeaponDef, mods: int) -> WeaponDef:
 		d.pellets = shell
 		d.head_mult *= att.head
 		d.penetration *= att.penetration
+		d.mag_size = maxi(roundi(d.mag_size * att.magazine), 1)
+		d.reload_time *= att.reload
+		d.lying_recoil *= att.lying_recoil
+		d.lying_spread *= att.lying_spread
 		if att.ads_fov > 0.0:
 			d.ads_fov = att.ads_fov
 		if att.suppressed:
@@ -246,4 +274,12 @@ static func _build(base: WeaponDef, mods: int) -> WeaponDef:
 				d.grip = att
 			AttachmentDef.SLOT_AMMO:
 				d.ammo = att
+			AttachmentDef.SLOT_MAGAZINE:
+				d.magazine = att
+				match att.shape:
+					MAGAZINE_DRUM:
+						d.mag_style = WeaponDef.MAG_DRUM
+						d.mag_dims.y = 0.125
+					_:
+						d.mag_dims.y = minf(d.mag_dims.y * 1.32, maxf(d.mag_dims.y, 0.3)) if att.shape == 1 else d.mag_dims.y * 0.74
 	return d

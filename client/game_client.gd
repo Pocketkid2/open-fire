@@ -617,10 +617,11 @@ func _after_tick(cmd: InputCmd) -> void:
 		sfx.play("swing", -6.0, randf_range(0.92, 1.08))
 	elif not _shots.is_empty():
 		stat_shots += 1
-		input.kick(def, st.aim_t, PRONE_KICK if st.lying() else 1.0)
+		var held_down := PRONE_KICK * def.lying_recoil if st.lying() else 1.0
+		input.kick(def, st.aim_t, held_down)
 		var muzzle := st.eye_pos()
 		if view:
-			view.viewmodel.on_shot(st.aim_t)
+			view.viewmodel.on_shot(st.aim_t, lerpf(1.0, held_down, 0.5))
 			muzzle = view.viewmodel.muzzle_position()
 		for ev: ShotEvent in _shots:
 			fx.tracer(ev, my_pid, my_team, muzzle)
@@ -1139,7 +1140,7 @@ func _on_shot(r: StreamPeerBuffer) -> void:
 		ev.weapon = weapon
 		ev.mods = def.mods
 		fx.tracer(ev, pid, p.team, from)
-	sfx.play_shot_at(def, from, -6.0 if def.suppressed else 2.0, randf_range(0.96, 1.04))
+	sfx.play_shot_at(def, from, -3.0 if def.suppressed else 2.0, randf_range(0.96, 1.04))
 
 
 func _on_hit(r: StreamPeerBuffer) -> void:

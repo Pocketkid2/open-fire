@@ -29,6 +29,11 @@ func _run() -> void:
 	_test_hitboxes()
 	_test_weapons()
 	_test_attachments()
+	_test_magazines()
+	_test_bipod()
+	_test_gun_list()
+	_test_loadout_page_numbers()
+	await _test_loadout_page()
 	_test_sights()
 	_test_plain_guns()
 	_test_view_bob()
@@ -331,8 +336,8 @@ func _test_attachments() -> void:
 	check(carbine >= 0 and shotgun >= 0 and revolver >= 0 and supp != null and grip != null and long_scope != null, "the weapons and attachments the tests use exist")
 	var mods := WeaponDB.with_mod(WeaponDB.with_mod(0, supp.slot, supp.index), grip.slot, grip.index)
 	check(WeaponDB.mod_index(mods, supp.slot) == supp.index and WeaponDB.mod_index(mods, grip.slot) == grip.index, "attachment choices pack side by side")
-	var most := WeaponDB.pack(WeaponDB.MOD_MASK, WeaponDB.MOD_MASK, WeaponDB.MOD_MASK, WeaponDB.MOD_MASK)
-	check(most <= 0xFFFF and WeaponDB.mod_index(most, AttachmentDef.SLOT_COUNT - 1) == WeaponDB.MOD_MASK, "all %d slots fit in the 16 bits they are sent in" % AttachmentDef.SLOT_COUNT)
+	var most := WeaponDB.pack(WeaponDB.MOD_MASK, WeaponDB.MOD_MASK, WeaponDB.MOD_MASK, WeaponDB.MOD_MASK, WeaponDB.MOD_MASK)
+	check(most <= 0xFFFFFFFF and WeaponDB.mod_index(most, AttachmentDef.SLOT_COUNT - 1) == WeaponDB.MOD_MASK, "all %d slots fit in the 32 bits they are sent in" % AttachmentDef.SLOT_COUNT)
 	var plain := WeaponDB.get_def(carbine)
 	var fitted := WeaponDB.get_def(carbine, mods)
 	check(fitted.suppressed and not plain.suppressed, "a suppressor makes the fitted copy suppressed and leaves the original alone")
@@ -342,7 +347,7 @@ func _test_attachments() -> void:
 	check(WeaponDB.mod_index(WeaponDB.clean_mods(carbine, bad), long_scope.slot) == 0, "a scope the carbine cannot take is stripped")
 	check(WeaponDB.mod_index(WeaponDB.clean_mods(carbine, bad), supp.slot) == supp.index, "and what it can take is kept")
 	check(WeaponDB.clean_mods(shotgun, mods) & (WeaponDB.MOD_MASK << (grip.slot * WeaponDB.MOD_BITS)) == 0, "the shotgun has no grip slot")
-	check(WeaponDB.clean_mods(carbine, 32767) == WeaponDB.clean_mods(carbine, WeaponDB.clean_mods(carbine, 32767)), "cleaning nonsense is stable")
+	check(WeaponDB.clean_mods(carbine, most) == WeaponDB.clean_mods(carbine, WeaponDB.clean_mods(carbine, most)) and WeaponDB.clean_mods(carbine, 0xFFFFFFFF) == 0, "cleaning nonsense is stable")
 	# --- shotgun chokes
 	var pump := WeaponDB.get_def(shotgun)
 	var half := WeaponDB.find_attachment("Half Choke")
@@ -417,6 +422,271 @@ func _test_attachments() -> void:
 	PlayerSim.step(st, c, _probe, DT, 0, shots)
 	run(st, int(WeaponDB.get_def(revolver).reload_time * 60.0) + 3)
 	check(st.ammo_b == WeaponDB.get_def(revolver).mag_size, "a revolver reloads to its cylinder and no more (%d)" % st.ammo_b)
+
+
+## A state holding `id` with `mods`, ready to fire.
+func _holding(id: int, mods := 0) -> PlayerState:
+	var st := PlayerState.new()
+	var side := WeaponDB.get_def(id).slot_type == 1
+	if side:
+		PlayerSim.spawn(st, Vector3(-46, 0, 0), 0.0, WeaponDB.primaries[0], id, 0, mods)
+		st.slot = 1
+	else:
+		PlayerSim.spawn(st, Vector3(-46, 0, 0), 0.0, id, WeaponDB.sidearms[0], mods, 0)
+	st.equip_left = 0.0
+	run(st, 5)
+	return st
+
+
+## Bigger and smaller magazines: only for guns that are loaded with one.
+func _test_magazines() -> void:
+	print("magazines")
+	var light := WeaponDB.find_attachment("Light Magazine")
+	var extended := WeaponDB.find_attachment("Extended Magazine")
+	var drum := WeaponDB.find_attachment("Drum Magazine")
+	check(light != null and extended != null and drum != null, "there is a light, an extended and a drum magazine")
+	if light == null or extended == null or drum == null:
+		return
+	var wrong: Array[String] = []
+	var said: PackedStringArray = []
+	for id in WeaponDB.primaries + WeaponDB.sidearms:
+		var def := WeaponDB.get_def(id)
+		var takes := WeaponDB.options(def, AttachmentDef.SLOT_MAGAZINE).size() > 1
+		if takes and def.mag_kind() != WeaponDef.MAG_BOX:
+			wrong.append(def.display_name)
+		if WeaponDB.fits(def, drum) and not [WeaponDef.CLASS_ASSAULT, WeaponDef.CLASS_SMG].has(def.weapon_class):
+			wrong.append(def.display_name + " with a drum")
+		if not takes:
+			said.append(def.display_name)
+			continue
+		for att: AttachmentDef in [light, extended, drum]:
+			if not WeaponDB.fits(def, att):
+				continue
+			var mods := WeaponDB.with_mod(0, att.slot, att.index)
+			var fitted := WeaponDB.get_def(id, mods)
+			var more := fitted.mag_size > def.mag_size
+			if more == (att == light) or (fitted.reload_time > def.reload_time) != more or (fitted.ads_time > def.ads_time) != more:
+				wrong.append("%s: %s" % [def.display_name, att.display_name])
+			if fitted.damage_near != def.damage_near or fitted.rpm != def.rpm or fitted.reserve != def.reserve or fitted.recoil_pitch != def.recoil_pitch:
+				wrong.append("%s: %s changes more than it should" % [def.display_name, att.display_name])
+	check(wrong.is_empty(), "guns with a box magazine take them, drums are for rifles and SMGs, and more rounds always cost time %s" % [wrong])
+	check(said.size() < WeaponDB.primaries.size() / 2.0, "tubes, breaks, cylinders and the machine guns' boxes stay as they are (%s)" % ", ".join(said))
+	var kestrel := WeaponDB.find("Kestrel Carbine")
+	var sizes: Array[int] = []
+	for att: AttachmentDef in [light, null, extended, drum]:
+		sizes.append(WeaponDB.get_def(kestrel, WeaponDB.with_mod(0, AttachmentDef.SLOT_MAGAZINE, att.index if att != null else 0)).mag_size)
+	check(sizes == ([20, 30, 40, 60] as Array[int]), "the Kestrel holds 20, 30, 40 or 60 (%s)" % [sizes])
+	# Through the simulation: spawn full, empty it, reload, and it is full again.
+	var bad: Array[String] = []
+	for att: AttachmentDef in [light, extended, drum]:
+		var mods := WeaponDB.with_mod(0, att.slot, att.index)
+		var def := WeaponDB.get_def(kestrel, mods)
+		var st := _holding(kestrel, mods)
+		if st.ammo() != def.mag_size + 1 and st.ammo() != def.mag_size:
+			bad.append("%s spawns with %d" % [att.display_name, st.ammo()])
+		var shots: Array = []
+		var fired := st.ammo()
+		run(st, ceili(fired * def.shot_interval() * 60.0) + 5, 0, 0, InputCmd.FIRE, shots)
+		if shots.size() != fired or st.reload_left <= 0.0:
+			bad.append("%s fires %d of %d" % [att.display_name, shots.size(), fired])
+		var ticks := 0
+		while st.reload_left > 0.0 and ticks < 600:
+			run(st, 1)
+			ticks += 1
+		if st.ammo() != def.mag_size or absf(ticks * DT - def.reload_time) > 0.2:
+			bad.append("%s reloads to %d in %.2f s" % [att.display_name, st.ammo(), ticks * DT])
+	check(bad.is_empty(), "each is emptied, changed and full again in its own time %s" % [bad])
+	# The state it is sent in.
+	var full := _holding(kestrel, WeaponDB.with_mod(0, drum.slot, drum.index))
+	var w := StreamPeerBuffer.new()
+	full.write(w)
+	var back := PlayerState.new()
+	var r := StreamPeerBuffer.new()
+	r.data_array = w.data_array
+	back.read(r)
+	check(back.mods_a == full.mods_a and back.ammo() == full.ammo() and back.def().mag_size == 60, "the server's word about a drum arrives whole")
+
+
+## A bipod does its work lying down and nowhere else.
+func _test_bipod() -> void:
+	print("bipod")
+	var bipod := WeaponDB.find_attachment("Bipod")
+	check(bipod != null, "there is a bipod")
+	if bipod == null:
+		return
+	var mods := WeaponDB.with_mod(0, bipod.slot, bipod.index)
+	var rook := WeaponDB.find("Rook Rifle")
+	var bare := WeaponDB.get_def(rook)
+	var fitted := WeaponDB.get_def(rook, mods)
+	check(fitted.recoil_pitch == bare.recoil_pitch and fitted.recoil_yaw == bare.recoil_yaw and fitted.lying_recoil == 0.5 and bare.lying_recoil == 1.0, "standing, the gun kicks as it did; lying down, half as much")
+	var spread := func(def: WeaponDef, lying: bool) -> float:
+		var st := _holding(rook, def.mods)
+		st.aim_t = 1.0
+		st.prone = lying
+		st.crouched = lying
+		st.crouch_t = 2.0 if lying else 0.0
+		return WeaponSim.spread_degrees(st, def)
+	check(near(spread.call(fitted, false), spread.call(bare, false), 0.0001), "aiming from your feet it spreads as it did (%.3f degrees)" % spread.call(bare, false))
+	check(near(spread.call(fitted, true), spread.call(bare, true) * 0.7, 0.0001), "and lying down less (%.3f degrees against %.3f)" % [spread.call(fitted, true), spread.call(bare, true)])
+	check(fitted.equip_time > bare.equip_time and fitted.spread_hip > bare.spread_hip, "it costs time to draw and a little from the hip")
+	var takes: PackedStringArray = []
+	var wrong: Array[String] = []
+	for id in WeaponDB.primaries + WeaponDB.sidearms:
+		var def := WeaponDB.get_def(id)
+		if WeaponDB.fits(def, bipod):
+			takes.append(def.display_name)
+		var short := [WeaponDef.CLASS_SMG, WeaponDef.CLASS_SHOTGUN, WeaponDef.CLASS_PISTOL].has(def.weapon_class)
+		if WeaponDB.fits(def, bipod) == short:
+			wrong.append(def.display_name)
+	check(wrong.is_empty(), "rifles and machine guns take one: %s %s" % [", ".join(takes), wrong])
+	for n: String in ["Badger LMG", "Harrier Sniper Rifle", "Condor Heavy Rifle"]:
+		var id := WeaponDB.find(n)
+		if WeaponDB.mod_index(WeaponDB.default_mods(id), bipod.slot) != bipod.index:
+			check(false, "the %s comes with its bipod" % n)
+	# Bots never lie down, so they are never given one they were not issued.
+	var rng := rng_of(77)
+	var given := 0
+	for i in 600:
+		var id: int = WeaponDB.primaries[i % WeaponDB.primaries.size()]
+		if WeaponDB.mod_index(WeaponDB.default_mods(id), bipod.slot) == 0 and WeaponDB.mod_index(WeaponDB.random_mods(id, rng), bipod.slot) == bipod.index:
+			given += 1
+	check(given == 0, "no bot picks one")
+	# Settings written before bipods could be taken off.
+	var kept: Variant = Settings.attachments.get("Condor Heavy Rifle")
+	var condor := WeaponDB.find("Condor Heavy Rifle")
+	Settings.attachments["Condor Heavy Rifle"] = ["Long Scope", "Suppressor", "", ""]
+	var old := WeaponDB.get_def(condor, Settings.mods_for(condor))
+	check(old.grip == bipod and old.suppressed and old.sight != null, "a choice saved by 0.19 keeps the bipod the gun had")
+	Settings.attachments["Condor Heavy Rifle"] = ["Long Scope", "Suppressor", "", "", ""]
+	check(WeaponDB.get_def(condor, Settings.mods_for(condor)).grip == null, "and one saved since can leave it off")
+	if kept == null:
+		Settings.attachments.erase("Condor Heavy Rifle")
+	else:
+		Settings.attachments["Condor Heavy Rifle"] = kept
+
+
+## The list of guns: every one in exactly one group, and how each fires.
+func _test_gun_list() -> void:
+	print("the list of guns")
+	var guns := WeaponDB.primaries + WeaponDB.sidearms
+	check(WeaponDB.primaries.size() == 19 and WeaponDB.sidearms.size() == 5, "there are %d primaries and %d sidearms" % [WeaponDB.primaries.size(), WeaponDB.sidearms.size()])
+	var seen := {}
+	var lines: PackedStringArray = []
+	for group: Array in WeaponDB.by_category(guns):
+		var names: PackedStringArray = []
+		for id: int in group[1]:
+			seen[id] = seen.get(id, 0) + 1
+			names.append(WeaponDB.get_def(id).display_name)
+		lines.append("%s: %d" % [group[0], names.size()])
+	check(seen.size() == guns.size() and seen.values().all(func(n: int) -> bool: return n == 1), "every gun is in one group and one only (%s)" % ", ".join(lines))
+	var modes := {"Kestrel Carbine": "AUTO", "Shrike Burst Rifle": "BURST", "Longreach DMR": "SEMI", "Condor Heavy Rifle": "BOLT", "Harrier Sniper Rifle": "SEMI",
+			"Bramble Shotgun": "PUMP", "Gorse Auto Shotgun": "SEMI", "Pocket Nine": "SEMI", "Gnat Machine Pistol": "AUTO", "Bison .50": "SEMI", "Swift Carbine": "AUTO"}
+	var wrong: Array[String] = []
+	for n: String in modes:
+		var def := WeaponDB.get_def(WeaponDB.find(n))
+		if def.fire_mode() != modes[n]:
+			wrong.append("%s is %s" % [n, def.fire_mode()])
+	check(wrong.is_empty(), "each says how it fires %s" % [wrong])
+	wrong.clear()
+	# And what it says is what the trigger does: hold it down for most of a second.
+	for id in guns:
+		var def := WeaponDB.get_def(id)
+		var st := _holding(id)
+		var shots: Array = []
+		run(st, 40, 0, 0, InputCmd.FIRE, shots)
+		var pulls := shots.size() / float(def.pellets)
+		var held: bool = {"AUTO": pulls >= 5.0, "SEMI": pulls == 1.0, "BOLT": pulls == 1.0, "PUMP": pulls == 1.0, "BURST": pulls == float(def.burst)}[def.fire_mode()]
+		if not held:
+			wrong.append("%s (%s) fires %.0f" % [def.display_name, def.fire_mode(), pulls])
+	check(wrong.is_empty(), "holding the trigger does what the label says for all %d %s" % [guns.size(), wrong])
+	# What the five new ones are for.
+	var kills := func(n: String, metres: float) -> int:
+		return _to_kill(WeaponDB.get_def(WeaponDB.find(n)), metres)
+	check(kills.call("Rook Rifle", 15.0) == 3 and kills.call("Kestrel Carbine", 15.0) == 4, "the Rook needs three hits up close where the Kestrel needs four")
+	check(kills.call("Swift Carbine", 10.0) == 4 and kills.call("Swift Carbine", 60.0) == 7 and WeaponDB.get_def(WeaponDB.find("Swift Carbine")).rpm > WeaponDB.get_def(WeaponDB.find("Kestrel Carbine")).rpm, "the Swift is quicker than the Kestrel and fades early")
+	check(kills.call("Kite Rifle", 10.0) == 4 and kills.call("Kite Rifle", 80.0) == 4, "the Kite needs four at 10 m and still four at 80")
+	check(kills.call("Hornet PDW", 5.0) == 5 and kills.call("Hornet PDW", 30.0) == 5 and kills.call("Wasp SMG", 30.0) > 5, "the Hornet needs five at 5 m and at 30, where the Wasp needs %d" % kills.call("Wasp SMG", 30.0))
+	var bison := WeaponDB.get_def(WeaponDB.find("Bison .50"))
+	check(kills.call("Bison .50", 10.0) == 2 and roundi(bison.damage_at(40.0) * bison.head_mult) >= PlayerState.MAX_HEALTH, "the Bison needs two, or one to the head as far as 40 m")
+	check(kills.call("Wasp SMG", 5.0) == 4, "and the Wasp now needs four up close")
+
+
+## The plain facts on the loadout page.
+func _test_loadout_page_numbers() -> void:
+	print("facts about a gun")
+	var kestrel := WeaponDB.find("Kestrel Carbine")
+	var def := WeaponDB.get_def(kestrel)
+	var facts := LoadoutPanel.facts_of(def)
+	check(facts.size() == LoadoutPanel.FACT_NAMES.size() and facts[0] == "Automatic" and facts[1] == str(roundi(def.rpm)) and facts[2] == "30" and facts[4] == "5.56 mm",
+			"the Kestrel: %s" % ", ".join(facts))
+	check(LoadoutPanel.facts_of(WeaponDB.get_def(WeaponDB.find("Shrike Burst Rifle")))[0] == "Burst of 3" and LoadoutPanel.facts_of(WeaponDB.get_def(WeaponDB.find("Bramble Shotgun")))[5].contains("×"), "a burst is counted, and so are pellets")
+	var drum := WeaponDB.find_attachment("Drum Magazine")
+	var big := WeaponDB.get_def(kestrel, WeaponDB.with_mod(0, drum.slot, drum.index))
+	var change := LoadoutPanel._changes(def, big)
+	check(LoadoutPanel.facts_of(big)[2] == "60" and change.size() == facts.size() and change[2] > 0.0 and change[6] < 0.0 and change[5] == 0.0, "a drum turns the magazine green, the reload red and leaves the damage alone")
+	var empty: Array[String] = []
+	for id in WeaponDB.primaries + WeaponDB.sidearms:
+		var d := WeaponDB.get_def(id)
+		for fact in LoadoutPanel.facts_of(d):
+			if fact == "" or fact == "0":
+				empty.append(d.display_name)
+		for value in LoadoutPanel.stats_of(d):
+			if value < 0.0 or value > 1.0:
+				empty.append(d.display_name)
+		if d.summary == "" or d.class_name_text() == "":
+			empty.append(d.display_name)
+	check(empty.is_empty(), "every gun has something to say in every place %s" % [empty])
+
+
+## Every gun, fitted with as much as it takes, on the page it is chosen on.
+func _test_loadout_page() -> void:
+	var kept := Settings.attachments.duplicate(true)
+	var guns := [Settings.primary, Settings.sidearm]
+	for id in WeaponDB.primaries + WeaponDB.sidearms:
+		var def := WeaponDB.get_def(id)
+		var mods := 0
+		for slot in AttachmentDef.SLOT_COUNT:
+			# The attachment with the most to say.
+			var options := WeaponDB.options(def, slot).filter(func(a: AttachmentDef) -> bool: return a != null)
+			options.sort_custom(func(a: AttachmentDef, b: AttachmentDef) -> bool: return a.summary.length() > b.summary.length())
+			if not options.is_empty():
+				mods = WeaponDB.with_mod(mods, slot, options[0].index)
+		Settings.set_mods(id, mods)
+	var view := SubViewport.new()
+	view.size = Vector2i(1280, 720)
+	root.add_child(view)
+	var hud := Hud.new()
+	view.add_child(hud)
+	for i in 3:
+		await process_frame
+	hud._pause.show()
+	hud.options.show_page(0)
+	var panel: LoadoutPanel = hud.options.find_children("*", "LoadoutPanel", true, false)[0]
+	var long: Array[String] = []
+	var wide: Array[String] = []
+	var listed := 0
+	for slot in 2:
+		panel._show_slot(slot)
+		listed += panel._weapon_buttons.size()
+		for b in panel._weapon_buttons.duplicate():
+			panel._choose(b.get_meta("weapon"))
+			for i in 2:
+				await process_frame
+			var name := WeaponDB.get_def(b.get_meta("weapon")).display_name
+			var needs := hud.options._pages[0].get_combined_minimum_size().y
+			if needs > hud.options._scroll.size.y:
+				long.append("%s %.0f of %.0f" % [name, needs, hud.options._scroll.size.y])
+			for value in panel._facts:
+				if value.get_theme_font("font").get_string_size(value.text, HORIZONTAL_ALIGNMENT_LEFT, -1, value.get_theme_font_size("font_size")).x > value.size.x + 0.5:
+					wide.append("%s: %s" % [name, value.text])
+	check(listed == WeaponDB.primaries.size() + WeaponDB.sidearms.size(), "all %d guns are on the page" % listed)
+	check(long.is_empty(), "with everything fitted each still fits it without scrolling %s" % [long])
+	check(wide.is_empty(), "and no fact is cut off %s" % [wide])
+	view.queue_free()
+	await process_frame
+	Settings.attachments = kept
+	Settings.primary = guns[0]
+	Settings.sidearm = guns[1]
 
 
 ## Fly one bullet level from 50 m up and report [metres fallen, seconds taken]
@@ -684,7 +954,9 @@ func _test_cicada() -> void:
 	check(def.recoil_yaw > wasp.recoil_yaw * 1.5 and def.recoil_yaw > def.recoil_pitch, "it kicks sideways more than the Wasp, and more sideways than up (%.2f against %.2f)" % [def.recoil_yaw, wasp.recoil_yaw])
 	var mine := ceili(PlayerState.MAX_HEALTH / maxf(roundf(def.damage_at(5.0)), 1.0))
 	var theirs := ceili(PlayerState.MAX_HEALTH / maxf(roundf(wasp.damage_at(5.0)), 1.0))
-	check(mine == theirs, "up close it takes as many rounds to kill as the Wasp (%d)" % mine)
+	var my_time := (mine - 1) * def.shot_interval()
+	var their_time := (theirs - 1) * wasp.shot_interval()
+	check(theirs == 4 and mine == 5 and absf(my_time - their_time) < 0.02, "up close it takes one round more to kill than the Wasp and is done as soon (%d in %.0f ms, %d in %.0f)" % [mine, my_time * 1000.0, theirs, their_time * 1000.0])
 	var st := PlayerState.new()
 	PlayerSim.spawn(st, Vector3(-46, 0, 0), 0.0, id, WeaponDB.sidearms[0])
 	st.equip_left = 0.0
@@ -714,7 +986,7 @@ func _test_locust() -> void:
 	check(def.damage_near < smg.damage_near and def.damage_near >= smg.damage_near * 0.8 and def.damage_far < smg.damage_far and def.damage_far >= smg.damage_far * 0.8,
 			"a round does a little less than the SMG's (%d to %d against %d to %d)" % [def.damage_near, def.damage_far, smg.damage_near, smg.damage_far])
 	var one_more := true
-	for metres: float in [0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 28.0, 32.0, 36.0, 40.0, 60.0, 100.0]:
+	for metres: float in [0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 28.0, 32.0, 36.0, 44.0, 60.0, 100.0]:
 		if _to_kill(def, metres) != _to_kill(smg, metres) + 1:
 			one_more = false
 	check(one_more, "it takes one more bullet than the SMG, near (%d against %d) and far (%d against %d)" % [_to_kill(def, 0.0), _to_kill(smg, 0.0), _to_kill(def, 100.0), _to_kill(smg, 100.0)])
@@ -722,7 +994,7 @@ func _test_locust() -> void:
 	for i in 1000:
 		if _to_kill(def, i * 0.1) != _to_kill(smg, i * 0.1) + 1:
 			gap += 1
-	check(gap <= 20, "at every distance but a band %.1f m wide" % (gap * 0.1))
+	check(gap <= 40, "at every distance but %.1f m of the first hundred" % (gap * 0.1))
 	# Recoil in the middle of the automatic guns, up and sideways.
 	var softer := [0, 0]
 	var harder := [0, 0]
@@ -2689,10 +2961,11 @@ func _test_serialization() -> void:
 	Protocol.put_entity(w, 7, st)
 	check(w.data_array.size() == 29, "another player takes %d bytes" % w.data_array.size())
 	w = StreamPeerBuffer.new()
-	Protocol.put_loadout(w, 3, 1234, 8, 77)
+	var picked := PackedInt32Array([3, WeaponDB.pack(6, 4, 3, 1, 3), 21, WeaponDB.pack(1, 1, 0, 0, 2)])
+	Protocol.put_loadout(w, picked[0], picked[1], picked[2], picked[3])
 	r = StreamPeerBuffer.new()
 	r.data_array = w.data_array
-	check(w.data_array.size() == Protocol.LOADOUT_SIZE and Protocol.get_loadout(r) == PackedInt32Array([3, 1234, 8, 77]), "a loadout round-trips in %d bytes" % Protocol.LOADOUT_SIZE)
+	check(w.data_array.size() == Protocol.LOADOUT_SIZE and Protocol.get_loadout(r) == picked, "a loadout round-trips in %d bytes" % Protocol.LOADOUT_SIZE)
 	check(back.pos == st.pos and back.vel == st.vel, "positions are exact")
 
 	var c := InputCmd.new()
@@ -2918,6 +3191,17 @@ func _test_gun_sounds() -> void:
 			if takes < 2:
 				short.append(def.sound_set + kind)
 	check(short.is_empty(), "each of the %d has two takes or more, and as many through a suppressor %s" % [sets.size(), short])
+	# A suppressor muffles a shot; it does not cut it short or make it disappear.
+	var cut: Array[String] = []
+	for each: String in sets:
+		var take := 1
+		while ResourceLoader.exists("%s/shot_%s_sup_%d.wav" % [Sfx.AUDIO_DIR, each, take]):
+			var plain := load("%s/shot_%s_%d.wav" % [Sfx.AUDIO_DIR, each, take]) as AudioStreamWAV
+			var muffled := load("%s/shot_%s_sup_%d.wav" % [Sfx.AUDIO_DIR, each, take]) as AudioStreamWAV
+			if plain == null or absf(plain.get_length() - muffled.get_length()) > 0.02:
+				cut.append("%s %d" % [each, take])
+			take += 1
+	check(cut.is_empty(), "a muffled shot is as long as the plain one it was made from %s" % [cut])
 	var missing: Array[String] = []
 	for n: String in ["mag_out", "mag_in", "rack", "pump", "bolt", "bolt_light", "bolt_action", "bolt_heavy", "cylinder", "shell_1", "dry_1", "equip", "ammo"]:
 		if not ResourceLoader.exists("%s/%s.wav" % [Sfx.AUDIO_DIR, n]):

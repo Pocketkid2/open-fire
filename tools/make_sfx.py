@@ -12,6 +12,7 @@ source libraries unpacked somewhere (see CREDITS.md for where they come from):
         --handling-guns "/path/to/Gary Guns" \
         --foley /path/to/DailySounds_Real_Foley_SFX_CC-BY/WAV \
         --fifty /path/to/DOD_111640193.mp4 \
+        --range-films /path/to/folder/with/the/other/DOD_*.mp4 \
         --footsteps /path/to/Fantozzi-footsteps/flac \
         --pieces /path/to/sfx_breaking_and_falling \
         --film-crashes /path/to/Red_Library_Crashes \
@@ -27,9 +28,15 @@ recorded close to the gun, and a second file holds the same gun from further
 away. A take is one close shot, with the lowest part of a recording that has
 some lifted under it for the thump, and the further recording mixed in quietly
 for the ring of the place. It is cut to length, faded out and brought up to a
-common loudness. Nothing is played faster or slower than it was recorded. The
-"_sup" takes are the close shot alone with its top and bottom filtered away,
-standing in for a suppressor.
+common loudness. Nothing is played faster or slower than it was recorded. A few
+guns that are not in the library come out of films made on shooting ranges, cut
+the same way.
+
+Suppressed shots ("_sup"). A suppressor does not take the sound of a shot away,
+it takes the edge off it: the whole shot is still there, as long as before, but
+duller and quieter. So each is the finished shot with its top rolled off.
+--suppressor picks another way of making them, to compare; with "real" and
+"blend" they come from, or have mixed in, a film of a rifle that has one on.
 
 Blasts and windows are built up in layers the way film sound is: an old
 recording of the real thing for the body, and under and over it whatever the
@@ -86,8 +93,47 @@ TAIL_DUCK = 0.09  # seconds over which the ring comes in, so its own bang does n
 SHOT_DRIVE = 2.2
 # A little weight and air added to the close recording before that.
 SHOT_EQ = "highpass=f=40,bass=g=3:f=120,treble=g=3:f=5000"
-SUP_SECONDS = 0.42
-SUP_LUFS = -22.0
+
+# Suppressed shots: way of making them -> what is done to the finished shot.
+SUPPRESSORS = {
+    "filter": "highpass=f=55,lowpass=f=1700",
+    "deep": "highpass=f=45,lowpass=f=700",
+    "real": "",
+    "blend": "highpass=f=55,lowpass=f=1300",
+}
+SUP_QUIETER = 6.0  # LU below the same gun without one
+# A 7.62 mm rifle with a suppressor on, and where its shots lie in the film.
+SUP_FILM = ("DOD_111291052", [156.62, 206.43, 160.99, 150.93])
+SUP_SECONDS = 0.95
+SUP_BLEND = "highpass=f=1100,highpass=f=1100"  # what "blend" takes from the film
+
+# Guns the library does not have, from films made on ranges.
+# set name -> (film, where the shots lie in it, seconds to keep, drive, low, how
+#              much low, further, how much ring, loudness)
+FILM_SHOTS = {
+    # An M4A1 fired beside a barricade, open ground and a hillside behind.
+    "carbine_short": ("DOD_105856239", [149.39, 151.74, 159.66], 1.0, 1.5, "AR-15/D_24P.wav", 0.34, "", 0.0, -18.0),
+    # An M110A1, heard so close that the place has to be added.
+    "rifle_heavy": ("DOD_110419343", [49.20, 62.20, 42.55, 74.99], 1.4, 2.2, "Tikka/W_29P.wav", 0.40, "Tikka/W_24P.wav", 0.42, -17.5),
+    # An M16A4, the same.
+    "rifle_long": ("DOD_103603126", [126.83, 187.33, 118.89], 1.2, 2.2, "AR-15/D_32P.wav", 0.32, "AR-15/D_24P.wav", 0.40, -18.0),
+    # An MP5 on an indoor range.
+    "pdw": ("DOD_102383734", [35.09, 117.97, 115.17], 0.62, 1.5, "Carl Gustav M45/G_31P.wav", 0.26, "", 0.0, -19.0),
+    # An M45A1, which is a .45 pistol.
+    "pistol_heavy": ("DOD_105856239", [74.20, 81.42, 89.40, 91.80], 1.2, 1.7, "Mosin Nagant/M_26P.wav", 0.40, "", 0.0, -17.5),
+}
+# How loud to play the film at each moment: (seconds, gain). These cameras turned
+# themselves down for the bang and up again for what follows it, which leaves the
+# two nearly as loud, and the walls of the indoor range ring on besides. The two
+# rifles that get their ring from elsewhere are cut short before the next shooter
+# along is heard.
+FILM_CURVES = {
+    "carbine_short": [(0.0, 1.0), (0.02, 1.0), (0.07, 0.52), (1.0, 0.42)],
+    "rifle_heavy": [(0.0, 1.0), (0.18, 1.0), (0.36, 0.0), (1.4, 0.0)],
+    "rifle_long": [(0.0, 1.0), (0.18, 1.0), (0.36, 0.0), (1.2, 0.0)],
+    "pdw": [(0.0, 1.0), (0.02, 1.0), (0.06, 0.5), (0.15, 0.33), (0.35, 0.16), (0.62, 0.09)],
+    "pistol_heavy": [(0.0, 1.0), (0.03, 1.0), (0.08, 0.72), (1.2, 0.6)],
+}
 
 # The .50 calibre rifle is not in the library. This is an M107 filmed on a range,
 # where each shot lies in the film: a crack, a quarter of a second in which the
@@ -222,14 +268,53 @@ def normal(a, drive=0.0):
     return array.array("f", (math.tanh(x / top * drive) / math.tanh(drive) for x in a))
 
 
-def suppressed(path, start, out):
-    quiet = decode(path, start, SUP_SECONDS, "highpass=f=220,lowpass=f=2000,lowpass=f=2600")
-    fade(quiet, 0.002, SUP_SECONDS * 0.7)
-    quiet, _ = to_loudness(quiet, SUP_LUFS, 1.0)
-    write_wav(out, quiet)
+def filtered(a, filters):
+    """`a` put through ffmpeg `filters`."""
+    pcm = ["-f", "f32le", "-ar", str(RATE), "-ac", "1"]
+    cmd = ["ffmpeg", "-v", "error"] + pcm + ["-i", "-", "-af", filters] + pcm + ["-"]
+    out = array.array("f")
+    out.frombytes(subprocess.run(cmd, input=a.tobytes(), capture_output=True, check=True).stdout)
+    return out
 
 
-def build_shots(lib, out_dir):
+def film_shot(film, about, seconds, filters, lead=0.004):
+    """A shot out of a film, which is found to the nearest hundredth of a second:
+    this starts just before its first hard edge."""
+    near = decode(film, about - 0.06, 0.2)
+    edge = next(k for k, x in enumerate(near) if abs(x) > peak(near) * 0.25) / RATE
+    return decode(film, about - 0.06 + edge - lead, seconds, filters)
+
+
+def by_curve(a, curve):
+    """`a` made quieter over time: `curve` is (seconds, gain), straight in between."""
+    for j in range(len(a)):
+        t = j / RATE
+        for (t0, g0), (t1, g1) in zip(curve, curve[1:]):
+            if t <= t1:
+                a[j] *= g0 + (g1 - g0) * (t - t0) / (t1 - t0)
+                break
+    return a
+
+
+def suppressed(shot, loudness, take, out, way, films):
+    """Writes the finished `shot` as it sounds with a suppressor on the gun."""
+    if way in ("real", "blend"):
+        film = os.path.join(films or "", SUP_FILM[0] + ".mp4")
+        if not os.path.exists(film):
+            sys.exit("--suppressor %s needs %s in --range-films" % (way, os.path.basename(film)))
+        real = normal(film_shot(film, SUP_FILM[1][take % len(SUP_FILM[1])], SUP_SECONDS, "highpass=f=60"), 1.5)
+        fade(real, 0.002, SUP_SECONDS * 0.7)
+    if way == "real":
+        quiet = real
+    else:
+        quiet = level(filtered(shot, SUPPRESSORS[way]))
+        if way == "blend":
+            lay(quiet, level(filtered(real, SUP_BLEND)), 0.0, 0.5)
+    fade(quiet, 0.001, len(quiet) / RATE * 0.5)
+    write_to_momentary(out, quiet, loudness - SUP_QUIETER)
+
+
+def build_shots(lib, out_dir, way, films):
     lead = 0.004
     for name, (close_file, low_file, far_file, seconds, low_level, ring, loudness) in SHOTS.items():
         close_path, low_path, far_path = (os.path.join(lib, f) for f in (close_file, low_file, far_file))
@@ -253,7 +338,30 @@ def build_shots(lib, out_dir):
                     shot[j] += far[j] * ring * rise * rise
             fade(shot, 0.002, seconds * 0.75)
             write_to_momentary(os.path.join(out_dir, "shot_%s_%d.wav" % (name, i + 1)), shot, loudness)
-            suppressed(close_path, start - lead, os.path.join(out_dir, "shot_%s_sup_%d.wav" % (name, i + 1)))
+            suppressed(shot, loudness, i, os.path.join(out_dir, "shot_%s_sup_%d.wav" % (name, i + 1)), way, films)
+
+
+def build_film_shots(films, lib, out_dir, way):
+    lead = 0.004
+    for name, (film, times, seconds, drive, low_file, low_level, far_file, ring, loudness) in FILM_SHOTS.items():
+        film = os.path.join(films, film + ".mp4")
+        if not os.path.exists(film):
+            print("skip shot_%s: %s is missing" % (name, os.path.basename(film)))
+            continue
+        low_path, far_path = os.path.join(lib, low_file), os.path.join(lib, far_file)
+        low_starts = clean_shots(low_path)
+        far_starts = clean_shots(far_path) if far_file else []
+        for i, about in enumerate(times):
+            shot = normal(film_shot(film, about, seconds, SHOT_EQ, lead), drive)
+            by_curve(shot, FILM_CURVES.get(name, []))
+            low = normal(decode(low_path, low_starts[i % len(low_starts)] - lead, 0.35, LOW_BAND))
+            lay(shot, fade(low, 0.001, 0.15), 0.0, low_level)
+            if far_file:
+                far = normal(decode(far_path, far_starts[i % len(far_starts)] - lead, seconds, "highpass=f=60"))
+                lay(shot, shaped(far, lambda t: min(t / TAIL_DUCK, 1.0) ** 2), 0.0, ring)
+            fade(shot, 0.002, seconds * 0.75)
+            write_to_momentary(os.path.join(out_dir, "shot_%s_%d.wav" % (name, i + 1)), shot, loudness)
+            suppressed(shot, loudness, i, os.path.join(out_dir, "shot_%s_sup_%d.wav" % (name, i + 1)), way, films)
 
 
 def clean_shots(path):
@@ -263,7 +371,7 @@ def clean_shots(path):
     return [t for t, x in zip(found, loud) if x > max(loud) * 0.6]
 
 
-def build_fifty(film_path, lib, out_dir):
+def build_fifty(film_path, lib, out_dir, way, films):
     lead = 0.004
     body_path, low_path = (os.path.join(lib, f) for f in FIFTY_BODY)
     body_starts, low_starts = clean_shots(body_path), clean_shots(low_path)
@@ -272,12 +380,7 @@ def build_fifty(film_path, lib, out_dir):
         near = decode(film_path, about - 0.1, 0.4)
         edge = next(k for k, x in enumerate(near) if abs(x) > peak(near) * 0.25) / RATE
         roar = normal(decode(film_path, about - 0.1 + edge - lead, FIFTY_SECONDS, "highpass=f=38,bass=g=4:f=110"))
-        for j in range(len(roar)):
-            t = j / RATE
-            for (t0, g0), (t1, g1) in zip(FIFTY_CURVE, FIFTY_CURVE[1:]):
-                if t <= t1:
-                    roar[j] *= g0 + (g1 - g0) * (t - t0) / (t1 - t0)
-                    break
+        by_curve(roar, FIFTY_CURVE)
         body = normal(decode(body_path, body_starts[i % len(body_starts)] - lead, 0.7, SHOT_EQ), SHOT_DRIVE)
         low = normal(decode(low_path, low_starts[i % len(low_starts)] - lead, 0.4, LOW_BAND))
         fade(body, 0.001, 0.5)
@@ -288,7 +391,7 @@ def build_fifty(film_path, lib, out_dir):
             roar[j] += low[j] * FIFTY_LOW
         fade(roar, 0.002, FIFTY_SECONDS * 0.6)
         write_to_momentary(os.path.join(out_dir, "shot_heavy_%d.wav" % (i + 1)), roar, FIFTY_LOUDNESS)
-        suppressed(body_path, body_starts[i % len(body_starts)] - lead, os.path.join(out_dir, "shot_heavy_sup_%d.wav" % (i + 1)))
+        suppressed(roar, FIFTY_LOUDNESS, i, os.path.join(out_dir, "shot_heavy_sup_%d.wav" % (i + 1)), way, films)
 
 
 def build_handling(sources, out_dir):
@@ -646,6 +749,8 @@ def main():
     ap.add_argument("--handling-guns", help="the folder of Gary's Handling Guns")
     ap.add_argument("--foley", help="the WAV folder of DailySounds' Real Foley SFX")
     ap.add_argument("--fifty", help="the DVIDS film of an M107 on a range; needs --firearms")
+    ap.add_argument("--range-films", help="a folder with the other DVIDS films, by the names they are downloaded with; needs --firearms")
+    ap.add_argument("--suppressor", choices=SUPPRESSORS, default="filter", help="how suppressed shots are made; the game has the first")
     ap.add_argument("--footsteps", help="the flac folder of Fantozzi's footsteps (the stone ones are used)")
     ap.add_argument("--pieces", help="the folder of rubberduck's 75 CC0 breaking / falling / hit sfx")
     ap.add_argument("--film-crashes", help="a folder with the Red Library Crashes recordings (flac); needs --film-glass")
@@ -655,9 +760,11 @@ def main():
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     if args.firearms:
-        build_shots(args.firearms, args.out)
+        build_shots(args.firearms, args.out, args.suppressor, args.range_films)
     if args.fifty and args.firearms:
-        build_fifty(args.fifty, args.firearms, args.out)
+        build_fifty(args.fifty, args.firearms, args.out, args.suppressor, args.range_films)
+    if args.range_films and args.firearms:
+        build_film_shots(args.range_films, args.firearms, args.out, args.suppressor)
     if args.footsteps:
         build_steps(args.footsteps, args.out)
     if args.pieces:

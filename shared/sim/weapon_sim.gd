@@ -127,7 +127,7 @@ static func spread_degrees(st: PlayerState, def: WeaponDef) -> float:
 	if not st.on_floor:
 		spread += def.spread_air
 	if st.lying():
-		spread *= 0.6
+		spread *= 0.6 * def.lying_spread
 	elif st.crouched and not st.sliding:
 		spread *= 0.8
 	return spread

@@ -1,0 +1,53 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Rook Rifle"
+slot_type = 0
+weapon_class = 0
+summary = "Three hits up close. Heavy rounds, and a shove with each."
+ammo_type = "7.62 mm"
+automatic = true
+rpm = 600.0
+mag_size = 30
+reserve = 90
+reload_time = 2.5
+equip_time = 0.5
+damage_near = 35.0
+damage_far = 23.0
+range_near = 18.0
+range_far = 75.0
+head_mult = 1.5
+muzzle_velocity = 600.0
+penetration = 0.75
+spread_hip = 2.5
+spread_ads = 0.11
+spread_move = 1.5
+spread_air = 3.4
+ads_time = 0.235
+ads_fov = 55.0
+ads_move_mult = 0.66
+move_mult = 0.98
+recoil_pitch = 0.92
+recoil_yaw = 0.4
+recoil_recover = 8.2
+kick_back = 0.06
+kick_up = 2.3
+body_size = Vector3(0.06, 0.104, 0.45)
+barrel_length = 0.33
+barrel_radius = 0.015
+stock_length = 0.24
+mag_dims = Vector3(0.036, 0.185, 0.078)
+mag_curve = 34.0
+stock_style = 2
+guard_style = 1
+receiver_style = 1
+color_body = Color(0.115, 0.115, 0.12, 1)
+color_accent = Color(0.82, 0.24, 0.16, 1)
+color_furniture = Color(0.265, 0.14, 0.085, 1)
+sound_set = "rifle_heavy"
+sound_pitch = 0.92
+sound_body = 0.65
+sound_tail = 0.3

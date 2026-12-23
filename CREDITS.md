@@ -46,6 +46,11 @@ Add a row to the table below for every file or pack that you did not make.
 | --- | --- | --- | --- |
 | `assets/audio/sfx/shot_*.wav` (all gunshots, plain and suppressed, except as below) | Still North Media: Ben Jaszczak et al., *The Free Firearm Sound Library* | CC0 1.0 | <https://opengameart.org/content/the-free-firearm-sound-library> |
 | `assets/audio/sfx/shot_heavy_*.wav` (the heavy rifle: four shots of a real .50, with a rifle from the library above mixed in close by) | U.S. Marine Corps video by Lance Cpl. Oscar Ocampo, *V28 M107 .50-Caliber Rifle Range* (DOD_111640193). The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement | Public domain | <https://www.dvidshub.net/video/1003081/v28-m107-50-caliber-rifle-range> |
+| `assets/audio/sfx/shot_carbine_short_*.wav` and `shot_pistol_heavy_*.wav` (the Swift and the Bison: an M4A1 and a .45 pistol) | U.S. Marine Corps video by Lance Cpl. Alexis B. Betances, *The 31st MEU's Force Reconnaissance Platoon Sends Rounds Down Range* (DOD_105856239). The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement | Public domain | <https://www.dvidshub.net/video/615204> |
+| `assets/audio/sfx/shot_rifle_heavy_*.wav` (the Rook: an M110A1) | U.S. Air Force video by Airman 1st Class Delanie Brown, *M110A1 Squad Designated Marksmanship Rifle range day B-Roll* (DOD_110419343). The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement | Public domain | <https://www.dvidshub.net/video/929446> |
+| `assets/audio/sfx/shot_rifle_long_*.wav` (the Kite: an M16A4) | U.S. Marine Corps video by Lance Cpl. Daniel Lobo, *India Company Table 2 Range* (DOD_103603126). The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement | Public domain | <https://www.dvidshub.net/video/480517> |
+| `assets/audio/sfx/shot_pdw_*.wav` (the Hornet: an MP5) | U.S. Army video by Pierre-Etienne Courtejoie, *Healthcare Soldier Shoots with MP5 and M11 in PSD postures* (DOD_102383734). The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement | Public domain | <https://www.dvidshub.net/video/400111> |
+| the same four sets: the thump under each, and the ring of the place after the two rifles | Still North Media, *The Free Firearm Sound Library* (as above) | CC0 1.0 | <https://opengameart.org/content/the-free-firearm-sound-library> |
 | `assets/audio/sfx/mag_out.wav`, `mag_in.wav`, `rack.wav` | zer0_sol, *Handgun Reload Sound Effect* | CC0 1.0 | <https://opengameart.org/content/handgun-reload-sound-effect> |
 | `assets/audio/sfx/pump.wav` | zer0_sol, *Shotgun Reload Sound Effects* | CC0 1.0 | <https://opengameart.org/content/shotgun-reload-sound-effects> |
 | `assets/audio/sfx/bolt.wav` | Sound effects by DailySounds (<https://dailysounds.org>), *Real Foley SFX* (Rifle Cocking) | CC BY 4.0 | <https://dailysounds.org> |
@@ -61,7 +66,10 @@ All of these were changed: cut to single events, mixed to one channel, faded,
 filtered and levelled. `tools/make_sfx.py` holds every step and the exact
 source file and time of each cut.
 
-Which real firearm each gun's shots were recorded from, as the library names
+The `shot_*_sup_*.wav` files are the same shots with their top rolled off and 6 dB
+quieter: how a gun sounds in the game with a suppressor on.
+
+Which real firearm each gun's shots were recorded from, as the library or the film names
 them. The guns in the game are fictional and are not models of these. Each has a
 recording of its own (two are of one shotgun, near and further away), and none
 is made to sound like something else by playing it faster or slower. (Each shot
@@ -70,10 +78,14 @@ does vary by up to 4%, so that repeats do not sound alike.)
 | Gun | Sound set | Recording |
 | --- | --- | --- |
 | Kestrel Carbine | `carbine` | AR-15, 5.56x45 |
+| Swift Carbine | `carbine_short` | M4A1, 5.56x45 (film) |
 | Shrike Burst Rifle | `burst` | Savage Model 10, .300 Blackout |
+| Rook Rifle | `rifle_heavy` | M110A1, 7.62x51 (film) |
 | Heron Battle Rifle | `battle` | Norinco SKS, 7.62x39 |
+| Kite Rifle | `rifle_long` | M16A4, 5.56x45 (film) |
 | Wasp SMG | `smg` | Carl Gustav M45, 9 mm |
 | Cicada SMG | `smg_fast` | PPSh, 7.62x25 Tokarev |
+| Hornet PDW | `pdw` | MP5, 9 mm (film) |
 | Longreach DMR | `dmr` | Tikka T3, .30-06 |
 | Merlin Scout Rifle | `scout` | Marlin 336, .30-30 |
 | Goshawk Bolt Rifle | `bolt` | Mosin Nagant, 7.62x54 |
@@ -85,12 +97,15 @@ does vary by up to 4%, so that repeats do not sound alike.)
 | Badger LMG | `lmg` | AK-47, 7.62x39 |
 | Locust LMG | `lmg_light` | Winchester Model 1894, .32 Special |
 | Pocket Nine | `pistol` | Walther PPQ, 9 mm |
+| Bison .50 | `pistol_heavy` | M45A1, .45 (film) |
 | Gnat Machine Pistol | `mpistol` | Bersa, .380 |
 | Nettle Pocket Shotgun | `shotgun_short` | Mossberg Model 190 from further away, 12 gauge |
 | Ridgeback Revolver | `revolver` | Smith & Wesson 642, .38 Special |
 
-The thump under the Condor and the Ridgeback comes from the Mosin Nagant, under the
-Shrike from the AR-15 and under the Gorse from the Benelli Nova.
+The thump under the Condor, the Ridgeback and the Bison comes from the Mosin Nagant,
+under the Shrike, the Swift and the Kite from the AR-15, under the Rook from the
+Tikka T3, under the Hornet from the Carl Gustav and under the Gorse from the Benelli
+Nova.
 
 A note on the firearm library's licence: its own website is no longer online.
 The CC0 terms above are as given on its OpenGameArt page, which was posted by

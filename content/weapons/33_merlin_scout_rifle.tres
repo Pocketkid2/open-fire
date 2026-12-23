@@ -50,5 +50,4 @@ sound_set = "scout"
 sound_pitch = 0.95
 sound_body = 0.65
 sound_tail = 0.45
-attach_slots = 3
 attach_default = PackedStringArray("Ranger Scope")

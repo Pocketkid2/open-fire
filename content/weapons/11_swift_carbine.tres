@@ -1,0 +1,50 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Swift Carbine"
+slot_type = 0
+weapon_class = 0
+summary = "Short and fast. Wins up close, climbs hard, fades early."
+ammo_type = "5.56 mm"
+automatic = true
+rpm = 820.0
+mag_size = 25
+reserve = 125
+reload_time = 2.1
+equip_time = 0.38
+damage_near = 26.0
+damage_far = 16.0
+range_near = 18.0
+range_far = 60.0
+head_mult = 1.5
+muzzle_velocity = 590.0
+penetration = 0.5
+spread_hip = 1.8
+spread_ads = 0.13
+spread_move = 1.0
+spread_air = 2.8
+ads_time = 0.17
+ads_fov = 57.0
+ads_move_mult = 0.76
+move_mult = 1.02
+recoil_pitch = 0.74
+recoil_yaw = 0.42
+recoil_recover = 9.5
+kick_back = 0.048
+kick_up = 1.9
+body_size = Vector3(0.056, 0.1, 0.4)
+barrel_length = 0.215
+stock_length = 0.2
+mag_dims = Vector3(0.034, 0.145, 0.072)
+mag_curve = 18.0
+stock_style = 1
+color_body = Color(0.2, 0.21, 0.225, 1)
+color_accent = Color(0.32, 0.68, 0.95, 1)
+color_furniture = Color(0.12, 0.125, 0.135, 1)
+sound_set = "carbine_short"
+sound_pitch = 1.12
+sound_body = 0.5
+sound_tail = 0.22

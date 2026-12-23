@@ -190,7 +190,7 @@ func shot_name(def: WeaponDef) -> String:
 
 ## How much louder than a synthesized shot to play `def`'s shot.
 func shot_gain(def: WeaponDef) -> float:
-	return RECORDED_SHOT_DB if not def.suppressed and _recorded.has("shot_" + def.sound_set) else 0.0
+	return RECORDED_SHOT_DB if _recorded.has(shot_name(def)) else 0.0
 
 
 ## The sound of working `def`'s action by hand: chambering after an empty

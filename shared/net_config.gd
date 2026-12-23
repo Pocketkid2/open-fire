@@ -3,7 +3,7 @@ extends RefCounted
 ## Constants shared by client and server. Changing any of these changes the wire
 ## protocol or the simulation, so bump PROTOCOL_VERSION when you do.
 
-const PROTOCOL_VERSION := 11
+const PROTOCOL_VERSION := 12
 
 ## Simulation rate. The engine's physics tick is forced to this at startup.
 const TICK_RATE := 60
