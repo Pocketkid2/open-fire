@@ -100,7 +100,7 @@ does vary by up to 4%, so that repeats do not sound alike.)
 | Badger LMG | `lmg` | AK-47, 7.62x39 |
 | Locust LMG | `lmg_light` | Winchester Model 1894, .32 Special |
 | Pocket Nine | `pistol` | Walther PPQ, 9 mm |
-| Bison .50 | `pistol_heavy` | M45A1, .45 (film) |
+| Bison .50 | `pistol_heavy` | M45A1, .45 (film), with Mossberg Model 190, 12 gauge |
 | Gnat Machine Pistol | `mpistol` | Bersa, .380 |
 | Nettle Pocket Shotgun | `shotgun_short` | Mossberg Model 190 from further away, 12 gauge |
 | Ridgeback Revolver | `revolver` | Smith & Wesson 642, .38 Special |

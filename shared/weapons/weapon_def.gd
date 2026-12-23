@@ -141,7 +141,7 @@ extends Resource
 @export var mag_curve := 0.0
 @export_enum("Fixed", "Adjustable", "Skeleton", "Thumbhole", "Wire") var stock_style := 0
 @export_enum("Slotted", "Smooth", "Vented") var guard_style := 0
-@export_enum("Flat top", "Stepped", "Boxy") var receiver_style := 0
+@export_enum("Flat top", "Stepped", "Boxy", "Slab pistol") var receiver_style := 0
 @export var color_body := Color(0.17, 0.18, 0.2)
 @export var color_accent := Color(0.85, 0.5, 0.2)
 ## Grip, stock and handguard. Left see-through they are a darker shade of the body.

@@ -121,8 +121,15 @@ FILM_SHOTS = {
     "rifle_long": ("DOD_103603126", [126.83, 187.33, 118.89], 1.2, 2.2, "AR-15/D_32P.wav", 0.32, "AR-15/D_24P.wav", 0.40, -18.0),
     # An MP5 on an indoor range.
     "pdw": ("DOD_102383734", [35.09, 117.97, 115.17], 0.62, 1.5, "Carl Gustav M45/G_31P.wav", 0.26, "", 0.0, -19.0),
-    # An M45A1, which is a .45 pistol.
-    "pistol_heavy": ("DOD_105856239", [74.20, 81.42, 89.40, 91.80], 1.2, 1.7, "Mosin Nagant/M_26P.wav", 0.40, "", 0.0, -17.5),
+    # An M45A1, which is a .45 pistol. The crack is its own; the rest see FILM_BOOM.
+    "pistol_heavy": ("DOD_105856239", [74.20, 81.42, 89.40, 91.80], 1.9, 1.7, "Mosin Nagant/M_26P.wav", 1.9, "Nova/O_17P.wav", 0.60, -14.0),
+}
+# A pistol for rounds as big as a thumb booms where a .45 snaps. Nobody has a clean
+# recording of one to give away, so a 12 gauge shotgun goes under the crack.
+# set name -> (shotgun, how much of it, what is done to it, how long the thump lasts,
+#              what is done to the crack in place of SHOT_EQ)
+FILM_BOOM = {
+    "pistol_heavy": ("Mossberg/N_26P.wav", 1.6, "highpass=f=36,bass=g=8:f=130,lowpass=f=1000", 0.36, "highpass=f=40,bass=g=8:f=160,equalizer=f=1200:t=o:w=2.4:g=-9"),
 }
 # How loud to play the film at each moment: (seconds, gain). These cameras turned
 # themselves down for the bang and up again for what follows it, which leaves the
@@ -354,10 +361,16 @@ def build_film_shots(films, lib, out_dir, way):
         low_starts = clean_shots(low_path)
         far_starts = clean_shots(far_path) if far_file else []
         for i, about in enumerate(times):
-            shot = normal(film_shot(film, about, seconds, SHOT_EQ, lead), drive)
+            boom_file, boom_level, boom_eq, thump, eq = FILM_BOOM.get(name, ("", 0.0, "", 0.15, SHOT_EQ))
+            shot = normal(film_shot(film, about, seconds, eq, lead), drive)
             by_curve(shot, FILM_CURVES.get(name, []))
-            low = normal(decode(low_path, low_starts[i % len(low_starts)] - lead, 0.35, LOW_BAND))
-            lay(shot, fade(low, 0.001, 0.15), 0.0, low_level)
+            if boom_file:
+                boom_path = os.path.join(lib, boom_file)
+                boom_starts = clean_shots(boom_path)
+                boom = normal(decode(boom_path, boom_starts[i % len(boom_starts)] - lead, 0.8, boom_eq), SHOT_DRIVE)
+                lay(shot, fade(boom, 0.001, 0.6), 0.0, boom_level)
+            low = normal(decode(low_path, low_starts[i % len(low_starts)] - lead, 0.2 + thump, LOW_BAND))
+            lay(shot, fade(low, 0.001, thump), 0.0, low_level)
             if far_file:
                 far = normal(decode(far_path, far_starts[i % len(far_starts)] - lead, seconds, "highpass=f=60"))
                 lay(shot, shaped(far, lambda t: min(t / TAIL_DUCK, 1.0) ** 2), 0.0, ring)

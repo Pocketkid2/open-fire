@@ -24,6 +24,17 @@ const SUPPORT_REACH := 0.3
 ## How far through its bob the gun is behind the head, in radians.
 const BOB_BEHIND := 0.35
 
+## How far behind the grip the eye is when aiming. With the cheek on a stock it is
+## right behind the receiver, so that none of the stock is in view: on a gun that
+## breaks open, where the stock begins sooner, closer still. What has no stock is
+## held out at arm's length.
+const EYE_STOCK := 0.14
+const EYE_BREAK := 0.1
+const EYE_HAND := 0.46
+## The distance at which the motions of the gun were tuned. Closer to the eye they
+## are that much smaller, so that they look the same.
+const EYE_TUNED := 0.4
+
 ## How thick our own arms are, and how far their top is above the hand's hold.
 ## They are the figure's arms (CharacterModel.ARM_WIDTH) at two thirds of the
 ## size, because they are held half a metre from the eye, in the way.
@@ -128,9 +139,8 @@ func set_weapon(p_def: WeaponDef) -> void:
 	_melee = def.is_melee()
 	_swing_t = 0.0
 	_sight_height = gun.get_meta("sight_height", def.body_size.y)
-	# Aiming puts the sight line on the camera axis. Short guns sit closer.
-	var back := 0.4 if def.stock_length > 0.0 else 0.46
-	_ads_pos = Vector3(0.0, -_sight_height, -back)
+	# Aiming puts the sight line on the camera axis.
+	_ads_pos = Vector3(0.0, -_sight_height, -eye_distance(def))
 	_build_arms()
 	_reload = null
 	if gun.get_node_or_null("Mag") != null and _left_arm != null:
@@ -140,6 +150,13 @@ func set_weapon(p_def: WeaponDef) -> void:
 	_no_shadows(gun)
 	_kick_pos.reset()
 	_kick_rot.reset()
+
+
+## From the eye to the grip with the sights up.
+static func eye_distance(p_def: WeaponDef) -> float:
+	if p_def.stock_length <= 0.0:
+		return EYE_HAND
+	return EYE_BREAK if p_def.mag_kind() == WeaponDef.MAG_BREAK else EYE_STOCK
 
 
 func _build_arms() -> void:
@@ -372,7 +389,8 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 	_hold_pos = Vector3.ZERO
 	_hold_rot = Vector3.ZERO
 	_pose_hands(st)
-	pos += _hold_pos
+	var close := lerpf(1.0, minf(-_ads_pos.z / EYE_TUNED, 1.0), aim)
+	pos += _hold_pos * close
 	rot += _hold_rot
 	if _left_arm != null:
 		_left_arm.visible = _vault < 0.25
@@ -434,8 +452,7 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 		_stab_arm.visible = false
 
 	var carried := _drift.pos + bob + Vector3(0.0, _land.pos.y, 0.0)
-	pos += carried
-	pos += Vector3(_kick_pos.pos.x, _kick_pos.pos.y, _kick_pos.pos.z)
+	pos += (carried + Vector3(_kick_pos.pos.x, _kick_pos.pos.y, _kick_pos.pos.z)) * close
 	rot += Vector3(_sway.pos.x, _sway.pos.y, _sway.pos.z) * 0.05
 	rot += Vector3(_kick_rot.pos.x, _kick_rot.pos.y, _kick_rot.pos.z)
 	rot.x += _land.pos.y * 0.9

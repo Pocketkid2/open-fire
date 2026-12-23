@@ -705,21 +705,24 @@ func _test_loadout_page() -> void:
 	Settings.set_mods(rifle, WeaponDB.with_mod(0, AttachmentDef.SLOT_SIGHT, (WeaponDB.options(WeaponDB.get_def(rifle), AttachmentDef.SLOT_SIGHT)[-1] as AttachmentDef).index))
 	panel._show_slot(0)
 	panel._choose(rifle)
-	check(sights.visible and sights._state.aim_t == 0.0, "another gun is at the hip to begin with")
-	for i in 60:
-		sights._process(1.0 / 30.0)
-	var through := WeaponDB.get_def(rifle, Settings.mods_for(rifle))
-	check(sights._gun.def == through and sights._gun.scope_t == 1.0 and near(sights._camera.fov, through.ads_fov * Settings.fov / 80.0, 0.001), "then its sights come up, with the zoom they have in a match")
-	sights.enlarge()
 	for i in 2:
 		await process_frame
-	check(sights._large != null and sights._viewport.size.y > 600, "a click shows that larger (%d dots high)" % sights._viewport.size.y)
-	var esc := InputEventAction.new()
-	esc.action = "ui_cancel"
-	esc.pressed = true
-	view.push_input(esc)
-	await process_frame
-	check(sights._cover == null and view.is_input_handled(), "Esc puts it away, and does nothing else")
+	var through := WeaponDB.get_def(rifle, Settings.mods_for(rifle))
+	check(sights.visible and sights._def == through and sights._scope.visible and sights._scope.sight == through.sight, "the sights of the gun shown are pictured beside it, a scope as the view through it")
+	Settings.set_mods(rifle, 0)
+	panel._choose(rifle)
+	for i in 2:
+		await process_frame
+	var pistol_fov := 0.0
+	var iron_fov := sights._camera.fov
+	check(not sights._scope.visible and sights._viewport.size.y >= int(SightPreview.SIZE.y), "without one, the gun's own sights close up")
+	panel._show_slot(1)
+	panel._choose(WeaponDB.sidearms[0])
+	pistol_fov = sights._camera.fov
+	check(iron_fov < 30.0 and pistol_fov < iron_fov, "as near as the picture needs them (%.0f and %.0f degrees)" % [iron_fov, pistol_fov])
+	for i in 3:
+		await process_frame
+	check(sights._viewport.render_target_update_mode != SubViewport.UPDATE_ALWAYS and not sights.is_processing(), "and it is a still picture, which costs nothing once it is taken")
 	panel._show_slot(LoadoutPanel.MELEE)
 	check(not sights.visible, "there is none for a knife")
 	view.queue_free()
@@ -4406,6 +4409,30 @@ func _test_gun_sounds() -> void:
 	check(late.is_empty(), "a bolt or pump has been worked by the time the gun can fire again %s" % [late])
 
 
+## With the sights up the eye is so close that no part of a stock is in view.
+func _check_stock_hidden() -> void:
+	var seen: PackedStringArray = []
+	var stocks := 0
+	for id: int in WeaponDB.primaries:
+		var def := WeaponDB.get_def(id)
+		var gun := GunBuilder.build(def)
+		var eye := Viewmodel.eye_distance(def)
+		var line: float = gun.get_meta("sight_height")
+		var half := tan(deg_to_rad(def.ads_fov) * 0.5)
+		var mesh := (gun.get_child(0) as MeshInstance3D).mesh
+		var worst := 0.0
+		for v: Vector3 in mesh.get_faces():
+			if v.z > 0.12:
+				stocks += 1
+			# Behind the receiver, and far enough ahead of the eye to be drawn.
+			if v.z > 0.088 and v.z < eye - 0.03:
+				worst = maxf(worst, half * (eye - v.z) - (line - v.y))
+		if worst > 0.0:
+			seen.append("%s %.3f" % [def.display_name, worst])
+		gun.free()
+	check(stocks > 1000 and seen.is_empty(), "with the sights up no stock is in view %s" % [seen])
+
+
 ## Which gun takes which sight, and that each can be looked through.
 func _test_sights() -> void:
 	print("sights")
@@ -4439,13 +4466,14 @@ func _test_sights() -> void:
 			if att.scope_overlay:
 				near_eye = near_eye and z + att.length * 0.5 * GunBuilder.OPTIC_SIZE < GunBuilder.EYEPIECE_Z
 			else:
-				near_eye = near_eye and z > -0.07 and (z < 0.0 or gun.stock_length <= 0.0)
+				near_eye = near_eye and z > -0.11 and (z < 0.0 or gun.stock_length <= 0.0)
 		takes[gun.display_name] = names
 		if gun.stock_length > 0.0:
 			smallest = mini(smallest, names.size())
 	check(smallest >= 6, "every gun with a stock has a choice of sights (%d at least)" % smallest)
 	check(centred, "each of them puts the eye just above the gun")
-	check(near_eye, "and stands on the rail over the trigger, close to the eye")
+	check(near_eye, "and stands on the rail close to the eye")
+	_check_stock_hidden()
 	check(stronger, "every sight brings things a little closer than the gun does without")
 	check(takes["Nettle Pocket Shotgun"] == PackedStringArray(["Reflex Sight", "Micro Dot"]) and takes["Pocket Nine"] == takes["Nettle Pocket Shotgun"], "what is held in the hand takes only the small ones")
 	check(not takes["Wasp SMG"].has("Ranger Scope") and takes["Wasp SMG"].has("Prism Sight") and takes["Kestrel Carbine"].has("Field Scope") and not takes["Kestrel Carbine"].has("Summit Scope") and takes["Condor Heavy Rifle"].has("Summit Scope"), "and the bigger the scope, the longer the rifle it fits")
