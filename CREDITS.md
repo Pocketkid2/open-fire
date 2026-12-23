@@ -50,7 +50,8 @@ Add a row to the table below for every file or pack that you did not make.
 | `assets/audio/sfx/shot_rifle_heavy_*.wav` (the Rook: an M110A1) | U.S. Air Force video by Airman 1st Class Delanie Brown, *M110A1 Squad Designated Marksmanship Rifle range day B-Roll* (DOD_110419343). The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement | Public domain | <https://www.dvidshub.net/video/929446> |
 | `assets/audio/sfx/shot_rifle_long_*.wav` (the Kite: an M16A4) | U.S. Marine Corps video by Lance Cpl. Daniel Lobo, *India Company Table 2 Range* (DOD_103603126). The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement | Public domain | <https://www.dvidshub.net/video/480517> |
 | `assets/audio/sfx/shot_pdw_*.wav` (the Hornet: an MP5) | U.S. Army video by Pierre-Etienne Courtejoie, *Healthcare Soldier Shoots with MP5 and M11 in PSD postures* (DOD_102383734). The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement | Public domain | <https://www.dvidshub.net/video/400111> |
-| the same four sets: the thump under each, and the ring of the place after the two rifles | Still North Media, *The Free Firearm Sound Library* (as above) | CC0 1.0 | <https://opengameart.org/content/the-free-firearm-sound-library> |
+| `assets/audio/sfx/shot_*_sup_*.wav` (every suppressed shot: the crack on top, from a 7.62 mm rifle with a suppressor on) | U.S. Marine Corps video by Sgt. Trent A. Henry and Cpl. Joseph Helms, *B-Roll: Advanced Sniper Course 25-2* (DOD_111291052). The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement | Public domain | <https://www.dvidshub.net/video/976762> |
+| the four sets before that: the thump under each, and the ring of the place after the two rifles | Still North Media, *The Free Firearm Sound Library* (as above) | CC0 1.0 | <https://opengameart.org/content/the-free-firearm-sound-library> |
 | `assets/audio/sfx/mag_out.wav`, `mag_in.wav`, `rack.wav` | zer0_sol, *Handgun Reload Sound Effect* | CC0 1.0 | <https://opengameart.org/content/handgun-reload-sound-effect> |
 | `assets/audio/sfx/pump.wav` | zer0_sol, *Shotgun Reload Sound Effects* | CC0 1.0 | <https://opengameart.org/content/shotgun-reload-sound-effects> |
 | `assets/audio/sfx/bolt.wav` | Sound effects by DailySounds (<https://dailysounds.org>), *Real Foley SFX* (Rifle Cocking) | CC BY 4.0 | <https://dailysounds.org> |
@@ -66,8 +67,9 @@ All of these were changed: cut to single events, mixed to one channel, faded,
 filtered and levelled. `tools/make_sfx.py` holds every step and the exact
 source file and time of each cut.
 
-The `shot_*_sup_*.wav` files are the same shots with their top rolled off and 6 dB
-quieter: how a gun sounds in the game with a suppressor on.
+The `shot_*_sup_*.wav` files are how a gun sounds in the game with a suppressor on:
+its own shot with the top rolled off, the crack of a real suppressed rifle in place
+of that top, and 6 dB quieter in all.
 
 Which real firearm each gun's shots were recorded from, as the library or the film names
 them. The guns in the game are fictional and are not models of these. Each has a

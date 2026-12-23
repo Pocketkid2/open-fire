@@ -34,9 +34,11 @@ the same way.
 
 Suppressed shots ("_sup"). A suppressor does not take the sound of a shot away,
 it takes the edge off it: the whole shot is still there, as long as before, but
-duller and quieter. So each is the finished shot with its top rolled off.
---suppressor picks another way of making them, to compare; with "real" and
-"blend" they come from, or have mixed in, a film of a rifle that has one on.
+duller and quieter. So each is the finished shot with its top rolled off, and in
+place of that top the crack of a real rifle with a suppressor on, out of one of
+the films (which --range-films therefore has to hold). --suppressor picks another
+way of making them, to compare: "filter" and "deep" only roll off the top, and
+"real" is the filmed rifle alone.
 
 Blasts and windows are built up in layers the way film sound is: an old
 recording of the real thing for the body, and under and over it whatever the
@@ -96,10 +98,10 @@ SHOT_EQ = "highpass=f=40,bass=g=3:f=120,treble=g=3:f=5000"
 
 # Suppressed shots: way of making them -> what is done to the finished shot.
 SUPPRESSORS = {
+    "blend": "highpass=f=55,lowpass=f=1300",
     "filter": "highpass=f=55,lowpass=f=1700",
     "deep": "highpass=f=45,lowpass=f=700",
     "real": "",
-    "blend": "highpass=f=55,lowpass=f=1300",
 }
 SUP_QUIETER = 6.0  # LU below the same gun without one
 # A 7.62 mm rifle with a suppressor on, and where its shots lie in the film.
@@ -750,7 +752,7 @@ def main():
     ap.add_argument("--foley", help="the WAV folder of DailySounds' Real Foley SFX")
     ap.add_argument("--fifty", help="the DVIDS film of an M107 on a range; needs --firearms")
     ap.add_argument("--range-films", help="a folder with the other DVIDS films, by the names they are downloaded with; needs --firearms")
-    ap.add_argument("--suppressor", choices=SUPPRESSORS, default="filter", help="how suppressed shots are made; the game has the first")
+    ap.add_argument("--suppressor", choices=SUPPRESSORS, default="blend", help="how suppressed shots are made; the game has the first")
     ap.add_argument("--footsteps", help="the flac folder of Fantozzi's footsteps (the stone ones are used)")
     ap.add_argument("--pieces", help="the folder of rubberduck's 75 CC0 breaking / falling / hit sfx")
     ap.add_argument("--film-crashes", help="a folder with the Red Library Crashes recordings (flac); needs --film-glass")
