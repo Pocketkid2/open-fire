@@ -2578,13 +2578,16 @@ func _test_jump() -> void:
 	PlayerSim.step(st, c, _probe, DT, 0, [])
 	var apex := 0.0
 	var air_ticks := 1
+	var down := 0.0
 	while not st.on_floor and air_ticks < 200:
+		down = -st.vel.y
 		run(st, 1, 0, 0, InputCmd.JUMP)
 		apex = maxf(apex, st.pos.y)
 		air_ticks += 1
 	var expect := PlayerMotor.JUMP_SPEED * PlayerMotor.JUMP_SPEED / (2.0 * PlayerMotor.GRAVITY)
 	check(near(apex, expect, 0.08), "jump apex %.2f m (expect %.2f)" % [apex, expect])
 	check(near(st.pos.y, 0.0, 0.02), "lands back on the ground")
+	check(down > 5.0 and down < GameClient.HEARD_LANDING, "too softly to be heard (%.1f m/s, heard from %.1f)" % [down, GameClient.HEARD_LANDING])
 	run(st, 20, 0, 0, InputCmd.JUMP)
 	check(st.on_floor, "holding jump does not bunny-hop")
 	# Jump onto a 1 m crate.

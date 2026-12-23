@@ -25,6 +25,9 @@ const DT := NetConfig.TICK_DT
 const TICK_RATE := NetConfig.TICK_RATE
 const CONNECT_TIMEOUT := 8.0
 const MAX_PENDING := 90
+## Coming down slower than this makes no sound: jumps and vaults are silent from
+## start to finish, and only a real drop is heard.
+const HEARD_LANDING := PlayerMotor.JUMP_SPEED + 0.5
 ## Metres the player covers with each step. The view, the gun in hand and the
 ## sound of the foot coming down all go by this.
 const STEP_LENGTH := 2.3
@@ -631,24 +634,19 @@ func _after_tick(cmd: InputCmd) -> void:
 		sfx.play("dry", -8.0)
 
 	if prev.on_floor and not st.on_floor and st.vel.y > 3.0:
-		sfx.play("jump", -20.0)
 		if view:
 			view.viewmodel.on_jump()
 	elif not prev.on_floor and st.on_floor and (prev.mantle_left <= 0.0 or prev.vaulting):
 		var speed := maxf(-prev.vel.y, 0.0)
 		if speed > 2.0 or prev.vaulting:
-			sfx.play("land", clampf(-20.0 + speed * 1.4, -20.0, -4.0))
+			if speed > HEARD_LANDING:
+				sfx.play("land", minf(-20.0 + speed * 1.4, -4.0))
 			if view:
 				view.on_land(speed)
 	if st.sliding and not prev.sliding:
 		sfx.play("slide", -18.0)
-	if st.mantle_left > 0.0 and prev.mantle_left <= 0.0:
-		if st.vaulting:
-			# A hand slapped down on the ledge, a little brighter than a climb.
-			stat_vaults += 1
-			sfx.play("mantle", -8.0, randf_range(1.12, 1.24))
-		else:
-			sfx.play("mantle", -8.0)
+	if st.vaulting and st.mantle_left > 0.0 and prev.mantle_left <= 0.0:
+		stat_vaults += 1
 	if st.slot != prev.slot:
 		sfx.play("equip", -6.0)
 
