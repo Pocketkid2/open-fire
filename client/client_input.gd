@@ -30,10 +30,11 @@ var autopilot: Autopilot
 ## getting up.
 var _crouch_on := false
 var _prone_on := false
-## What is in hand (PlayerState.slot), for the scroll wheel to go on from. It stops
-## at the guns and the knife and passes over the grenade. And which way
-## it was turned since the last tick: 1 to the next, -1 to the one before.
+## What is in hand (PlayerState.slot), for the scroll wheel to go on from, and
+## whether there is a grenade for it to stop at. And which way it was turned
+## since the last tick: 1 to the next, -1 to the one before.
 var slot := 0
+var has_grenade := false
 var _wheel := 0
 var _wheel_msec := 0
 
@@ -163,6 +164,17 @@ func stance(held: int, pressed: int) -> int:
 	return out
 
 
+## The slot the wheel was turned to, among those it goes through. From one that
+## is not among them it goes to the nearer end.
+func _wheel_to() -> int:
+	var stops := Settings.wheel_slots
+	if stops > PlayerState.SLOT_GRENADE and not has_grenade:
+		stops = PlayerState.SLOT_GRENADE
+	if slot >= stops:
+		return 0 if _wheel > 0 else stops - 1
+	return posmod(slot + _wheel, stops)
+
+
 func sample(seq: int, render_tick: float) -> InputCmd:
 	var cmd := InputCmd.new()
 	cmd.seq = seq
@@ -201,7 +213,7 @@ func sample(seq: int, render_tick: float) -> InputCmd:
 		if Input.is_action_pressed("melee"):
 			b |= InputCmd.MELEE
 		if _wheel != 0:
-			b |= [InputCmd.SLOT_A, InputCmd.SLOT_B, InputCmd.SLOT_C][posmod(slot + _wheel, 4 if slot == PlayerState.SLOT_GRENADE else 3)]
+			b |= [InputCmd.SLOT_A, InputCmd.SLOT_B, InputCmd.SLOT_C, InputCmd.SLOT_D][_wheel_to()]
 		var held := 0
 		var pressed := 0
 		for key: Array in [["crouch", InputCmd.CROUCH], ["prone", InputCmd.PRONE], ["jump", InputCmd.JUMP], ["sprint", InputCmd.SPRINT]]:

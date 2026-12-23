@@ -509,6 +509,7 @@ func _physics_process(_delta: float) -> void:
 
 	_seq += 1
 	input.slot = state.slot
+	input.has_grenade = state.grenades > 0
 	var cmd := input.sample(_seq, maxf(render_tick, 0.0))
 	prev_state.copy_from(state)
 	prev_steps = steps

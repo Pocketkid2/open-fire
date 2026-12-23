@@ -95,6 +95,8 @@ func _controls() -> Control:
 			UiKit.choice(["Hold", "Toggle"], func() -> int: return int(Settings.crouch_toggle), func(i: int) -> void: Settings.crouch_toggle = i == 1)),
 		UiKit.option("Lie down", "The same for lying down.",
 			UiKit.choice(["Hold", "Toggle"], func() -> int: return int(Settings.prone_toggle), func(i: int) -> void: Settings.prone_toggle = i == 1)),
+		UiKit.option("Scroll wheel", "What it changes between: your two guns, those and your melee weapon, or grenades as well.",
+			UiKit.choice(["Guns", "+ Melee", "+ Grenade"], func() -> int: return Settings.wheel_slots - 2, func(i: int) -> void: Settings.wheel_slots = i + 2)),
 	])
 	var keys := GridContainer.new()
 	keys.columns = 4

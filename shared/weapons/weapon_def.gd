@@ -195,6 +195,7 @@ const EFFECT_FIRE := 3
 const CONTACT_BOUNCES := 0
 const CONTACT_GOES_OFF := 1
 const CONTACT_STICKS := 2
+const ARM_REACH := 1.0
 const BLADE_KNIFE := 0
 const BLADE_HOOK := 1
 const BLADE_SPIKE := 2
@@ -233,6 +234,13 @@ func mag_kind() -> int:
 
 func shot_interval() -> float:
 	return 60.0 / rpm
+
+
+## How far a melee weapon stands out from the hand, in metres. Its size follows
+## its reach: an arm's length of that is the arm, half of the rest is the weapon,
+## and the other half is extra, to make it easier to hit with.
+func tool_length() -> float:
+	return (reach - ARM_REACH) * 0.5
 
 
 func is_melee() -> bool:

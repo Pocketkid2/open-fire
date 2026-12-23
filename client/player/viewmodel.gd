@@ -99,6 +99,10 @@ const POINT_TIME := 1.0
 const SLIDE_TIME := 0.055
 const RIGHT_REST := Vector3(0.0, -0.055, 0.035)
 const RIGHT_TURN := Vector3(0.593, 0.384, 0.0)
+## The same with a melee weapon: closer to its own line, so that the back of the
+## handle stays inside the fist.
+const FIST_REST := Vector3(0.0, -0.03, 0.02)
+const FIST_TURN := Vector3(0.35, 0.3, 0.0)
 
 
 func set_weapon(p_def: WeaponDef) -> void:
@@ -145,8 +149,8 @@ func _build_arms() -> void:
 	var cloth := CharacterModel.sleeve_material()
 	# Right arm: from the grip back towards the shoulder.
 	_right_arm = Node3D.new()
-	_right_arm.position = RIGHT_REST
-	_right_arm.rotation = RIGHT_TURN
+	_right_arm.position = FIST_REST if _melee else RIGHT_REST
+	_right_arm.rotation = FIST_TURN if _melee else RIGHT_TURN
 	_arm_mesh(_right_arm, cloth, 1.0 if _melee else 0.75, _melee)
 	gun.add_child(_right_arm)
 	if _melee:
@@ -371,18 +375,19 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 		_left_arm.visible = _vault < 0.25
 
 	if _melee:
-		# Held low to the right, point up and in; a swing cuts across the view.
-		pos += Vector3(0.05, -0.02, 0.06)
-		rot += Vector3(deg_to_rad(16.0), deg_to_rad(20.0), deg_to_rad(-12.0)) * (1.0 - sprint)
+		# Held to the right, standing up beside the crosshair and not in front of
+		# it; a swing cuts across the view.
+		pos += Vector3(0.08, -0.02, 0.06)
+		rot += Vector3(deg_to_rad(34.0), deg_to_rad(10.0), deg_to_rad(-12.0)) * (1.0 - sprint)
 		var chops := def.blade >= WeaponDef.BLADE_HATCHET
 		if chops:
 			# Heavy at the far end, so that is up.
-			rot += Vector3(deg_to_rad(38.0), 0.0, 0.0) * (1.0 - sprint)
+			rot += Vector3(deg_to_rad(20.0), 0.0, 0.0) * (1.0 - sprint)
 		# Something that takes a moment to land is drawn back first.
 		if def.windup > 0.0 and st.cooldown > _last_cooldown + 0.05:
 			_swing_t = SWING_TIME + def.windup
 		_last_cooldown = st.cooldown
-		_right_arm.rotation = RIGHT_TURN
+		_right_arm.rotation = FIST_TURN
 		if _swing_t > 0.0:
 			_swing_t = maxf(_swing_t - delta, 0.0)
 			var back := smoothstep(0.0, 1.0, 1.0 - (_swing_t - SWING_TIME) / def.windup) if _swing_t > SWING_TIME else 0.0
@@ -394,16 +399,16 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 				# Up over the shoulder and down through the middle of the view.
 				var down := smoothstep(0.0, 0.35, u) * (1.0 - smoothstep(0.55, 1.0, u))
 				pos += Vector3(0.0, 0.15, 0.06) * back + Vector3(-0.17, -0.02, -0.24) * down
-				rot += Vector3(0.7, 0.1, -0.1) * back + Vector3(-1.2, 0.1, 0.12) * down
+				rot += Vector3(0.7, 0.1, -0.1) * back + Vector3(-0.72, 0.1, 0.12) * down
 			elif def.blade == WeaponDef.BLADE_SPIKE:
 				# Straight in and straight out again.
 				var thrust := smoothstep(0.0, 0.25, u) * (1.0 - smoothstep(0.4, 1.0, u))
 				pos += Vector3(-0.17, 0.05, -0.3) * thrust
-				rot += Vector3(-0.2, -0.28, 0.25) * thrust
+				rot += Vector3(-0.2, -0.05, 0.25) * thrust
 			else:
 				var across := smoothstep(0.05, 0.6, u) * out
 				pos += Vector3(0.09, 0.03, 0.06) * back + Vector3(-0.3 * across + 0.05 * out, 0.05 * out, -0.2 * out)
-				rot += Vector3(0.0, -0.45, -0.2) * back + Vector3(-0.3 * out, 1.15 * across, 0.9 * across)
+				rot += Vector3(0.0, -0.45, -0.2) * back + Vector3(-0.61 * out, 1.32 * across, 0.9 * across)
 				# Most of that is the wrist, or the elbow would come into view.
 				_right_arm.rotation.y -= 0.8 * across
 
@@ -519,8 +524,8 @@ func _pose_stab(blade: WeaponDef, t: float) -> void:
 		_stab_def = blade
 		_stab_arm = GunBuilder.build(blade)
 		var arm := Node3D.new()
-		arm.position = RIGHT_REST
-		arm.rotation = RIGHT_TURN * Vector3(1.0, -1.0, 1.0)
+		arm.position = FIST_REST
+		arm.rotation = FIST_TURN * Vector3(1.0, -1.0, 1.0)
 		_arm_mesh(arm, CharacterModel.sleeve_material(), 1.1, true)
 		_stab_arm.add_child(arm)
 		get_parent().add_child(_stab_arm)
@@ -537,7 +542,7 @@ func _pose_stab(blade: WeaponDef, t: float) -> void:
 	t -= blade.windup
 	if chops:
 		_stab_arm.position = ReloadMotion.track(t, [0.0, ready, 0.12, Vector3(-0.03, -0.13, -0.66), 0.22, Vector3(-0.02, -0.17, -0.62), 0.49, Vector3(-0.16, -0.62, -0.35)])
-		_stab_arm.rotation = ReloadMotion.track(t, [0.0, ready_turn, 0.12, Vector3(0.02, -0.12, -0.1), 0.22, Vector3(-0.08, -0.12, -0.1), 0.49, Vector3(0.1, -0.3, 0.0)])
+		_stab_arm.rotation = ReloadMotion.track(t, [0.0, ready_turn, 0.12, Vector3(0.32, -0.12, -0.1), 0.22, Vector3(0.2, -0.12, -0.1), 0.49, Vector3(0.1, -0.3, 0.0)])
 		return
 	_stab_arm.position = ReloadMotion.track(t, [0.0, ready, 0.14, Vector3(0.05, -0.12, -0.64), 0.224, Vector3(0.08, -0.15, -0.6), 0.49, Vector3(-0.16, -0.6, -0.35)])
 	_stab_arm.rotation = ReloadMotion.track(t, [0.0, ready_turn, 0.14, Vector3(0.14, -0.72, -0.3), 0.224, Vector3(0.14, -0.8, -0.3), 0.49, Vector3(0.3, -0.5, -0.2)])

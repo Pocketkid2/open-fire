@@ -1148,52 +1148,61 @@ static func _dot(m: GunMesh, at: Vector3) -> void:
 # ---------------------------------------------------------------- knife and grenade
 
 ## A melee weapon: handle where a pistol's grip would be, pointing forward. With
-## a hatchet or a hammer the end that does the work is the one facing down.
+## a hatchet or a hammer the end that does the work is the one facing down. The
+## handle is as long as the figure's hand is wide, and what comes out in front of
+## it is as long as the weapon's reach says (WeaponDef.tool_length()).
 static func _blade(def: WeaponDef) -> Node3D:
 	var tool := Node3D.new()
 	tool.name = "Gun"
 	var handle_mat := _mat(def.color_body, 0.8)
 	var steel := _mat(def.color_accent, 0.3)
 	var h := def.body_size
-	var length := def.barrel_length
+	var length := def.tool_length()
 	var hafted := def.blade >= WeaponDef.BLADE_HATCHET
-	# A hatchet is held near the end of its handle, a knife in the middle.
-	var middle := Vector3(0.0, HANDLE_Y, 0.08 - h.z * 0.5 if hafted else 0.02)
-	_box(tool, "Handle", middle, h, handle_mat)
-	_box(tool, "Pommel", middle + Vector3(0.0, 0.0, h.z * 0.5 + 0.006), Vector3(h.x * 1.15, h.y * 1.1, 0.012), handle_mat if hafted else steel)
+	var middle := Vector3(0.0, HANDLE_Y, HANDLE_Z)
 	var front := middle + Vector3(0.0, 0.0, -h.z * 0.5)
-	var tip := front + Vector3(0.0, 0.0, -0.01 - length)
+	var tip := front + Vector3(0.0, 0.0, -length)
+	# The handle of a hatchet goes on to its head.
+	var haft := length - 0.03 if hafted else 0.0
+	_box(tool, "Handle", middle + Vector3(0.0, 0.0, -haft * 0.5), h + Vector3(0.0, 0.0, haft), handle_mat)
+	_box(tool, "Pommel", middle + Vector3(0.0, 0.0, h.z * 0.5 + 0.012), Vector3(h.x * 1.15, h.y * 1.1, 0.024), handle_mat if hafted else steel)
 	match def.blade:
 		WeaponDef.BLADE_HOOK:
 			# A claw: short pieces, each turned further up than the last.
+			const PIECES := 6
+			var bend := func(i: int) -> Vector3:
+				var up := 0.1 + 1.26 * i / (PIECES - 1.0)
+				return Vector3(0.0, sin(up), -cos(up))
+			var span := Vector3.ZERO
+			for i in PIECES:
+				span += bend.call(i)
+			var piece := length / span.length()
 			var at := front
-			var up := 0.1
-			for i in 4:
-				var dir := Vector3(0.0, sin(up), -cos(up))
-				var piece := length / 4.0
-				var node := _point(tool, at + dir * piece * 0.5, dir, Vector3(0.0045, 0.03 - i * 0.004, piece * 1.12), steel) if i == 3 \
-						else _box(tool, "Blade", at + dir * piece * 0.5, Vector3(0.0045, 0.03 - i * 0.004, piece * 1.12), steel)
-				if i < 3:
-					node.rotation.x = up
+			for i in PIECES:
+				var dir: Vector3 = bend.call(i)
+				var size := Vector3(0.011, 0.078 - i * 0.007, piece * 1.12)
+				if i == PIECES - 1:
+					_point(tool, at + dir * piece * 0.5, dir, size, steel)
+				else:
+					_box(tool, "Blade", at + dir * piece * 0.5, size, steel).rotation.x = asin(dir.y)
 				at += dir * piece
-				up += 0.42
 			tip = at
 			var ring := MeshInstance3D.new()
 			var hoop := TorusMesh.new()
-			hoop.inner_radius = 0.011
-			hoop.outer_radius = 0.018
+			hoop.inner_radius = 0.016
+			hoop.outer_radius = 0.028
 			hoop.rings = 12
 			hoop.ring_segments = 6
 			ring.mesh = hoop
 			ring.material_override = steel
-			ring.position = middle + Vector3(0.0, 0.0, h.z * 0.5 + 0.024)
+			ring.position = middle + Vector3(0.0, 0.0, h.z * 0.5 + 0.042)
 			ring.rotation.z = PI * 0.5
 			tool.add_child(ring)
 		WeaponDef.BLADE_SPIKE:
 			# Three-sided, with a bar in front of the knuckles.
 			var spike := CylinderMesh.new()
-			spike.bottom_radius = 0.0095
-			spike.top_radius = 0.0008
+			spike.bottom_radius = 0.024
+			spike.top_radius = 0.002
 			spike.height = length
 			spike.radial_segments = 3
 			spike.rings = 0
@@ -1201,40 +1210,41 @@ static func _blade(def: WeaponDef) -> Node3D:
 			node.name = "Spike"
 			node.mesh = spike
 			node.material_override = steel
-			node.transform = Transform3D(FORWARD_UP, front + Vector3(0.0, 0.0, -0.01 - length * 0.5))
+			node.transform = Transform3D(FORWARD_UP, front + Vector3(0.0, 0.0, -length * 0.5))
 			tool.add_child(node)
-			_box(tool, "Guard", front + Vector3(0.0, -0.012, -0.006), Vector3(0.012, 0.062, 0.012), steel)
-			_box(tool, "Knuckles", middle + Vector3(0.0, -0.048, 0.0), Vector3(0.012, 0.01, h.z + 0.016), steel)
-			_box(tool, "Heel", middle + Vector3(0.0, -0.024, h.z * 0.5), Vector3(0.012, 0.05, 0.012), steel)
+			_box(tool, "Guard", front + Vector3(0.0, -0.04, -0.012), Vector3(0.028, 0.17, 0.028), steel)
+			_box(tool, "Knuckles", middle + Vector3(0.0, -0.125, 0.0), Vector3(0.028, 0.024, h.z + 0.04), steel)
+			_box(tool, "Heel", middle + Vector3(0.0, -0.06, h.z * 0.5), Vector3(0.028, 0.13, 0.028), steel)
 		WeaponDef.BLADE_MACHETE:
 			# Straight along the back, wider towards the end, cut off at a slant.
 			var root := length * 0.55
-			_box(tool, "Blade", front + Vector3(0.0, -0.002, -root * 0.5), Vector3(0.004, 0.038, root), steel)
+			_box(tool, "Blade", front + Vector3(0.0, -0.005, -root * 0.5), Vector3(0.01, 0.088, root), steel)
 			var wide := length * 0.36
-			_box(tool, "Belly", front + Vector3(0.0, -0.007, -root - wide * 0.5 + 0.002), Vector3(0.004, 0.048, wide), steel)
+			_box(tool, "Belly", front + Vector3(0.0, -0.017, -root - wide * 0.5 + 0.004), Vector3(0.01, 0.112, wide), steel)
 			var end := length - root - wide
-			_point(tool, front + Vector3(0.0, -0.007, -root - wide - end * 0.5), Vector3.FORWARD, Vector3(0.004, 0.048, end), steel, 1.0)
-			_box(tool, "Edge", front + Vector3(0.0, -0.031, -root - wide * 0.5), Vector3(0.0025, 0.004, wide), _mat(def.color_accent.lightened(0.4), 0.2))
+			_point(tool, front + Vector3(0.0, -0.017, -root - wide - end * 0.5), Vector3.FORWARD, Vector3(0.01, 0.112, end), steel, 1.0)
+			_box(tool, "Edge", front + Vector3(0.0, -0.073, -root - wide * 0.5), Vector3(0.006, 0.009, wide), _mat(def.color_accent.lightened(0.4), 0.2))
 		WeaponDef.BLADE_HATCHET:
-			var head := front + Vector3(0.0, 0.0, 0.022)
-			_box(tool, "Head", head, Vector3(0.03, 0.05, 0.05), steel)
-			_box(tool, "Cheek", head + Vector3(0.0, -0.045, 0.0), Vector3(0.014, 0.05, 0.06), steel)
-			_box(tool, "Blade", head + Vector3(0.0, -0.085, 0.0), Vector3(0.006, 0.034, 0.09), _mat(def.color_accent.lightened(0.3), 0.2))
-			_box(tool, "Poll", head + Vector3(0.0, 0.034, 0.0), Vector3(0.034, 0.024, 0.04), steel)
-			tip = head + Vector3(0.0, -0.1, 0.0)
+			var head := tip + Vector3(0.0, 0.0, 0.1)
+			_box(tool, "Head", head, Vector3(0.07, 0.115, 0.115), steel)
+			_box(tool, "Cheek", head + Vector3(0.0, -0.1, 0.0), Vector3(0.034, 0.115, 0.14), steel)
+			_box(tool, "Blade", head + Vector3(0.0, -0.19, 0.0), Vector3(0.014, 0.08, 0.2), _mat(def.color_accent.lightened(0.3), 0.2))
+			_box(tool, "Poll", head + Vector3(0.0, 0.078, 0.0), Vector3(0.08, 0.055, 0.092), steel)
+			tip = head + Vector3(0.0, -0.23, 0.0)
 		WeaponDef.BLADE_HAMMER:
-			var head := front + Vector3(0.0, 0.0, 0.03)
-			_box(tool, "Head", head, Vector3(0.058, length, 0.058), steel)
+			const HEAD := Vector3(0.135, 0.27, 0.135)
+			var head := tip + Vector3(0.0, 0.0, HEAD.z * 0.5)
+			_box(tool, "Head", head, HEAD, steel)
 			for side: float in [-1.0, 1.0]:
-				_box(tool, "Face", head + Vector3(0.0, side * (length * 0.5 + 0.004), 0.0), Vector3(0.048, 0.01, 0.048), _mat(def.color_accent.lightened(0.25), 0.25))
-			tip = head + Vector3(0.0, -length * 0.5, 0.0)
+				_box(tool, "Face", head + Vector3(0.0, side * (HEAD.y * 0.5 + 0.009), 0.0), Vector3(0.112, 0.022, 0.112), _mat(def.color_accent.lightened(0.25), 0.25))
+			tip = head + Vector3(0.0, -HEAD.y * 0.5, 0.0)
 		_:
 			# A straight blade that runs along the handle's own line and narrows
 			# evenly from both edges to a point on that line.
-			_box(tool, "Guard", front + Vector3(0.0, 0.0, -0.005), Vector3(h.x * 1.2, h.y * 1.9, 0.01), steel)
+			_box(tool, "Guard", front + Vector3(0.0, 0.0, -0.012), Vector3(h.x * 1.2, h.y * 1.9, 0.024), steel)
 			var flat := length * 0.76
-			_box(tool, "Blade", front + Vector3(0.0, 0.0, -0.01 - flat * 0.5), Vector3(0.0045, 0.03, flat), steel)
-			_point(tool, front + Vector3(0.0, 0.0, -0.01 - flat - (length - flat) * 0.5), Vector3.FORWARD, Vector3(0.0045, 0.03, length - flat), steel)
+			_box(tool, "Blade", front + Vector3(0.0, 0.0, -flat * 0.5), Vector3(0.011, 0.078, flat), steel)
+			_point(tool, front + Vector3(0.0, 0.0, -flat - (length - flat) * 0.5), Vector3.FORWARD, Vector3(0.011, 0.078, length - flat), steel)
 	var muzzle := Marker3D.new()
 	muzzle.name = "Muzzle"
 	muzzle.position = tip
@@ -1243,7 +1253,9 @@ static func _blade(def: WeaponDef) -> Node3D:
 	return tool
 
 
-const HANDLE_Y := -0.03 ## a melee weapon's handle runs this far below the grip point
+## The middle of a melee weapon's handle, from the grip point.
+const HANDLE_Y := -0.03
+const HANDLE_Z := 0.02
 const FORWARD_UP := Basis(Vector3.UP, Vector3.FORWARD, Vector3.LEFT) ## turns a mesh's own Y forwards
 
 

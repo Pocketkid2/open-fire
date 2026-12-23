@@ -1341,6 +1341,47 @@ func _test_melee_kinds() -> void:
 		winners[best[what][1]] = true
 	check(winners.size() >= 4, "each is best at something else (%s)" % ", ".join(winners.keys()))
 
+	# Their size follows their reach, and the handle fits the figure's hand.
+	var sizes: Array[Vector2] = []
+	var wrong: Array[String] = []
+	var in_the_way: Array[String] = []
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	for id in WeaponDB.melees:
+		var def := WeaponDB.get_def(id)
+		var tool := GunBuilder.build(def)
+		var bounds := GunBuilder.bounds(tool)
+		tool.free()
+		var hand := GunBuilder.HANDLE_Z - def.body_size.z * 0.5
+		var out := hand - bounds.position.z
+		sizes.append(Vector2(def.reach, out))
+		if not near(def.body_size.z, CharacterModel.ARM_WIDTH, 0.01) or bounds.end.z < hand + CharacterModel.ARM_WIDTH:
+			wrong.append("%s: handle" % def.display_name)
+		# A hook reaches its length along a slant.
+		if not near(out, def.tool_length(), 0.15 if def.blade == WeaponDef.BLADE_HOOK else 0.03):
+			wrong.append("%s: %.2f m of %.2f" % [def.display_name, out, def.tool_length()])
+		# At rest nothing of it is in front of the crosshair.
+		var view := Viewmodel.new()
+		cam.add_child(view)
+		var still := make_state(Vector3(-46, 0, 0))
+		still.melee = id
+		still.slot = PlayerState.SLOT_MELEE
+		for i in 90:
+			view.update(DT, still, Vector2.ZERO, Vector3.ZERO)
+		var from := view.transform * Vector3(0.0, GunBuilder.HANDLE_Y, hand)
+		var to := view.transform * (view.gun.get_node("Muzzle") as Node3D).position
+		for i in 21:
+			var at := from.lerp(to, i / 20.0)
+			if Vector2(at.x, at.y).length() / -at.z < 0.08:
+				in_the_way.append(def.display_name)
+				break
+		view.free()
+	cam.free()
+	check(wrong.is_empty(), "each has a handle as long as the hand is wide, and stands out as far as its reach says %s" % [wrong])
+	sizes.sort()
+	check(sizes[0].y < sizes[-1].y and near(WeaponDB.get_def(WeaponDB.melee_id).tool_length(), 0.65, 0.1), "the one that reaches furthest is the longest (%.2f to %.2f m)" % [sizes[0].y, sizes[-1].y])
+	check(in_the_way.is_empty(), "held still, none is in front of the crosshair %s" % [in_the_way])
+
 	# A heavy one can be called off by putting it away, and never lands twice.
 	var hammer := WeaponDB.find("Lump Hammer")
 	var st := make_state(Vector3(-46, 0, 0))
@@ -3774,10 +3815,13 @@ func _test_stance_keys() -> void:
 func _test_wheel() -> void:
 	print("scroll wheel")
 	ClientInput.setup_actions()
-	var turn := func(from: int, wheel: int, times := 1) -> int:
+	var was := Settings.wheel_slots
+	check(was == 3, "to begin with it goes through the guns and the melee weapon")
+	var turn := func(from: int, wheel: int, times := 1, grenade := true) -> int:
 		var input := ClientInput.new()
 		input.enabled = true
 		input.slot = from
+		input.has_grenade = grenade
 		input._wheel_msec = -1000
 		for i in times:
 			var ev := InputEventMouseButton.new()
@@ -3790,10 +3834,18 @@ func _test_wheel() -> void:
 		return got if after == 0 else -1
 	const DOWN := MOUSE_BUTTON_WHEEL_DOWN
 	const UP := MOUSE_BUTTON_WHEEL_UP
-	const SLOTS := [InputCmd.SLOT_A, InputCmd.SLOT_B, InputCmd.SLOT_C]
+	const SLOTS := [InputCmd.SLOT_A, InputCmd.SLOT_B, InputCmd.SLOT_C, InputCmd.SLOT_D]
 	check([turn.call(0, DOWN), turn.call(1, DOWN), turn.call(2, DOWN)] == [SLOTS[1], SLOTS[2], SLOTS[0]], "down goes primary, sidearm, knife and round again, one tick each")
 	check([turn.call(0, UP), turn.call(1, UP), turn.call(2, UP)] == [SLOTS[2], SLOTS[0], SLOTS[1]], "up goes the other way")
 	check(turn.call(0, DOWN, 12) == SLOTS[1], "a burst from a smooth wheel is one step")
+	check([turn.call(3, DOWN), turn.call(3, UP)] == [SLOTS[0], SLOTS[2]], "with a grenade in hand it goes on to either end")
+	Settings.wheel_slots = 2
+	check([turn.call(0, DOWN), turn.call(1, DOWN), turn.call(0, UP), turn.call(1, UP)] == [SLOTS[1], SLOTS[0], SLOTS[1], SLOTS[0]], "set to guns it goes between those two")
+	check([turn.call(2, DOWN), turn.call(2, UP), turn.call(3, DOWN), turn.call(3, UP)] == [SLOTS[0], SLOTS[1], SLOTS[0], SLOTS[1]], "and back to them from anything else")
+	Settings.wheel_slots = 4
+	check([turn.call(1, DOWN), turn.call(2, DOWN), turn.call(3, DOWN), turn.call(0, UP), turn.call(3, UP)] == [SLOTS[2], SLOTS[3], SLOTS[0], SLOTS[3], SLOTS[2]], "set to everything it stops at the grenade too")
+	check([turn.call(2, DOWN, 1, false), turn.call(0, UP, 1, false)] == [SLOTS[0], SLOTS[2]], "but not when there is none left")
+	Settings.wheel_slots = was
 
 
 func _test_determinism() -> void:
