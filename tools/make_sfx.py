@@ -9,7 +9,9 @@ source libraries unpacked somewhere (see CREDITS.md for where they come from):
         --firearms "/path/to/Prepared SFX Library" \
         --handgun-reload /path/to/reload.wav \
         --shotgun-rack /path/to/Rack.mp3 \
-        --rifle-bolt /path/to/30-06_bolt.wav \
+        --handling-guns "/path/to/Gary Guns" \
+        --foley /path/to/DailySounds_Real_Foley_SFX_CC-BY/WAV \
+        --fifty /path/to/DOD_111640193.mp4 \
         --footsteps /path/to/Fantozzi-footsteps/flac \
         --pieces /path/to/sfx_breaking_and_falling \
         --film-crashes /path/to/Red_Library_Crashes \
@@ -22,10 +24,12 @@ costs nothing to play and starts on the exact sample.
 
 Gunshots. Each source file holds a few single shots a couple of seconds apart,
 recorded close to the gun, and a second file holds the same gun from further
-away. A take is one close shot with the further recording mixed in quietly
-under it for the ring of the place, cut to length, faded out and brought up
-to a common loudness. The "_sup" takes are the close shot alone with its top
-and bottom filtered away, standing in for a suppressor.
+away. A take is one close shot, with the lowest part of a recording that has
+some lifted under it for the thump, and the further recording mixed in quietly
+for the ring of the place. It is cut to length, faded out and brought up to a
+common loudness. Nothing is played faster or slower than it was recorded. The
+"_sup" takes are the close shot alone with its top and bottom filtered away,
+standing in for a suppressor.
 
 Blasts and windows are built up in layers the way film sound is: an old
 recording of the real thing for the body, and under and over it whatever the
@@ -45,42 +49,78 @@ import wave
 
 RATE = 44100
 
-# set name -> (close recording, further recording, seconds to keep)
+# Every gun in the game has recordings of its own, played the way they were made.
+#
+# set name -> (close, low, further, seconds to keep, how much low, how much ring, loudness)
+#   close     the microphone next to the gun: the crack and the body of the shot
+#   low       where the thump is taken from: LOW_BAND of this one, lifted. The
+#             close microphone hears it too, but far too quietly.
+#   further   the same gun from a distance, for the ring of the place
+#   loudness  of its loudest moment, in LUFS
 SHOTS = {
-    "carbine": ("AR-15/D_32P.wav", "AR-15/D_24P.wav", 0.9),
-    "battle": ("SKS/U_14P.wav", "SKS/U_19P.wav", 1.0),
-    "lmg": ("AK-47/C_28P.wav", "AK-47/C_31P.wav", 1.0),
-    "smg": ("Carl Gustav M45/G_31P.wav", "Carl Gustav M45/G_20P.wav", 0.8),
-    "dmr": ("Tikka/W_29P.wav", "Tikka/W_24P.wav", 1.4),
-    "bolt": ("Mosin Nagant/M_21P.wav", "Mosin Nagant/M_26P.wav", 1.6),
-    "shotgun": ("Nova/O_21P.wav", "Nova/O_17P.wav", 1.4),
-    "pistol": ("Walther PPQ/X_39P.wav", "Walther PPQ/X_31P.wav", 0.8),
-    "mpistol": ("PPSh/P_30P.wav", "PPSh/P_16P.wav", 0.7),
-    "revolver": ("Smith & Wesson 642/V_27P.wav", "Smith & Wesson 642/V_22P.wav", 1.1),
+    "carbine": ("AR-15/D_32P.wav", "AR-15/D_24P.wav", "AR-15/D_24P.wav", 1.2, 0.30, 0.34, -18.0),
+    "burst": ("Savage 10 .300 Blackout/T_27P.wav", "AR-15/D_24P.wav", "Savage 10 .300 Blackout/T_17P.wav", 1.1, 0.28, 0.36, -18.0),
+    "battle": ("SKS/U_14P.wav", "SKS/U_19P.wav", "SKS/U_19P.wav", 1.4, 0.36, 0.40, -17.5),
+    "lmg": ("AK-47/C_28P.wav", "AK-47/C_28P.wav", "AK-47/C_31P.wav", 1.2, 0.36, 0.34, -18.0),
+    "lmg_light": ("Model 1894/L_23P.wav", "Model 1894/L_23P.wav", "Model 1894/L_17P.wav", 1.0, 0.24, 0.30, -18.5),
+    "smg": ("Carl Gustav M45/G_31P.wav", "Carl Gustav M45/G_31P.wav", "Carl Gustav M45/G_20P.wav", 0.9, 0.24, 0.30, -19.5),
+    "smg_fast": ("PPSh/P_30P.wav", "PPSh/P_30P.wav", "PPSh/P_16P.wav", 0.8, 0.22, 0.22, -19.5),
+    "dmr": ("Tikka/W_29P.wav", "Tikka/W_29P.wav", "Tikka/W_24P.wav", 1.9, 0.36, 0.45, -17.0),
+    "scout": ("Marlin 336/I_22P.wav", "Marlin 336/I_22P.wav", "Marlin 336/I_17P.wav", 1.7, 0.36, 0.42, -17.5),
+    "bolt": ("Mosin Nagant/M_21P.wav", "Mosin Nagant/M_26P.wav", "Mosin Nagant/M_26P.wav", 2.0, 0.46, 0.45, -16.5),
+    "sniper": ("Arisaka/E_25P.wav", "Arisaka/E_25P.wav", "Arisaka/E_18P.wav", 2.0, 0.42, 0.45, -17.0),
+    "shotgun": ("Nova/O_21P.wav", "Nova/O_17P.wav", "Nova/O_17P.wav", 1.7, 0.46, 0.45, -16.5),
+    "shotgun_double": ("Mossberg/N_30P.wav", "Mossberg/N_26P.wav", "Mossberg/N_26P.wav", 1.7, 0.52, 0.50, -16.0),
+    "shotgun_auto": ("Model 12/K_22P.wav", "Nova/O_17P.wav", "Model 12/K_17P.wav", 1.4, 0.40, 0.38, -17.0),
+    "shotgun_short": ("Mossberg/N_26P.wav", "Mossberg/N_26P.wav", "Mossberg/N_26P.wav", 1.3, 0.36, 0.0, -16.5),
+    "pistol": ("Walther PPQ/X_39P.wav", "Walther PPQ/X_39P.wav", "Walther PPQ/X_31P.wav", 0.9, 0.24, 0.32, -20.0),
+    "mpistol": ("Bersa/F_47P.wav", "Bersa/F_47P.wav", "Bersa/F_41P.wav", 0.8, 0.22, 0.24, -20.0),
+    "revolver": ("Smith & Wesson 642/V_27P.wav", "Mosin Nagant/M_26P.wav", "Smith & Wesson 642/V_22P.wav", 1.4, 0.32, 0.40, -17.5),
 }
 MAX_TAKES = 4
-TAIL_LEVEL = 0.3  # the further recording, against a close shot of 1.0
-TAIL_DUCK = 0.09  # seconds over which it comes in, so its own bang does not double the close one
+LOW_BAND = "highpass=f=42,highpass=f=42,lowpass=f=150,lowpass=f=150"
+TAIL_DUCK = 0.09  # seconds over which the ring comes in, so its own bang does not double the close one
 # A close microphone hears a gunshot as a spike a few milliseconds long with
 # little after it, which is far quieter to the ear than its peak suggests.
-# The spike is rounded off (see to_loudness) to bring the body of the shot up.
-SHOT_LUFS = -18.0
-SHOT_MAX_DRIVE = 4.0
+# The spike is rounded off by this much to bring the body of the shot up.
+SHOT_DRIVE = 2.2
 # A little weight and air added to the close recording before that.
 SHOT_EQ = "highpass=f=40,bass=g=3:f=120,treble=g=3:f=5000"
 SUP_SECONDS = 0.42
 SUP_LUFS = -22.0
 
-# sound name -> (source option, start, end, playback rate)
+# The .50 calibre rifle is not in the library. This is an M107 filmed on a range,
+# where each shot lies in the film: a crack, a quarter of a second in which the
+# camera turned itself down, and three seconds of the hills answering. The body
+# the camera missed is a big rifle from the library, right next to it.
+FIFTY_SHOTS = [108.27, 121.11, 129.47, 163.15]
+FIFTY_BODY = ("1917/B_24P.wav", "Mosin Nagant/M_26P.wav")
+FIFTY_SECONDS = 2.9
+FIFTY_LOW = 0.55
+# How loud the film is at each moment after the crack: (seconds, gain).
+FIFTY_CURVE = [(0.0, 1.0), (0.06, 1.0), (0.25, 0.95), (0.5, 0.8), (1.2, 0.72), (FIFTY_SECONDS, 0.6)]
+FIFTY_LOUDNESS = -14.0
+
+# sound name -> (source option, file, [(start, end), ...]); pieces are played one after another
 HANDLING = {
-    "mag_out": ("handgun_reload", 0.05, 0.34, 1.0),
-    "mag_in": ("handgun_reload", 0.52, 0.95, 1.0),
-    "rack": ("handgun_reload", 0.98, 1.45, 1.0),
-    # No free recording of a rifle's charging handle turned up. A pistol slide
-    # played slower is the same kind of part, only heavier.
-    "bolt": ("handgun_reload", 0.98, 1.45, 0.8),
-    "pump": ("shotgun_rack", 0.54, 1.13, 1.0),
-    "bolt_action": ("rifle_bolt", 3.93, 5.04, 1.0),
+    "mag_out": ("handgun_reload", "", [(0.05, 0.34)]),
+    "mag_in": ("handgun_reload", "", [(0.52, 0.95)]),
+    "rack": ("handgun_reload", "", [(0.98, 1.45)]),
+    "pump": ("shotgun_rack", "", [(0.54, 1.13)]),
+    # A rifle's charging handle, pulled back and let go.
+    "bolt": ("foley", "DailySounds_Rifle_Cocking.wav", [(0.18, 0.86)]),
+    "bolt_action": ("handling_guns", "30-06_bolt.wav", [(3.93, 5.04)]),
+    # A small one worked fast, and the first one opened and shut without hurry.
+    "bolt_light": ("handling_guns", "22_mag.wav", [(2.72, 3.4)]),
+    "bolt_heavy": ("handling_guns", "30-06_bolt.wav", [(0.5, 1.14), (2.08, 2.8)]),
+    "cylinder": ("handling_guns", "30-06_load.wav", [(13.84, 14.2)]),
+    "shell_1": ("handling_guns", "12ga_load_chamber.wav", [(0.58, 0.86)]),
+    "shell_2": ("handling_guns", "30-06_load.wav", [(4.28, 4.56)]),
+    "shell_3": ("handling_guns", "30-06_load.wav", [(8.17, 8.42)]),
+    "dry_1": ("handling_guns", "30-06_bolt.wav", [(5.88, 6.12)]),
+    "dry_2": ("handling_guns", "22_mag.wav", [(2.01, 2.25)]),
+    "equip": ("handling_guns", "30-06_accessories.wav", [(0.05, 0.4)]),
+    "ammo": ("handling_guns", "45_add_rounds.wav", [(3.42, 4.2)]),
 }
 
 
@@ -174,58 +214,102 @@ def to_loudness(a, target, max_drive):
     return array.array("f", (math.tanh(x * drive) * 0.92 for x in a)), drive
 
 
+def normal(a, drive=0.0):
+    """`a` with its peak at 1, and with `drive` its quieter parts brought up to meet it."""
+    top = peak(a)
+    if drive <= 0.0:
+        return array.array("f", (x / top for x in a))
+    return array.array("f", (math.tanh(x / top * drive) / math.tanh(drive) for x in a))
+
+
+def suppressed(path, start, out):
+    quiet = decode(path, start, SUP_SECONDS, "highpass=f=220,lowpass=f=2000,lowpass=f=2600")
+    fade(quiet, 0.002, SUP_SECONDS * 0.7)
+    quiet, _ = to_loudness(quiet, SUP_LUFS, 1.0)
+    write_wav(out, quiet)
+
+
 def build_shots(lib, out_dir):
-    for name, (close_file, far_file, seconds) in SHOTS.items():
-        close_path = os.path.join(lib, close_file)
-        far_path = os.path.join(lib, far_file)
+    lead = 0.004
+    for name, (close_file, low_file, far_file, seconds, low_level, ring, loudness) in SHOTS.items():
+        close_path, low_path, far_path = (os.path.join(lib, f) for f in (close_file, low_file, far_file))
         if not os.path.exists(close_path):
             print("skip shot_%s: %s is missing" % (name, close_file))
             continue
-        starts = onsets(close_path)[:MAX_TAKES]
-        far_starts = onsets(far_path) if os.path.exists(far_path) else []
+        starts = clean_shots(close_path)[:MAX_TAKES]
+        low_starts = clean_shots(low_path)
+        far_starts = clean_shots(far_path)
         for i, start in enumerate(starts):
-            lead = 0.004
-            shot = decode(close_path, start - lead, seconds, SHOT_EQ)
-            top = peak(shot)
-            shot = array.array("f", (x / top for x in shot))
-            if far_starts:
-                far = decode(far_path, far_starts[i % len(far_starts)] - lead, seconds, "highpass=f=80")
-                far_top = peak(far)
+            shot = normal(decode(close_path, start - lead, seconds, SHOT_EQ), SHOT_DRIVE)
+            low = normal(decode(low_path, low_starts[i % len(low_starts)] - lead, 0.35, LOW_BAND))
+            fade(low, 0.001, 0.15)
+            for j in range(min(len(shot), len(low))):
+                shot[j] += low[j] * low_level
+            if ring > 0.0:
+                far = normal(decode(far_path, far_starts[i % len(far_starts)] - lead, seconds, "highpass=f=60"))
                 duck = int(TAIL_DUCK * RATE)
                 for j in range(min(len(shot), len(far))):
                     rise = min(j / duck, 1.0)
-                    shot[j] += far[j] / far_top * TAIL_LEVEL * rise * rise
-            fade(shot, 0.002, seconds * 0.6)
-            shot, drive = to_loudness(shot, SHOT_LUFS, SHOT_MAX_DRIVE)
-            write_wav(os.path.join(out_dir, "shot_%s_%d.wav" % (name, i + 1)), shot)
+                    shot[j] += far[j] * ring * rise * rise
+            fade(shot, 0.002, seconds * 0.75)
+            write_to_momentary(os.path.join(out_dir, "shot_%s_%d.wav" % (name, i + 1)), shot, loudness)
+            suppressed(close_path, start - lead, os.path.join(out_dir, "shot_%s_sup_%d.wav" % (name, i + 1)))
 
-            quiet = decode(close_path, start - lead, SUP_SECONDS, "highpass=f=220,lowpass=f=2000,lowpass=f=2600")
-            fade(quiet, 0.002, SUP_SECONDS * 0.7)
-            quiet, _ = to_loudness(quiet, SUP_LUFS, 1.0)
-            write_wav(os.path.join(out_dir, "shot_%s_sup_%d.wav" % (name, i + 1)), quiet)
-            print("shot_%s_%d  from %s at %.2f s, drive %.2f, %.1f LUFS" % (name, i + 1, close_file, start, drive, lufs(shot)))
+
+def clean_shots(path):
+    """Where the full shots in `path` start, without the clatter that follows some."""
+    found = onsets(path)
+    loud = [peak(decode(path, t, 0.03)) for t in found]
+    return [t for t, x in zip(found, loud) if x > max(loud) * 0.6]
+
+
+def build_fifty(film_path, lib, out_dir):
+    lead = 0.004
+    body_path, low_path = (os.path.join(lib, f) for f in FIFTY_BODY)
+    body_starts, low_starts = clean_shots(body_path), clean_shots(low_path)
+    for i, about in enumerate(FIFTY_SHOTS):
+        # The film is found to the nearest hundredth. Start on its first hard edge.
+        near = decode(film_path, about - 0.1, 0.4)
+        edge = next(k for k, x in enumerate(near) if abs(x) > peak(near) * 0.25) / RATE
+        roar = normal(decode(film_path, about - 0.1 + edge - lead, FIFTY_SECONDS, "highpass=f=38,bass=g=4:f=110"))
+        for j in range(len(roar)):
+            t = j / RATE
+            for (t0, g0), (t1, g1) in zip(FIFTY_CURVE, FIFTY_CURVE[1:]):
+                if t <= t1:
+                    roar[j] *= g0 + (g1 - g0) * (t - t0) / (t1 - t0)
+                    break
+        body = normal(decode(body_path, body_starts[i % len(body_starts)] - lead, 0.7, SHOT_EQ), SHOT_DRIVE)
+        low = normal(decode(low_path, low_starts[i % len(low_starts)] - lead, 0.4, LOW_BAND))
+        fade(body, 0.001, 0.5)
+        fade(low, 0.001, 0.2)
+        for j in range(len(body)):
+            roar[j] += body[j]
+        for j in range(len(low)):
+            roar[j] += low[j] * FIFTY_LOW
+        fade(roar, 0.002, FIFTY_SECONDS * 0.6)
+        write_to_momentary(os.path.join(out_dir, "shot_heavy_%d.wav" % (i + 1)), roar, FIFTY_LOUDNESS)
+        suppressed(body_path, body_starts[i % len(body_starts)] - lead, os.path.join(out_dir, "shot_heavy_sup_%d.wav" % (i + 1)))
 
 
 def build_handling(sources, out_dir):
-    for name, (source, start, end, rate) in HANDLING.items():
+    for name, (source, file, pieces) in HANDLING.items():
         path = sources.get(source)
         if not path:
             print("skip %s: no --%s given" % (name, source.replace("_", "-")))
             continue
-        filters = "highpass=f=60"
-        if rate != 1.0:
-            # Slower and lower together, like a heavier part.
-            filters += ",asetrate=%d,aresample=%d" % (int(RATE * rate), RATE)
-        a = decode(path, start, end - start, "aresample=%d,%s" % (RATE, filters))
-        # Start just before the first thing that happens.
-        top = peak(a)
-        first = next((i for i, x in enumerate(a) if abs(x) > top * 0.03), 0)
-        a = a[max(first - int(0.004 * RATE), 0) :]
-        fade(a, 0.003, 0.06)
-        top = peak(a)
-        a = array.array("f", (x / top * 0.9 for x in a))
-        write_wav(os.path.join(out_dir, name + ".wav"), a)
-        print("%s  %.2f s from %s" % (name, len(a) / RATE, os.path.basename(path)))
+        if file:
+            path = os.path.join(path, file)
+        whole = array.array("f")
+        for start, end in pieces:
+            a = decode(path, start, end - start, "aresample=%d,highpass=f=100,highpass=f=100" % RATE)
+            # Start just before the first thing that happens.
+            top = peak(a)
+            first = next((i for i, x in enumerate(a) if abs(x) > top * 0.03), 0)
+            a = a[max(first - int(0.004 * RATE), 0) :]
+            fade(a, 0.003, 0.06)
+            whole.extend(a)
+        write_wav(os.path.join(out_dir, name + ".wav"), level(whole, 0.9))
+        print("%s  %.2f s from %s" % (name, len(whole) / RATE, os.path.basename(path)))
 
 
 def build_steps(folder, out_dir):
@@ -559,7 +643,9 @@ def main():
     ap.add_argument("--firearms", help='the "Prepared SFX Library" folder of The Free Firearm Sound Library')
     ap.add_argument("--handgun-reload", help="reload.wav from zer0_sol's Handgun Reload Sound Effect")
     ap.add_argument("--shotgun-rack", help="Rack.mp3 from zer0_sol's Shotgun Reload Sound Effects")
-    ap.add_argument("--rifle-bolt", help="30-06_bolt.wav from Gary's Handling Guns")
+    ap.add_argument("--handling-guns", help="the folder of Gary's Handling Guns")
+    ap.add_argument("--foley", help="the WAV folder of DailySounds' Real Foley SFX")
+    ap.add_argument("--fifty", help="the DVIDS film of an M107 on a range; needs --firearms")
     ap.add_argument("--footsteps", help="the flac folder of Fantozzi's footsteps (the stone ones are used)")
     ap.add_argument("--pieces", help="the folder of rubberduck's 75 CC0 breaking / falling / hit sfx")
     ap.add_argument("--film-crashes", help="a folder with the Red Library Crashes recordings (flac); needs --film-glass")
@@ -570,6 +656,8 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     if args.firearms:
         build_shots(args.firearms, args.out)
+    if args.fifty and args.firearms:
+        build_fifty(args.fifty, args.firearms, args.out)
     if args.footsteps:
         build_steps(args.footsteps, args.out)
     if args.pieces:
@@ -580,7 +668,7 @@ def main():
     if args.film_explosions and args.firearms:
         build_blasts(args.film_explosions, args.firearms, args.out)
     build_handling(
-        {"handgun_reload": args.handgun_reload, "shotgun_rack": args.shotgun_rack, "rifle_bolt": args.rifle_bolt},
+        {"handgun_reload": args.handgun_reload, "shotgun_rack": args.shotgun_rack, "handling_guns": args.handling_guns, "foley": args.foley},
         args.out,
     )
 

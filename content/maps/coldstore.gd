@@ -70,6 +70,9 @@ func _ready() -> void:
 	_geometry.name = "Overhead"
 	add_child(_geometry)
 	_overhead()
+	if visual:
+		finish_drawing()
+		light.add_glow(_material("skylight"), "glow", palette["skylight"], Color(0.05, 0.075, 0.15))
 
 
 ## The bake also leaves scraps of navmesh inside hollow boxes and on top of
@@ -748,39 +751,25 @@ func _hall_floor() -> void:
 ## the mezzanines and into the tunnel, being shadowless), and a sun that does
 ## cast shadows comes through the skylights as stripes on the floor.
 func build_environment() -> void:
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.55, 0.66, 0.78)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.88, 0.92, 1.0)
-	env.ambient_light_energy = 0.55
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.74, 0.8, 0.86)
-	env.fog_density = 0.0016
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
-
-	var fill := DirectionalLight3D.new()
-	fill.rotation_degrees = Vector3(-52.0, 35.0, 0.0)
-	fill.light_color = Color(1.0, 0.96, 0.9)
-	fill.light_energy = 0.5
-	add_child(fill)
-	var back := DirectionalLight3D.new()
-	back.rotation_degrees = Vector3(-30.0, -150.0, 0.0)
-	back.light_color = Color(0.82, 0.9, 1.0)
-	back.light_energy = 0.28
-	add_child(back)
-
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-68.0, 12.0, 0.0)
-	sun.light_color = Color(1.0, 0.93, 0.8)
-	sun.light_energy = 0.3
-	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 70.0
-	sun.shadow_bias = 0.04
-	sun.shadow_normal_bias = 0.8
-	sun.shadow_blur = 1.0
-	add_child(sun)
+	var l := DayLight.new()
+	l.own_hour = 13.0
+	l.sun_angles = Vector3(-68.0, 12.0, 0.0)
+	l.sun_color = Color(1.0, 0.93, 0.8)
+	l.sun_energy = 0.3
+	l.plain_background = Color(0.55, 0.66, 0.78)
+	l.ambient_color = Color(0.88, 0.92, 1.0)
+	l.ambient_energy = 0.55
+	l.fog_color = Color(0.74, 0.8, 0.86)
+	l.fog_density = 0.0016
+	l.shadow_distance = 70.0
+	l.shadow_layers = 2
+	l.shadow_bias = 0.04
+	l.shadow_normal_bias = 0.8
+	# The lamps are on at night, and most of the light is theirs.
+	l.night_ambient = 0.72
+	l.night_ambient_color = Color(0.82, 0.86, 1.0)
+	l.night_fill = 0.5
+	l.moon_energy = 0.14
+	add_light(l)
+	l.add_fill(Vector3(-52.0, 35.0, 0.0), Color(1.0, 0.96, 0.9), 0.5)
+	l.add_fill(Vector3(-30.0, -150.0, 0.0), Color(0.82, 0.9, 1.0), 0.28)

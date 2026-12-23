@@ -90,7 +90,7 @@ func _ready() -> void:
 	# What the fitted attachments do, in one place under the pickers.
 	_note = UiKit.label("", 12, UiKit.MUTED)
 	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_note.custom_minimum_size.y = 30
+	_note.custom_minimum_size.y = 18
 	add_child(_note)
 	_show_slot(0)
 

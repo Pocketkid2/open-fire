@@ -134,8 +134,6 @@ extends Resource
 ## "shot_rifle" in assets/audio/sfx/. Without recordings the shot is
 ## synthesized from the three numbers below.
 @export var sound_set := ""
-## How fast those recordings are played: under 1 is deeper and longer.
-@export var sound_rate := 1.0
 @export var sound_pitch := 1.0
 @export var sound_body := 0.5
 @export var sound_tail := 0.25

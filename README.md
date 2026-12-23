@@ -7,7 +7,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.18, first playable.** Team deathmatch on five maps, with nineteen
+Status: **0.19, first playable.** Team deathmatch on five maps, with nineteen
 guns and their attachments, a knife, grenades, bots, ledges and windows to
 vault, and glass that breaks.
 
@@ -90,6 +90,12 @@ godot --path . -- --quickplay --bots=16 --skill=0.8
 
 `--team=orange` or `blue`, `--primary="Wasp SMG"`, `--sidearm="Pocket Nine"` and
 `--attach="Reflex Sight,Suppressor"` choose what the menus also let you choose.
+`--time=night` sets the time of day (dawn, morning, noon, evening, night or an
+hour like `21:30`), and `--day-minutes=20` lets the days go by.
+
+On an old machine, start with the **Low** preset on the **Graphics** page of
+either menu: it turns the shadows off and draws at a lower resolution. **Ultra**
+adds ambient occlusion and smoother edges. Everything there applies at once.
 
 ### Controls
 
@@ -109,7 +115,7 @@ godot --path . -- --quickplay --bots=16 --skill=0.8
 | Ammo | Walk over a fallen player or their gun |
 | Spawn | Space, or the button in the menu |
 | Scoreboard / stats bar / fullscreen | Tab / F3 / F11 |
-| Menu | Esc: team, map vote, loadout and settings. **Toggle crouch** and **Toggle prone** choose between holding those keys and pressing them once |
+| Menu | Esc: team, map vote, loadout and options. The **Controls** page chooses between holding crouch and prone and pressing them once |
 
 ### The match
 
@@ -117,7 +123,7 @@ godot --path . -- --quickplay --bots=16 --skill=0.8
   a match you can change to a side that has a bot to trade places with, or
   fewer people, once every ten seconds.
 - **Spawning.** After a death you wait five seconds, then come back when you
-  press Space. **Auto-respawn**, in both menus, does it for you. A new loadout
+  press Space. **Auto-respawn**, on the Game page, does it for you. A new loadout
   applies from the next spawn.
 - **The next map** is voted on in the Esc menu, all through the round. A tie is
   settled at random, and bots have no vote.
@@ -217,12 +223,14 @@ Open or forward the UDP port.
 | `--map` | crossdock | The first map; players vote on the next |
 | `--score-limit` | 50 | Team kills to win a round |
 | `--round-time` | 600 | Seconds |
+| `--time` | the map's own | Time of day: a name or an hour, as above |
+| `--day-minutes` | 0 | How long a day lasts. At 0 the sun stays put |
 | `--stats` | off | Print tick time and traffic every 5 seconds |
 
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.18.0-5b0216de`: the version, then a fingerprint of the scripts,
+it starts (`0.19.0-5b0216de`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message naming both. To fix it, run `git pull` and
 `godot --headless --path . --import` on both machines.

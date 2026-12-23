@@ -35,6 +35,7 @@ func _ready() -> void:
 	_fov = Settings.fov
 	add_child(camera)
 	camera.make_current()
+	camera.add_child(OcclusionSheet.new())
 	viewmodel = Viewmodel.new()
 	camera.add_child(viewmodel)
 	if AudioServer.get_bus_count() > 0:

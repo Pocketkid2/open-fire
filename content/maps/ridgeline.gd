@@ -29,10 +29,6 @@ const MIRROR_COLOR := {"orange_wall": "blue_wall", "orange": "blue"}
 var mirror := false
 
 
-func _init() -> void:
-	batched = true # a thousand pieces
-
-
 func build() -> void:
 	display_name = "Ridgeline"
 	palette.merge({
@@ -852,42 +848,32 @@ func _crag(x: float, z: float, sx: float, height: float, sz: float, yaw_deg: flo
 ## A clear, bright afternoon: long shadows that reach across the fields and
 ## only a little haze, so the far side of the valley can be seen.
 func build_environment() -> void:
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.2, 0.42, 0.74)
-	sky_mat.sky_horizon_color = Color(0.74, 0.83, 0.9)
-	sky_mat.ground_bottom_color = Color(0.3, 0.3, 0.27)
-	sky_mat.ground_horizon_color = Color(0.74, 0.83, 0.9)
-	sky_mat.sun_angle_max = 10.0
-	sky_mat.sun_curve = 0.08
-	var sky := Sky.new()
-	sky.sky_material = sky_mat
-	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	# Half sky, half a warm grey: all-sky ambient turns every shadow blue.
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_color = Color(0.86, 0.8, 0.7)
-	env.ambient_light_sky_contribution = 0.5
-	env.ambient_light_energy = 0.42
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.76, 0.83, 0.88)
-	env.fog_density = 0.0007
-	env.fog_sky_affect = 0.0
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
-
-	var sun := DirectionalLight3D.new()
+	var l := DayLight.new()
+	l.own_hour = 14.9
 	# From the south-west, so the hamlet street and the north cliff are lit.
-	sun.rotation_degrees = Vector3(-44.0, -150.0, 0.0)
-	sun.light_color = Color(1.0, 0.95, 0.86)
-	sun.light_energy = 0.76
-	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = 170.0
-	sun.directional_shadow_blend_splits = true
-	sun.shadow_bias = 0.04
-	sun.shadow_normal_bias = 0.8
-	sun.shadow_blur = 1.0
-	add_child(sun)
+	l.sun_angles = Vector3(-44.0, -150.0, 0.0)
+	l.sun_color = Color(1.0, 0.95, 0.86)
+	l.sun_energy = 0.76
+	l.sky_top = Color(0.2, 0.42, 0.74)
+	l.sky_horizon = Color(0.74, 0.83, 0.9)
+	l.ground_bottom = Color(0.3, 0.3, 0.27)
+	l.sun_glow = 10.0
+	# Half sky, half a warm grey: all-sky ambient turns every shadow blue.
+	l.ambient_color = Color(0.86, 0.8, 0.7)
+	l.ambient_sky = 0.5
+	l.fog_color = Color(0.76, 0.83, 0.88)
+	l.fog_density = 0.0007
+	l.shadow_distance = 170.0
+	l.shadow_bias = 0.04
+	l.shadow_normal_bias = 0.8
+	add_light(l)
+	# At night there are lamps where people live: over the well, in the chapel
+	# and the barn, by the doors of the inns and the farmhouses, in the workshops.
+	var warm := Color(1.0, 0.76, 0.46)
+	l.add_lamp(Vector3(0, 2.45, 61), 12.0, 0.0, 1.4, warm, Vector3(0.25, 0.25, 0.25))
+	l.add_lamp(Vector3(0, 5.3, 82), 13.0, 0.0, 1.5, warm, Vector3(0.4, 0.2, 0.4))
+	l.add_lamp(Vector3(0, 5.8, -81), 17.0, 0.0, 1.7, warm, Vector3(0.6, 0.2, 0.6))
+	for side: float in [-1.0, 1.0]:
+		l.add_lamp(Vector3(25 * side, 2.8, 77.6), 15.0, 0.0, 1.6, warm, Vector3(0.3, 0.3, 0.2))
+		l.add_lamp(Vector3(40 * side, 2.85, 61.5), 13.0, 0.0, 1.4, warm, Vector3(0.5, 0.15, 0.5))
+		l.add_lamp(Vector3(27.6 * side, 2.7, -84.5), 13.0, 0.0, 1.4, warm, Vector3(0.2, 0.3, 0.3))

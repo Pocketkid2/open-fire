@@ -3,15 +3,19 @@ shader_type spatial;
 // a sense of scale without any textures, and costs almost nothing on old GPUs.
 
 uniform vec3 base_color : source_color = vec3(0.6, 0.6, 0.6);
+// Take the colour of every vertex instead, for blocks put together in one mesh.
+uniform bool vertex_colors = false;
 uniform float grid_strength = 0.16;
 uniform float roughness_value = 0.92;
 
 varying vec3 world_pos;
 varying vec3 world_nrm;
+varying vec3 paint;
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_nrm = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+	paint = vertex_colors ? COLOR.rgb : base_color;
 }
 
 float grid(vec2 uv, float cell) {
@@ -36,7 +40,7 @@ void fragment() {
 	float line = max(fine, coarse) * grid_strength * fade;
 	// A little top-down shading variation keeps large flat walls from looking pasted on.
 	float tint = mix(0.9, 1.0, n.y);
-	ALBEDO = base_color * tint * (1.0 - line);
+	ALBEDO = paint * tint * (1.0 - line);
 	ROUGHNESS = roughness_value;
 	METALLIC = 0.0;
 }

@@ -18,19 +18,18 @@ interface are its own. Nothing in this repository is taken from another game.
 ### What is in the repository today
 
 Everything you see is built by code when the game starts. The gunshots,
-blasts, footsteps, breaking glass and most weapon-handling sounds are recordings
+blasts, footsteps, breaking glass and weapon-handling sounds are recordings
 (listed further down); every other sound is synthesized:
 
 | What | Where it comes from |
 | --- | --- |
 | Maps (Crossdock, Ridgeline, Coldstore, Vespers, Range) | Boxes and ramps placed by `content/maps/*.gd` |
-| Grid surface look, window glass | `shared/maps/blockout.gdshader`, `shared/maps/glass.gdshader`, `client/fx/shatter.gdshader` |
+| Grid surface look, window glass, sky | `shared/maps/blockout.gdshader`, `shared/maps/glass.gdshader`, `client/fx/shatter.gdshader`, `shared/maps/sky.gdshader` |
 | Weapons and first-person arms | Built from the numbers in `content/weapons/*.tres` by `client/player/gun_builder.gd` |
 | Player characters | `client/player/character_model.gd`, `client/player/helmet_mesh.gd` |
-| Gunshots, blasts, bouncing grenades, footsteps, breaking glass, magazine, slide, pump and bolt sounds | Recordings in `assets/audio/sfx/`, cut and mixed by `tools/make_sfx.py` |
-| The low thump under each gunshot | Synthesized by `client/audio/sfx.gd` and played with the recording |
+| Gunshots, blasts, bouncing grenades, footsteps, breaking glass, and everything done to a gun by hand | Recordings in `assets/audio/sfx/`, cut and mixed by `tools/make_sfx.py` |
 | The low note and the hiss in each blast, the knock under each window, the notes and the knock in the kill sounds | Synthesized by `tools/make_sfx.py` and mixed with the recordings |
-| Every other sound (hits, knife, throwing, interface) | Synthesized at startup by `client/audio/sfx.gd`, which also stands in for any recording that is missing |
+| Every other sound (hits, moving about, knife, throwing, interface) | Synthesized at startup by `client/audio/sfx.gd`, which also stands in for any recording that is missing |
 | Interface | Godot's built-in font, laid out in `client/ui/` |
 
 ### Rules for adding third-party assets
@@ -45,10 +44,12 @@ Add a row to the table below for every file or pack that you did not make.
 
 | Asset | Author | Licence | Source |
 | --- | --- | --- | --- |
-| `assets/audio/sfx/shot_*.wav` (all gunshots, plain and suppressed) | Still North Media: Ben Jaszczak et al., *The Free Firearm Sound Library* | CC0 1.0 | <https://opengameart.org/content/the-free-firearm-sound-library> |
-| `assets/audio/sfx/mag_out.wav`, `mag_in.wav`, `rack.wav`, `bolt.wav` | zer0_sol, *Handgun Reload Sound Effect* | CC0 1.0 | <https://opengameart.org/content/handgun-reload-sound-effect> |
+| `assets/audio/sfx/shot_*.wav` (all gunshots, plain and suppressed, except as below) | Still North Media: Ben Jaszczak et al., *The Free Firearm Sound Library* | CC0 1.0 | <https://opengameart.org/content/the-free-firearm-sound-library> |
+| `assets/audio/sfx/shot_heavy_*.wav` (the heavy rifle: four shots of a real .50, with a rifle from the library above mixed in close by) | U.S. Marine Corps video by Lance Cpl. Oscar Ocampo, *V28 M107 .50-Caliber Rifle Range* (DOD_111640193). The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement | Public domain | <https://www.dvidshub.net/video/1003081/v28-m107-50-caliber-rifle-range> |
+| `assets/audio/sfx/mag_out.wav`, `mag_in.wav`, `rack.wav` | zer0_sol, *Handgun Reload Sound Effect* | CC0 1.0 | <https://opengameart.org/content/handgun-reload-sound-effect> |
 | `assets/audio/sfx/pump.wav` | zer0_sol, *Shotgun Reload Sound Effects* | CC0 1.0 | <https://opengameart.org/content/shotgun-reload-sound-effects> |
-| `assets/audio/sfx/bolt_action.wav` | Gary, *Handling Guns* (made for PARPG, submitted by qubodup) | CC BY-SA 3.0, adapted here under CC BY-SA 4.0 | <https://opengameart.org/content/handling-guns> |
+| `assets/audio/sfx/bolt.wav` | Sound effects by DailySounds (<https://dailysounds.org>), *Real Foley SFX* (Rifle Cocking) | CC BY 4.0 | <https://dailysounds.org> |
+| `assets/audio/sfx/bolt_light.wav`, `bolt_action.wav`, `bolt_heavy.wav`, `cylinder.wav`, `shell_*.wav`, `dry_*.wav`, `equip.wav`, `ammo.wav` | Gary, *Handling Guns* (made for PARPG, submitted by qubodup) | CC BY-SA 3.0, adapted here under CC BY-SA 4.0 | <https://opengameart.org/content/handling-guns> |
 | `assets/audio/sfx/step_*.wav` (footsteps) | Fantozzi, *Fantozzi's Footsteps (Grass/Sand & Stone)*, the stone steps (submitted by qubodup) | CC0 1.0 | <https://opengameart.org/content/fantozzis-footsteps-grasssand-stone> |
 | `assets/audio/sfx/glass_*.wav` (windows breaking) | USC Cinema and/or Sunset Editorial Collection, *Red Library: Crashes* (R28-11, R28-12, R28-13) | CC0 1.0 | <https://archive.org/details/Red_Library_Crashes> |
 | the same files: the glass close by and the falling pieces | USC Cinema and/or Sunset Editorial Collection, *SSE Library: GLASS* (Small and medium glass breaking) | CC0 1.0 | <https://archive.org/details/SSE_Library_GLASS> |
@@ -60,21 +61,35 @@ All of these were changed: cut to single events, mixed to one channel, faded,
 filtered and levelled. `tools/make_sfx.py` holds every step and the exact
 source file and time of each cut.
 
-Which real firearm each gunshot was recorded from (the weapons in the game are
-fictional and are not models of these):
+Which real firearm each gun's shots were recorded from, as the library names
+them. The guns in the game are fictional and are not models of these. Each has a
+recording of its own (two are of one shotgun, near and further away), and none
+is played faster or slower than it was made:
 
-| Sound set | Recording |
-| --- | --- |
-| `carbine` | AR-15, 5.56 mm |
-| `battle` | SKS, 7.62 mm |
-| `lmg` | AK-47, 7.62 mm |
-| `smg` | Carl Gustav M45, 9 mm |
-| `dmr` | Tikka T3, .30-06 |
-| `bolt` | Mosin Nagant, 7.62 mm |
-| `shotgun` | Benelli Nova, 12 gauge |
-| `pistol` | Walther PPQ, 9 mm |
-| `mpistol` | PPSh, 7.62 mm Tokarev |
-| `revolver` | Smith & Wesson 642, .38 Special |
+| Gun | Sound set | Recording |
+| --- | --- | --- |
+| Kestrel Carbine | `carbine` | AR-15, 5.56x45 |
+| Shrike Burst Rifle | `burst` | Savage Model 10, .300 Blackout |
+| Heron Battle Rifle | `battle` | Norinco SKS, 7.62x39 |
+| Wasp SMG | `smg` | Carl Gustav M45, 9 mm |
+| Cicada SMG | `smg_fast` | PPSh, 7.62x25 Tokarev |
+| Longreach DMR | `dmr` | Tikka T3, .30-06 |
+| Merlin Scout Rifle | `scout` | Marlin 336, .30-30 |
+| Goshawk Bolt Rifle | `bolt` | Mosin Nagant, 7.62x54 |
+| Harrier Sniper Rifle | `sniper` | Arisaka, .30-06 |
+| Condor Heavy Rifle | `heavy` | M107, .50 (the film), with Springfield 1917, .30-06 |
+| Bramble Shotgun | `shotgun` | Benelli Nova, 12 gauge |
+| Briar Double Barrel | `shotgun_double` | Mossberg Model 190, 12 gauge |
+| Gorse Auto Shotgun | `shotgun_auto` | Winchester Model 12, 12 gauge |
+| Badger LMG | `lmg` | AK-47, 7.62x39 |
+| Locust LMG | `lmg_light` | Winchester Model 1894, .32 Special |
+| Pocket Nine | `pistol` | Walther PPQ, 9 mm |
+| Gnat Machine Pistol | `mpistol` | Bersa, .380 |
+| Nettle Pocket Shotgun | `shotgun_short` | Mossberg Model 190 from further away, 12 gauge |
+| Ridgeback Revolver | `revolver` | Smith & Wesson 642, .38 Special |
+
+The thump under the Condor and the Ridgeback comes from the Mosin Nagant, under the
+Shrike from the AR-15 and under the Gorse from the Benelli Nova.
 
 A note on the firearm library's licence: its own website is no longer online.
 The CC0 terms above are as given on its OpenGameArt page, which was posted by

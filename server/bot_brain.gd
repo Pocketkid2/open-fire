@@ -15,7 +15,13 @@ const NAMES: Array[String] = [
 ]
 const VIEW_RANGE := 110.0
 const FOV_DOT := 0.2 # about 78 degrees either side
-const PERCEIVE_EVERY := 4
+## How often a bot looks for somebody to fight, in ticks. This is most of what a
+## bot costs: a line has to be traced to everyone in front of it.
+const LOOK_EVERY := 8
+## Someone it is fighting is watched more closely, and that takes only one line.
+const WATCH_EVERY := 4
+## With them in view it glances round for somebody nearer.
+const GLANCE_EVERY := 16
 const FORGET_TICKS := 45
 
 ## 0 = easy, 1 = hard.
@@ -173,8 +179,11 @@ func think(tick: int) -> InputCmd:
 	if _target != null and not _target.state.alive:
 		_target = null
 		_lost_ticks = 0
-	if (tick + me.pid) % PERCEIVE_EVERY == 0:
-		_perceive(tick, eye)
+	var in_view := _target != null and _lost_ticks == 0
+	if (tick + me.pid) % (GLANCE_EVERY if in_view else LOOK_EVERY) == 0:
+		_look_around(tick, eye)
+	elif _target != null and (tick + me.pid) % WATCH_EVERY == 0:
+		_keep_track(_sees(_target, eye))
 
 	var buttons := 0
 	var move := Vector2.ZERO # x = strafe, y = forward
@@ -375,44 +384,63 @@ func pull_trigger(tick: int, def: WeaponDef, dist: float) -> bool:
 	return true
 
 
-func _perceive(tick: int, eye: Vector3) -> void:
-	var best: ServerPlayer = null
-	var best_score := INF
+## The nearest enemy in view becomes the target, though the one it has already
+## is worth some extra distance.
+func _look_around(tick: int, eye: Vector3) -> void:
 	var fwd := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
+	var candidates: Array[ServerPlayer] = []
+	var scores := PackedFloat32Array()
 	for q: ServerPlayer in server.players.values():
 		if q.team == me.team or not q.state.alive:
 			continue
-		var chest := Hitbox.chest(q.state.pos, q.state.crouch_t, q.state.yaw, q.state.lie_tilt)
-		var to := chest - eye
+		var to := q.state.pos - me.state.pos
 		var d := to.length()
 		if d > VIEW_RANGE or d < 0.01:
 			continue
 		if q != _target and d > 5.0 and fwd.dot(to / d) < FOV_DOT:
 			continue
-		var head := q.state.pos + Vector3(0.0, Hitbox.head_y(q.state.crouch_t), 0.0)
-		if not server.probe.line_clear(eye, chest) and not server.probe.line_clear(eye, head):
-			continue
-		var score := d * (0.6 if q == _target else 1.0)
-		if score < best_score:
-			best = q
-			best_score = score
-	if best != null:
-		if best != _target:
-			_target = best
-			var delay := lerpf(0.55, 0.2, skill) + rng.randf() * 0.2
-			_react_tick = tick + int(delay / DT)
-			_burst_until = 0
-			_pause_until = 0
-			_aim_afresh()
+		candidates.append(q)
+		scores.append(d * (0.6 if q == _target else 1.0))
+	# Nearest first, so that the first one in view settles it.
+	var best: ServerPlayer = null
+	while best == null and not candidates.is_empty():
+		var nearest := 0
+		for i in range(1, scores.size()):
+			if scores[i] < scores[nearest]:
+				nearest = i
+		if _sees(candidates[nearest], eye):
+			best = candidates[nearest]
+		candidates.remove_at(nearest)
+		scores.remove_at(nearest)
+	if best != null and best != _target:
+		_target = best
+		# Looking less often finds people a little later. The delay makes up for it.
+		var delay := lerpf(0.55, 0.2, skill) + rng.randf() * 0.2
+		_react_tick = tick + int(delay / DT) - (LOOK_EVERY - WATCH_EVERY) / 2
+		_burst_until = 0
+		_pause_until = 0
+		_aim_afresh()
+	if _target != null:
+		_keep_track(best != null)
+
+
+func _sees(q: ServerPlayer, eye: Vector3) -> bool:
+	return server.probe.line_clear(eye, Hitbox.chest(q.state.pos, q.state.crouch_t, q.state.yaw, q.state.lie_tilt)) \
+			or server.probe.line_clear(eye, q.state.pos + Vector3(0.0, Hitbox.head_y(q.state.crouch_t), 0.0))
+
+
+## Whether the target is in view, every WATCH_EVERY ticks.
+func _keep_track(seen: bool) -> void:
+	if seen:
 		_lost_ticks = 0
-		_last_seen = best.state.pos
+		_last_seen = _target.state.pos
 		_has_last_seen = true
-	elif _target != null:
-		_lost_ticks += PERCEIVE_EVERY
-		if _lost_ticks > FORGET_TICKS:
-			_target = null
-			_lost_ticks = 0
-			_has_goal = false # go and look where we last saw them
+		return
+	_lost_ticks += WATCH_EVERY
+	if _lost_ticks > FORGET_TICKS:
+		_target = null
+		_lost_ticks = 0
+		_has_goal = false # go and look where we last saw them
 
 
 func _pick_goal(tick: int) -> void:

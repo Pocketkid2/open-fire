@@ -56,6 +56,7 @@ var _board_votes: Label
 var _board_grids: Array[GridContainer] = []
 var _pause: PanelContainer
 var resume_button: Button
+var options: OptionsTabs
 var _menu_title: Label
 var team_buttons: Array[Button] = []
 var _team_note: Label
@@ -341,17 +342,13 @@ func _build_pause() -> void:
 	_pause.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_ENABLED
 	_root.add_child(_pause)
 	var halves := HBoxContainer.new()
-	halves.add_theme_constant_override("separation", 28)
+	halves.add_theme_constant_override("separation", 30)
 	_pause.add_child(halves)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 10)
 	halves.add_child(col)
-	var heading := HBoxContainer.new()
-	col.add_child(heading)
 	_menu_title = UiKit.label("PAUSED", 26)
-	_menu_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	heading.add_child(_menu_title)
-	heading.add_child(UiKit.switches())
+	col.add_child(_menu_title)
 	# The game has to take the mouse and the keys back, not just hide this.
 	resume_button = UiKit.button("Resume", func() -> void: resume_requested.emit(), 360.0)
 	col.add_child(resume_button)
@@ -374,25 +371,14 @@ func _build_pause() -> void:
 	col.add_child(_team_note)
 	_build_vote(col)
 
-	var kit := VBoxContainer.new()
-	kit.custom_minimum_size.x = 430
-	kit.add_theme_constant_override("separation", 8)
-	halves.add_child(kit)
-	kit.add_child(UiKit.label("LOADOUT  ·  used from your next spawn", 14, UiKit.MUTED))
-	var loadout := LoadoutPanel.new()
-	loadout.changed.connect(func(lo: PackedInt32Array) -> void: loadout_chosen.emit(lo))
-	kit.add_child(loadout)
+	options = OptionsTabs.new()
+	options.custom_minimum_size = Vector2(MainMenu.OPTIONS_WIDTH - 40.0, 646.0)
+	options.loadout_changed.connect(func(lo: PackedInt32Array) -> void: loadout_chosen.emit(lo))
+	halves.add_child(options)
 
-	col.add_child(UiKit.slider("Sensitivity", 0.1, 5.0, 0.05, Settings.sensitivity,
-			func(v: float) -> void: Settings.sensitivity = v))
-	col.add_child(UiKit.slider("Field of view", 60.0, 110.0, 1.0, Settings.fov,
-			func(v: float) -> void: Settings.fov = v, "%.0f"))
-	col.add_child(UiKit.slider("View bob", 0.0, 2.0, 0.1, Settings.view_bob,
-			func(v: float) -> void: Settings.view_bob = v, "%.1f"))
-	col.add_child(UiKit.slider("Volume", 0.0, 1.0, 0.05, Settings.volume,
-			func(v: float) -> void:
-				Settings.volume = v
-				Settings.apply_volume()))
+	var space := Control.new()
+	space.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(space)
 	var ways_out := HBoxContainer.new()
 	ways_out.add_theme_constant_override("separation", 8)
 	col.add_child(ways_out)
@@ -400,7 +386,6 @@ func _build_pause() -> void:
 	ways_out.add_child(UiKit.button("Quit to desktop", func() -> void: quit_requested.emit(), 0.0))
 	for b: Button in ways_out.get_children():
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.add_child(UiKit.label("WASD move · Shift sprint · C crouch / slide · Z prone\nSpace jump / vault / climb · LMB fire · RMB aim\nR reload · E swap gun · 1 / 2 guns · 3 knife\nG grenade · Tab scores · F3 stats", 13, UiKit.MUTED))
 
 
 ## A button for every map that can be next, with its votes.

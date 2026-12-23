@@ -102,31 +102,16 @@ static func toggle(text: String, read: Callable, write: Callable) -> Button:
 	return b
 
 
-## The switches both menus have.
-static func switches() -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
-	row.add_child(toggle("Toggle crouch", func() -> bool: return Settings.crouch_toggle,
-			func(on: bool) -> void: Settings.crouch_toggle = on))
-	row.add_child(toggle("Toggle prone", func() -> bool: return Settings.prone_toggle,
-			func(on: bool) -> void: Settings.prone_toggle = on))
-	row.add_child(toggle("Auto-respawn", func() -> bool: return Settings.auto_respawn,
-			func(on: bool) -> void: Settings.auto_respawn = on))
-	row.add_child(toggle("Stats bar (F3)", func() -> bool: return Settings.stats_bar,
-			func(on: bool) -> void: Settings.stats_bar = on))
-	return row
-
-
 ## Buttons are roomy as they come. This is for a dense panel.
-static func compact(b: Button) -> void:
+static func compact(b: Button, side := 6) -> void:
 	var looks := {
-		"normal": box(Color(0.17, 0.18, 0.22, 0.95), 5, 6),
-		"hover": box(Color(0.25, 0.26, 0.31, 0.98), 5, 6),
-		"pressed": box(ACCENT.darkened(0.25), 5, 6),
-		"focus": box(Color(0, 0, 0, 0), 5, 6, ACCENT, 2),
+		"normal": box(Color(0.17, 0.18, 0.22, 0.95), 5, side),
+		"hover": box(Color(0.25, 0.26, 0.31, 0.98), 5, side),
+		"pressed": box(ACCENT.darkened(0.25), 5, side),
+		"focus": box(Color(0, 0, 0, 0), 5, side, ACCENT, 2),
 		# A picker is as tall as its roomiest look, used or not.
-		"disabled": box(Color(0.14, 0.14, 0.16, 0.7), 5, 6),
-		"hover_pressed": box(ACCENT.darkened(0.15), 5, 6),
+		"disabled": box(Color(0.14, 0.14, 0.16, 0.7), 5, side),
+		"hover_pressed": box(ACCENT.darkened(0.15), 5, side),
 	}
 	for state: String in looks:
 		var look: StyleBoxFlat = looks[state]
@@ -135,30 +120,76 @@ static func compact(b: Button) -> void:
 		b.add_theme_stylebox_override(state, look)
 
 
-## A labelled slider row. `on_change` receives the new value.
-static func slider(text: String, min_v: float, max_v: float, step: float, value: float, on_change: Callable, fmt := "%.2f") -> HBoxContainer:
+## A slider with its value beside it. `on_change` receives the new value.
+static func slider(min_v: float, max_v: float, step: float, value: float, on_change: Callable, fmt := "%.2f") -> HBoxContainer:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	var name_label := label(text, 16, MUTED)
-	name_label.custom_minimum_size = Vector2(120, 0)
-	row.add_child(name_label)
+	row.add_theme_constant_override("separation", 10)
 	var s := HSlider.new()
 	s.min_value = min_v
 	s.max_value = max_v
 	s.step = step
 	s.value = value
-	s.custom_minimum_size = Vector2(200, 24)
+	s.custom_minimum_size = Vector2(0, 24)
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(s)
 	var value_label := label(fmt % value, 16)
-	value_label.custom_minimum_size = Vector2(56, 0)
+	value_label.custom_minimum_size = Vector2(48, 0)
 	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(value_label)
 	s.value_changed.connect(func(v: float) -> void:
 		value_label.text = fmt % v
 		on_change.call(v))
 	return row
+
+
+## A row of buttons of which one is lit: the one `read` says.
+static func choice(names: Array, read: Callable, write: Callable) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	for i in names.size():
+		var b := toggle(names[i], func() -> bool: return read.call() == i, func(_on: bool) -> void: write.call(i))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.y = 28
+		row.add_child(b)
+	return row
+
+
+## A setting: its name, what it does, and at the right what to set it with.
+static func option(title: String, about: String, control: Control, control_width := 250.0) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 22)
+	var words := VBoxContainer.new()
+	words.add_theme_constant_override("separation", 1)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	words.add_child(label(title, 16))
+	words.add_child(note(about))
+	row.add_child(words)
+	control.custom_minimum_size.x = control_width
+	control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(control)
+	return row
+
+
+## Settings under one another with a thin line between them.
+static func option_page(options: Array[Control]) -> VBoxContainer:
+	var page := VBoxContainer.new()
+	page.add_theme_constant_override("separation", 10)
+	for each in options:
+		page.add_child(each)
+		var line := ColorRect.new()
+		line.color = Color(1.0, 1.0, 1.0, 0.07)
+		line.custom_minimum_size.y = 1.0
+		page.add_child(line)
+	return page
+
+
+## Small print, over as many lines as it takes.
+static func note(text: String) -> Label:
+	var l := label(text, 13, MUTED)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return l
 
 
 class Toggle extends Button:

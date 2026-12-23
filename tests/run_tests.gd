@@ -33,6 +33,7 @@ func _run() -> void:
 	_test_plain_guns()
 	_test_view_bob()
 	_test_long_sounds()
+	_test_gun_sounds()
 	_test_shotguns()
 	_test_ballistics()
 	_test_locust()
@@ -44,6 +45,7 @@ func _run() -> void:
 	_test_tracers()
 	_test_bot_trigger()
 	_test_bot_shotgun_range()
+	_test_bot_looking()
 	_test_server_rules()
 	_test_teams()
 	_test_spawning()
@@ -54,6 +56,10 @@ func _run() -> void:
 	_test_health_bar()
 	_test_build_id()
 	_test_server_help()
+	_test_clock()
+	_test_daylight()
+	_test_graphics()
+	await _test_options_tabs()
 	_test_standing()
 	_test_walk_and_sprint()
 	_test_wall()
@@ -2062,6 +2068,133 @@ func _test_build_id() -> void:
 	check(BuildInfo.tidy("") == "unknown" and BuildInfo.tidy("x".repeat(500)).length() == 40, "and cut to a sane length")
 
 
+## The time of day, which both sides work out for themselves.
+func _test_clock() -> void:
+	print("clock")
+	check(DayClock.parse("night") == DayClock.NAMED["night"] and DayClock.parse(" Dawn ") == DayClock.NAMED["dawn"], "a time can be a name")
+	check(DayClock.parse("21:30") == 21.5 and DayClock.parse("21.5") == 21.5 and DayClock.parse("0:00") == 0.0 and DayClock.parse("24") == 0.0, "or an hour")
+	check(DayClock.parse("") < 0.0 and DayClock.parse("teatime") < 0.0 and DayClock.parse("-3") < 0.0, "anything else is the map's own time")
+	var clock := DayClock.new()
+	check(clock.hour(0, 15.0) == 15.0 and clock.hour(99999, 15.0) == 15.0, "left alone it is always the map's own time")
+	clock.start = 22.0
+	check(clock.hour(99999, 15.0) == 22.0, "or always the time asked for")
+	clock.minutes = 24.0
+	var hour := 60 * NetConfig.TICK_RATE
+	check(is_equal_approx(clock.hour(hour, 15.0), 23.0) and is_equal_approx(clock.hour(hour * 3, 15.0), 1.0), "with a day of 24 minutes an hour takes one, and midnight comes and goes")
+	clock.on_new_map(hour * 2)
+	check(clock.since == 0, "a new map does not turn it back")
+	var w := StreamPeerBuffer.new()
+	clock.write(w)
+	w.seek(0)
+	var other := DayClock.new()
+	other.read(w)
+	check(other.hour(12345, 15.0) == clock.hour(12345, 15.0), "both sides have the same time")
+	clock.start = -1.0
+	clock.on_new_map(hour * 2)
+	check(is_equal_approx(clock.hour(hour * 2, 8.0), 8.0) and is_equal_approx(clock.hour(hour * 3, 8.0), 9.0), "on the map's own time every map starts at its own")
+
+
+## A map looks the way it was made to at its own hour, and can be seen at any.
+func _test_daylight() -> void:
+	print("daylight")
+	var light := DayLight.new()
+	light.own_hour = 15.0
+	light.sun_angles = Vector3(-38.0, -52.0, 0.0)
+	root.add_child(light)
+	light.add_lamp(Vector3.UP, 10.0, 0.0, 1.5, Color.WHITE, Vector3.ONE)
+	light.add_lamp(Vector3.UP, 10.0, 1.0, 1.5)
+	light._warming = 0
+	light.set_hour(15.0)
+	var own := Basis.from_euler(light.sun_angles * (PI / 180.0)) * Vector3.BACK
+	check(light.sun_at(15.0).distance_to(own) < 0.001 and light.sun.basis.z.distance_to(own) < 0.001, "at its own hour the sun is where the map put it")
+	check(light.sun.light_color.is_equal_approx(light.sun_color) and is_equal_approx(light.sun.light_energy, light.sun_energy), "and shines as the map says")
+	check(absf(light.sun_at(6.0).y) < 0.001 and absf(light.sun_at(18.0).y) < 0.001 and light.sun_at(12.0).y > light.sun_at(9.0).y and light.sun_at(0.0).y < 0.0, "it rises at six, is highest at noon and sets at eighteen")
+	var by_day: OmniLight3D = light._lamps[0][0]
+	var always: OmniLight3D = light._lamps[1][0]
+	check(not by_day.visible and always.visible, "by day only the lamps that belong on are lit")
+	light.set_hour(23.0)
+	check(by_day.visible and is_equal_approx(by_day.light_energy, 1.5) and is_equal_approx(always.light_energy, 1.5), "at night they all are")
+	check(light.sun.basis.z.y > 0.5 and light.sun.light_color.is_equal_approx(DayLight.MOON_COLOR) and is_equal_approx(light.sun.light_energy, light.moon_energy), "and there is a moon high up instead of the sun")
+	var dimmest := INF
+	var hidden := 0
+	var jump := 0.0
+	var before := -1.0
+	for i in 24 * 60 + 1:
+		light.set_hour(i / 60.0)
+		dimmest = minf(dimmest, light.env.ambient_light_energy)
+		hidden += 0 if light.sun.visible else 1
+		if before >= 0.0:
+			jump = maxf(jump, absf(light.sun.light_energy - before))
+		before = light.sun.light_energy
+	check(dimmest > 0.2, "it is never pitch dark (ambient light down to %.2f)" % dimmest)
+	check(hidden == 0 and jump < 0.05, "sun and moon change places without a jump (at most %.3f in a minute)" % jump)
+	light.set_shadows(DayLight.SHADOWS_OFF)
+	check(not light.sun.shadow_enabled, "shadows can be turned off")
+	light.set_shadows(DayLight.SHADOWS_LOW)
+	var low := light.sun.directional_shadow_max_distance
+	light.set_shadows(DayLight.SHADOWS_HIGH)
+	check(light.sun.shadow_enabled and low < light.sun.directional_shadow_max_distance and light.sun.directional_shadow_max_distance == light.shadow_distance, "or reach less far")
+	light.free()
+
+
+## The graphics settings, and the presets that set several of them.
+func _test_graphics() -> void:
+	print("graphics settings")
+	var was := [Settings.shadows, Settings.occlusion, Settings.smoothing, Settings.render_scale]
+	var named := true
+	for title: String in Graphics.PRESETS:
+		Graphics.use_preset(title)
+		named = named and Graphics.preset() == title
+		named = named and Settings.shadows < Graphics.SHADOW_LEVELS.size() and Settings.occlusion < Graphics.OCCLUSION_LEVELS.size() and Settings.smoothing < Graphics.SMOOTHING_LEVELS.size() and Settings.render_scale >= Graphics.LEAST_SCALE
+	check(named, "each preset is known by its settings")
+	Graphics.use_preset("Low")
+	Settings.shadows = 1
+	check(Graphics.preset() == "", "with one of them changed it is nobody's")
+	Settings.shadows = was[0]
+	Settings.occlusion = was[1]
+	Settings.smoothing = was[2]
+	Settings.render_scale = was[3]
+	check(Graphics.preset() == "High", "a new player starts on High")
+
+
+## The pages of options, in both menus: each fits without scrolling in the
+## smallest window the interface is laid out for, and everything on it says
+## what it does.
+func _test_options_tabs() -> void:
+	print("options")
+	for title: String in ["title screen", "menu of a match"]:
+		var view := SubViewport.new()
+		view.size = Vector2i(1280, 720)
+		root.add_child(view)
+		var options: OptionsTabs
+		if title == "title screen":
+			var menu := MainMenu.new()
+			view.add_child(menu)
+			options = menu.options
+		else:
+			var hud := Hud.new()
+			view.add_child(hud)
+			for i in 3:
+				await process_frame
+			hud._pause.show()
+			options = hud.options
+		var long: Array[String] = []
+		var silent: Array[String] = []
+		for page in options._pages.size():
+			options.show_page(page)
+			for i in 3:
+				await process_frame
+			var needs := options._pages[page].get_combined_minimum_size().y
+			if needs > options._scroll.size.y:
+				long.append("%d: %.0f of %.0f" % [page, needs, options._scroll.size.y])
+			if page > 0 and options._pages[page].find_children("*", "Label", true, false).size() < 2:
+				silent.append(str(page))
+		check(options._pages.size() == 5 and long.is_empty(), "%s: all %d pages fit %s" % [title, options._pages.size(), long])
+		check(silent.is_empty(), "%s: and say what each choice does %s" % [title, silent])
+		view.queue_free()
+		await process_frame
+
+
 func _test_standing() -> void:
 	print("standing")
 	var st := make_state(Vector3(-46, 0.5, 0))
@@ -2705,7 +2838,7 @@ func _test_bot_trigger() -> void:
 		for i in ticks:
 			sniper._lost_ticks = 1 if i >= hide and i < show else 0
 			# Ticks on which it does not look around (that needs a world).
-			if sniper.think(i * BotBrain.PERCEIVE_EVERY).buttons & InputCmd.FIRE:
+			if sniper.think(i * BotBrain.WATCH_EVERY).buttons & InputCmd.FIRE:
 				fired.append(i)
 		return fired
 	var easy: Array = snipe.call(0.0, 900)
@@ -2765,6 +2898,44 @@ func _test_long_sounds() -> void:
 		kills_ok = kills_ok and stream != null and stream.get_length() < 1.0
 	check(kills_ok, "a kill and a kill to the head each have their own short sound")
 	check(Sfx.kill_pitch(0) == 1.0 and Sfx.kill_pitch(1) > 1.0 and Sfx.kill_pitch(2) > Sfx.kill_pitch(1) and Sfx.kill_pitch(3) == 2.0 and Sfx.kill_pitch(9) == 2.0, "quick kills in a row climb to an octave and stay there")
+
+
+## Every gun has recordings of its own, played as they were made.
+func _test_gun_sounds() -> void:
+	print("gun sounds")
+	var sets := {}
+	var short: Array[String] = []
+	for id in WeaponDB.defs.size():
+		var def := WeaponDB.get_def(id)
+		if def.slot_type > 1:
+			continue
+		check(not sets.has(def.sound_set), "the %s has a sound no other gun has (%s)" % [def.display_name, def.sound_set])
+		sets[def.sound_set] = true
+		for kind: String in ["", "_sup"]:
+			var takes := 0
+			while ResourceLoader.exists("%s/shot_%s%s_%d.wav" % [Sfx.AUDIO_DIR, def.sound_set, kind, takes + 1]):
+				takes += 1
+			if takes < 2:
+				short.append(def.sound_set + kind)
+	check(short.is_empty(), "each of the %d has two takes or more, and as many through a suppressor %s" % [sets.size(), short])
+	var missing: Array[String] = []
+	for n: String in ["mag_out", "mag_in", "rack", "pump", "bolt", "bolt_light", "bolt_action", "bolt_heavy", "cylinder", "shell_1", "dry_1", "equip", "ammo"]:
+		if not ResourceLoader.exists("%s/%s.wav" % [Sfx.AUDIO_DIR, n]):
+			missing.append(n)
+	check(missing.is_empty(), "the sounds of handling them are recordings too %s" % [missing])
+	# A bolt that is still being worked when the next shot goes off sounds wrong.
+	var sfx := Sfx.new()
+	var late: Array[String] = []
+	for id in WeaponDB.defs.size():
+		var def := WeaponDB.get_def(id)
+		if def.action == 0:
+			continue
+		var working := sfx.action_name(def)
+		var stream := load("%s/%s.wav" % [Sfx.AUDIO_DIR, working]) as AudioStreamWAV
+		if def.shot_interval() * Viewmodel.CYCLE_START + stream.get_length() > def.shot_interval() + 0.1:
+			late.append("%s %.2f s in %.2f s" % [def.display_name, stream.get_length(), def.shot_interval()])
+	sfx.free()
+	check(late.is_empty(), "a bolt or pump has been worked by the time the gun can fire again %s" % [late])
 
 
 ## Which gun takes which sight, and that each can be looked through.
@@ -3003,7 +3174,7 @@ func _test_bot_shotgun_range() -> void:
 		var out := [0, 0, 0]
 		# Ticks on which the bot does not look around (that needs a world).
 		for i in 180:
-			var cmd := brain.think(i * BotBrain.PERCEIVE_EVERY)
+			var cmd := brain.think(i * BotBrain.WATCH_EVERY)
 			out[0] += 1 if cmd.buttons & InputCmd.FIRE else 0
 			out[1] += 1 if cmd.buttons & InputCmd.SPRINT else 0
 			out[2] += 1 if cmd.buttons & InputCmd.AIM else 0
@@ -3022,6 +3193,56 @@ func _test_bot_shotgun_range() -> void:
 	check(point_blank[0] > 0 and point_blank[2] == 0, "up close it fires from the hip")
 
 
+## Bots do not look for an enemy on every tick, and still see everybody.
+func _test_bot_looking() -> void:
+	print("bot looking")
+	var server := GameServer.new()
+	server.probe = _probe
+	var up := Vector3(0.0, 500.0, 0.0) # nothing is in the way there
+	var add := func(pid: int, team: int, pos: Vector3) -> ServerPlayer:
+		var p := ServerPlayer.new()
+		p.pid = pid
+		p.team = team
+		PlayerSim.spawn(p.state, up + pos, 0.0, WeaponDB.primaries[0], WeaponDB.sidearms[0])
+		server.players[pid] = p
+		return p
+	var bot: ServerPlayer = add.call(1, 0, Vector3.ZERO)
+	var far: ServerPlayer = add.call(2, 1, Vector3(2.0, 0.0, -40.0))
+	var near: ServerPlayer = add.call(3, 1, Vector3(-2.0, 0.0, -20.0))
+	add.call(4, 0, Vector3(0.0, 0.0, -8.0))
+	var behind: ServerPlayer = add.call(5, 1, Vector3(0.0, 0.0, 12.0))
+	var brain := BotBrain.new()
+	brain.server = server
+	brain.me = bot
+	brain.on_spawn()
+	var eye := bot.state.pos + Vector3(0.0, 1.6, 0.0)
+	brain._look_around(100, eye)
+	check(brain._target == near, "of the enemies in front of it a bot goes for the nearest, not a friend and not one behind its back")
+	near.state.alive = false
+	brain._target = null
+	brain._look_around(100, eye)
+	check(brain._target == far, "and for the next one when that one is gone")
+	near.state.alive = true
+	near.state.pos = up + Vector3(-2.0, 0.0, -30.0)
+	brain._look_around(100, eye)
+	check(brain._target == far, "it stays on someone unless another is a good deal nearer")
+	near.state.pos = up + Vector3(-2.0, 0.0, -15.0)
+	brain._look_around(100, eye)
+	check(brain._target == near, "and turns to one who is")
+	brain._lost_ticks = 0
+	var looks := 0
+	while brain._target != null and looks < 100:
+		brain._keep_track(false)
+		looks += 1
+	check(absi(looks * BotBrain.WATCH_EVERY - BotBrain.FORGET_TICKS) <= BotBrain.WATCH_EVERY, "out of sight, it gives them up after %.1f s" % (looks * BotBrain.WATCH_EVERY * DT))
+	behind.state.pos = up + Vector3(0.0, 0.0, 4.0)
+	near.state.alive = false
+	far.state.alive = false
+	brain._look_around(100, eye)
+	check(brain._target == behind, "someone right behind it is noticed")
+	server.free()
+
+
 ## Every registered map, each in a world of its own: it must bake a navmesh,
 ## give both teams spawns that stand on it, and let a bot walk from one base
 ## to the other and to every hotspot.
@@ -3036,7 +3257,7 @@ func _test_maps() -> void:
 		var blocks := map as BlockoutMap
 		if blocks:
 			blocks.visual = true # what it draws is tested too
-			blocks.batched = false
+			blocks.merged = false
 		world.add_child(map)
 		for i in 4:
 			await physics_frame
@@ -3077,6 +3298,7 @@ func _test_maps() -> void:
 		check(unreachable == 0, "%s: every hotspot can be walked to (%d of %d cannot)" % [map_name, unreachable, map.hotspots.size()])
 		if blocks:
 			_check_faces(map_name, blocks)
+			_check_merging(map_name, blocks)
 			await _check_stairs(map_name, blocks, world)
 		await _check_windows(map_name, map, world)
 		world.queue_free()
@@ -3117,6 +3339,34 @@ func _check_faces(map_name: String, map: BlockoutMap) -> void:
 	check(drawn > 0 and same.is_empty(), "%s: no two of its %d blocks flicker into each other (%d places)" % [map_name, drawn, same.size()])
 	for line in same.slice(0, 8):
 		print("          ", line)
+
+
+## Put together into a few meshes, the map is made of the same triangles in the
+## same places.
+func _check_merging(map_name: String, map: BlockoutMap) -> void:
+	# [pieces, triangles, everything's bounds]
+	var drawn := func() -> Array:
+		var out := [0, 0, AABB()]
+		for mi: MeshInstance3D in map.find_children("*", "MeshInstance3D", true, false):
+			var arrays := mi.mesh.surface_get_arrays(0)
+			var corners: int = arrays[Mesh.ARRAY_VERTEX].size() if arrays[Mesh.ARRAY_INDEX] == null else arrays[Mesh.ARRAY_INDEX].size()
+			var box := mi.global_transform * mi.get_aabb()
+			out[2] = box if out[0] == 0 else (out[2] as AABB).merge(box)
+			out[0] += 1
+			out[1] += corners / 3
+		return out
+	var solid := map.find_children("*", "CollisionShape3D", true, false).size()
+	for mi: MeshInstance3D in map.find_children("*", "MeshInstance3D", true, false):
+		if mi.get_parent() is StaticBody3D and mi.material_override is ShaderMaterial and not (mi.mesh is ArrayMesh):
+			map._drawn.append(mi)
+	var before: Array = drawn.call()
+	map.merged = true
+	map.finish_drawing()
+	var after: Array = drawn.call()
+	check(after[0] * 2 < before[0], "%s: put together, there is far less to draw one by one (%d pieces, then %d)" % [map_name, before[0], after[0]])
+	var apart := maxf((before[2].position - after[2].position).length(), (before[2].end - after[2].end).length())
+	check(before[1] == after[1] and apart < 0.01, "%s: and it is the same map (%d and %d triangles, bounds %.3f m apart)" % [map_name, before[1], after[1], apart])
+	check(solid == map.find_children("*", "CollisionShape3D", true, false).size(), "%s: with everything as solid as before" % map_name)
 
 
 ## Every flight of stairs can be walked, up and down, the way a bot would: along

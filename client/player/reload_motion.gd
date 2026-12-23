@@ -83,7 +83,7 @@ static func cues(def: WeaponDef, chambers: bool, shells: int) -> Array:
 				out.append([0.86, "action", -3.0, 0.5])
 			return out
 		WeaponDef.MAG_CYLINDER:
-			return [[0.1, "cylinder", -6.0, 0.2], [0.24, "ammo", -7.0, 0.5], [0.6, "mag_in", -7.0, 0.6], [0.82, "cylinder", -3.0, 0.8]]
+			return [[0.1, "cylinder", -6.0, 0.2], [0.24, "ammo", -7.0, 0.5], [0.6, "shell", -5.0, 0.6], [0.82, "cylinder", -3.0, 0.8]]
 		WeaponDef.MAG_BREAK:
 			return [[0.09, "mag_out", -4.0, 0.4], [0.17, "ammo", -10.0, 0.3], [0.5, "shell", -4.0, 0.3], [0.57, "shell", -5.0, 0.3], [0.78, "cylinder", -1.0, 1.4]]
 		WeaponDef.MAG_BELT:

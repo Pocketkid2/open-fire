@@ -19,6 +19,9 @@ var hotspots: Array[Vector3] = []
 ## Every pane of window glass, whole or broken, in the order it was added.
 var panes: Array[GlassPane] = []
 
+## What lights it, if there is anybody to see it.
+var light: DayLight
+
 var _glass_visual: MultiMeshInstance3D
 var _nav_region: NavigationRegion3D
 var _nav_ready := false
@@ -27,6 +30,16 @@ var _nav_ready := false
 ## Headless servers skip everything that is only there to be looked at.
 static func is_visual() -> bool:
 	return DisplayServer.get_name() != "headless"
+
+
+func add_light(l: DayLight) -> void:
+	light = l
+	add_child(l)
+
+
+## The time of day the map was made for.
+func own_hour() -> float:
+	return light.own_hour if light != null else 12.0
 
 
 func add_spawn(team: int, pos: Vector3, yaw_deg: float) -> void:

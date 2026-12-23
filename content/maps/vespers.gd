@@ -674,67 +674,36 @@ func _spawns() -> void:
 ## the garths and comes in through the south windows. A few warm lamps mark
 ## the choir, the crypt and the porches.
 func build_environment() -> void:
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.3, 0.46, 0.7)
-	sky_mat.sky_horizon_color = Color(0.86, 0.8, 0.7)
-	sky_mat.ground_bottom_color = Color(0.3, 0.27, 0.25)
-	sky_mat.ground_horizon_color = Color(0.86, 0.8, 0.7)
-	var sky := Sky.new()
-	sky.sky_material = sky_mat
-	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(1.0, 0.93, 0.84)
-	env.ambient_light_energy = 0.62
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.8, 0.72, 0.6)
-	env.fog_density = 0.0025
-	env.fog_sky_affect = 0.0
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
+	var l := DayLight.new()
+	l.own_hour = 14.0
+	l.sun_angles = Vector3(-50.0, -24.0, 0.0)
+	l.sun_color = Color(1.0, 0.9, 0.74)
+	l.sun_energy = 0.8
+	l.sky_top = Color(0.3, 0.46, 0.7)
+	l.sky_horizon = Color(0.86, 0.8, 0.7)
+	l.sun_glow = 30.0
+	l.sun_glow_curve = 0.15
+	l.ambient_color = Color(1.0, 0.93, 0.84)
+	l.ambient_energy = 0.62
+	l.ambient_sky = 0.0
+	l.fog_color = Color(0.8, 0.72, 0.6)
+	l.fog_density = 0.0025
+	l.shadow_distance = 120.0
+	l.shadow_bias = 0.05
+	l.shadow_normal_bias = 1.0
+	l.night_ambient = 0.55
+	l.night_ambient_color = Color(0.58, 0.6, 0.86)
+	l.moon_energy = 0.24
+	add_light(l)
+	l.add_fill(Vector3(-62.0, 38.0, 0.0), Color(1.0, 0.94, 0.84), 0.34)
+	l.add_fill(Vector3(-24.0, -146.0, 0.0), Color(0.78, 0.84, 1.0), 0.2)
 
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-50.0, -24.0, 0.0)
-	sun.light_color = Color(1.0, 0.9, 0.74)
-	sun.light_energy = 0.8
-	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = 120.0
-	sun.directional_shadow_blend_splits = true
-	sun.shadow_bias = 0.05
-	sun.shadow_normal_bias = 1.0
-	sun.shadow_blur = 1.0
-	add_child(sun)
-
-	_fill_light(Vector3(-62.0, 38.0, 0.0), Color(1.0, 0.94, 0.84), 0.34)
-	_fill_light(Vector3(-24.0, -146.0, 0.0), Color(0.78, 0.84, 1.0), 0.2)
-
-	_lamp(Vector3(0, 7.6, 0), 17.0, 1.5)
-	_lamp(Vector3(0, 14.2, 0), 13.0, 1.0)
+	l.add_lamp(Vector3(0, 7.6, 0), 17.0, 1.5, 2.0)
+	l.add_lamp(Vector3(0, 14.2, 0), 13.0, 1.0, 1.4)
 	for end: float in [-1.0, 1.0]:
-		_lamp(Vector3(12.5 * end, -1.0, 0), 13.0, 1.3)
-		_lamp(Vector3(54.5 * end, 3.6, 0), 13.0, 1.0)
-
-
-func _fill_light(rotation_deg: Vector3, color: Color, energy: float) -> void:
-	var light := DirectionalLight3D.new()
-	light.rotation_degrees = rotation_deg
-	light.light_color = color
-	light.light_energy = energy
-	light.shadow_enabled = false
-	light.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
-	add_child(light)
-
-
-func _lamp(pos: Vector3, reach: float, energy: float) -> void:
-	var lamp := OmniLight3D.new()
-	lamp.position = pos
-	lamp.omni_range = reach
-	lamp.omni_attenuation = 1.2
-	lamp.light_color = Color(1.0, 0.76, 0.48)
-	lamp.light_energy = energy
-	lamp.shadow_enabled = false
-	add_child(lamp)
+		l.add_lamp(Vector3(12.5 * end, -1.0, 0), 13.0, 1.3, 1.5)
+		l.add_lamp(Vector3(54.5 * end, 3.6, 0), 13.0, 1.0, 1.5)
+		# Lit at night: the chandeliers, and a lamp in each cloister walk.
+		for x: float in [-33.0, -21.0]:
+			l.add_lamp(Vector3(x * -end, 8.7, 0), 15.0, 0.0, 1.7)
+		l.add_lamp(Vector3(29.6 * end, 4.3, -15.7 * end), 12.0, 0.0, 1.2, Color(1.0, 0.76, 0.48), Vector3(0.4, 0.2, 0.4))

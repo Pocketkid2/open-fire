@@ -137,6 +137,7 @@ var smooth_offset := Vector3.ZERO
 # --- timing
 var server_tick := 0.0 ## estimate of the newest tick we have heard about
 var render_tick := 0.0 ## the tick remote players are drawn at
+var clock := DayClock.new() ## the time of day on the map
 var ping_ms := 0.0
 var jitter_ms := 0.0 ## how far a round trip is from that, on average
 
@@ -291,6 +292,8 @@ func _process(delta: float) -> void:
 		else:
 			server_tick += err * minf(delta * 2.5, 1.0)
 	render_tick = server_tick - NetConfig.INTERP_TICKS
+	if clock.minutes > 0.0:
+		_light_map()
 
 	smooth_offset *= exp(-delta * 14.0)
 
@@ -780,7 +783,10 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 				hud.refresh_votes()
 		Protocol.S_MAP:
 			if in_game:
-				_on_map(r.get_utf8_string(), r.get_u8())
+				var to := r.get_utf8_string()
+				var seconds := r.get_u8()
+				clock.read(r)
+				_on_map(to, seconds)
 		Protocol.S_GRENADE:
 			if in_game:
 				_on_grenade(r)
@@ -801,9 +807,11 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 	map_name = r.get_utf8_string()
 	server_tick = tick
 	render_tick = tick
+	clock.read(r)
 
 	map = MapDB.instantiate(map_name)
 	add_child(map)
+	_light_map()
 	probe = MoveProbe.new()
 	add_child(probe)
 	sfx = Sfx.new()
@@ -857,6 +865,12 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 	joined.emit()
 
 
+## The sun goes where the server's clock says.
+func _light_map() -> void:
+	if map.light != null:
+		map.light.set_hour(clock.hour(render_tick, map.own_hour()))
+
+
 func _new_fx() -> void:
 	if fx != null:
 		fx.queue_free()
@@ -881,6 +895,7 @@ func _on_map(to: String, seconds: int) -> void:
 	map.free()
 	map = MapDB.instantiate(map_name)
 	add_child(map)
+	_light_map()
 	stat_maps += 1
 	if hud:
 		hud.banner("Next map: %s" % map.display_name, "Starting in %d seconds" % seconds, float(seconds) + 1.0)

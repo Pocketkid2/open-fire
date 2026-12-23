@@ -59,6 +59,7 @@ var fill := 0
 var bot_skill := 0.5
 var map_name := MapDB.DEFAULT
 var score_limit := 50
+var clock := DayClock.new()
 var round_seconds := 600
 var print_stats := false
 ## Shut down once every human has left. Used by servers a client starts for itself.
@@ -764,9 +765,11 @@ func _change_map(to: String) -> void:
 	map.free()
 	map = MapDB.instantiate(map_name)
 	add_child(map)
+	clock.on_new_map(tick)
 	var w := Protocol.writer(Protocol.S_MAP)
 	w.put_utf8_string(map_name)
 	w.put_u8(MAP_LOAD_SECONDS)
+	clock.write(w)
 	_broadcast(w.data_array, true)
 
 
@@ -1032,6 +1035,7 @@ func _on_hello(peer: int, r: StreamPeerBuffer) -> void:
 	w.put_u8(me.pid)
 	w.put_u32(tick)
 	w.put_utf8_string(map_name)
+	clock.write(w)
 	w.put_u8(players.size())
 	for p: ServerPlayer in players.values():
 		Protocol.roster_entry(w, p.pid, p.team, p.is_bot, p.name, p.score, p.kills, p.deaths, p.state)

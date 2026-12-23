@@ -113,3 +113,15 @@ func _yard() -> void:
 	box(Vector3(-9, 0.5, 11), Vector3(1.0, 1.0, 1.0), "wood")
 	box(Vector3(-3.5, 0.5, -12.5), Vector3(1.0, 1.0, 1.0), "wood")
 	box(Vector3(-2.4, 0.5, -12.2), Vector3(1.0, 1.0, 1.0), "wood", 20.0)
+
+
+## A late sun, and lamps for the night: under the canopy of the dock, in the
+## offices and on the walls round the yard.
+func build_environment() -> void:
+	super()
+	var white := Color(1.0, 0.9, 0.72)
+	light.add_lamp(Vector3(0, 5.5, 0), 15.0, 0.0, 1.6, white, Vector3(4.0, 0.1, 0.3))
+	for side: float in [-1.0, 1.0]:
+		light.add_lamp(Vector3(24 * side, 3.1, -22 * side), 10.0, 0.0, 1.1, white, Vector3(1.6, 0.1, 0.3))
+		light.add_lamp(Vector3(50.7 * side, 6.0, 0), 20.0, 0.0, 1.6, white, Vector3(0.3, 0.4, 1.6))
+		light.add_lamp(Vector3(14 * side, 6.0, 32.7 * side), 20.0, 0.0, 1.6, white, Vector3(1.6, 0.4, 0.3))

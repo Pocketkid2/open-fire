@@ -35,7 +35,7 @@ const S_DROP_GONE := 34 ## u16 drop: cleared away before its time
 const S_GLASS := 35 ## a window breaking: u16 pane, v3 where, packed direction the pieces are thrown
 const S_TEAM := 36 ## the answer to C_TEAM, to whoever asked: u8 the side they are on now, string why not ("" when it was done)
 const S_VOTES := 37 ## votes for the next map: u8 your own (NO_VOTE = none), u8 n, n x u8 votes, in the order of MapDB.ballot()
-const S_MAP := 38 ## the match moves to another map: string name, u8 seconds until the round starts there
+const S_MAP := 38 ## the match moves to another map: string name, u8 seconds until the round starts there, DayClock
 
 ## Why points were given (S_AWARD).
 const AWARD_KILL := 0

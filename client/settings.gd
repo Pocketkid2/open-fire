@@ -3,6 +3,7 @@ extends RefCounted
 ## Player preferences, saved to user://settings.cfg.
 
 const PATH := "user://settings.cfg"
+const MOVING := "moving"
 
 static var player_name := "Player"
 static var sensitivity := 1.0
@@ -14,6 +15,12 @@ static var crouch_toggle := false ## a press of crouch goes down and the next on
 static var prone_toggle := true
 static var auto_respawn := false ## come back by yourself after a death, or wait to be told
 static var stats_bar := false ## frame rate, timings and network numbers along the top
+static var shadows := DayLight.SHADOWS_HIGH ## places in Graphics.SHADOW_LEVELS and so on
+static var occlusion := 0
+static var smoothing := 1
+static var render_scale := 1.0 ## of the window's width and height, for everything but the menus
+static var frame_limit := 0 ## frames per second, 0 for none
+static var vsync := true
 static var last_address := "127.0.0.1"
 static var primary := "" ## display name of the preferred primary weapon
 static var sidearm := ""
@@ -23,6 +30,9 @@ static var team := -1 ## the side to ask for when joining; -1 is whichever needs
 static var bots := 10
 static var bot_skill := 0.5
 static var map := MapDB.DEFAULT ## the map quick play starts on
+## The time of day quick play is at: a name DayClock knows, "" for the map's own,
+## or MOVING for days that pass.
+static var time_of_day := ""
 static var _loaded := false
 
 
@@ -48,12 +58,23 @@ static func load_settings() -> void:
 	view_bob = clampf(cfg.get_value("video", "view_bob", view_bob), 0.0, 2.0)
 	auto_respawn = bool(cfg.get_value("player", "auto_respawn", auto_respawn))
 	stats_bar = bool(cfg.get_value("video", "stats_bar", stats_bar))
+	shadows = clampi(cfg.get_value("video", "shadows", shadows), 0, Graphics.SHADOW_LEVELS.size() - 1)
+	occlusion = clampi(cfg.get_value("video", "occlusion", occlusion), 0, Graphics.OCCLUSION_LEVELS.size() - 1)
+	smoothing = clampi(cfg.get_value("video", "smoothing", smoothing), 0, Graphics.SMOOTHING_LEVELS.size() - 1)
+	render_scale = clampf(cfg.get_value("video", "render_scale", render_scale), Graphics.LEAST_SCALE, 1.0)
+	frame_limit = int(cfg.get_value("video", "frame_limit", frame_limit))
+	if not Graphics.FRAME_LIMITS.has(frame_limit):
+		frame_limit = 0
+	vsync = bool(cfg.get_value("video", "vsync", vsync))
 	last_address = cfg.get_value("net", "last_address", last_address)
 	bots = clampi(cfg.get_value("quickplay", "bots", bots), 0, NetConfig.MAX_PLAYERS)
 	bot_skill = clampf(cfg.get_value("quickplay", "bot_skill", bot_skill), 0.0, 1.0)
 	map = str(cfg.get_value("quickplay", "map", map))
 	if not MapDB.MAPS.has(map):
 		map = MapDB.DEFAULT
+	time_of_day = str(cfg.get_value("quickplay", "time_of_day", time_of_day))
+	if time_of_day != MOVING and not DayClock.NAMED.has(time_of_day):
+		time_of_day = ""
 
 
 static func save_settings() -> void:
@@ -75,10 +96,17 @@ static func save_settings() -> void:
 	cfg.set_value("audio", "volume", volume)
 	cfg.set_value("video", "view_bob", view_bob)
 	cfg.set_value("video", "stats_bar", stats_bar)
+	cfg.set_value("video", "shadows", shadows)
+	cfg.set_value("video", "occlusion", occlusion)
+	cfg.set_value("video", "smoothing", smoothing)
+	cfg.set_value("video", "render_scale", render_scale)
+	cfg.set_value("video", "frame_limit", frame_limit)
+	cfg.set_value("video", "vsync", vsync)
 	cfg.set_value("net", "last_address", last_address)
 	cfg.set_value("quickplay", "bots", bots)
 	cfg.set_value("quickplay", "bot_skill", bot_skill)
 	cfg.set_value("quickplay", "map", map)
+	cfg.set_value("quickplay", "time_of_day", time_of_day)
 	cfg.save(PATH)
 
 

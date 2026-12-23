@@ -33,12 +33,6 @@ const AUDIO_TYPES: Array[String] = ["ogg", "wav", "mp3"]
 ## it sounds quieter than a synthesized one that peaks just as high. Recorded
 ## shots are played this much louder; the limiter below catches the spike.
 const RECORDED_SHOT_DB := 5.0
-## A microphone beside a real gun picks up the crack and very little below
-## 100 Hz, so the recordings have no weight. Each recorded shot is played
-## with a synthesized thump under it (see _punch). This is how loud the thump
-## is against the shot, for the lightest gun and for the heaviest.
-const PUNCH_DB_LIGHT := -8.0
-const PUNCH_DB_HEAVY := -3.0
 ## A grenade up close is all crack and roar; from across the map only
 ## the boom arrives. Between these two distances one gives way to the other.
 const BLAST_NEAR := 25.0
@@ -174,28 +168,12 @@ static func far_share(distance: float) -> float:
 
 ## `def` firing, heard by the one holding it.
 func play_shot(def: WeaponDef, volume_db: float, pitch: float) -> void:
-	var gain := volume_db + shot_gain(def)
-	play(shot_name(def), gain, pitch * def.sound_rate)
-	var punch := _punch_name(def)
-	if punch != "":
-		play(punch, gain + lerpf(PUNCH_DB_LIGHT, PUNCH_DB_HEAVY, clampf(def.sound_body, 0.0, 1.0)))
+	play(shot_name(def), volume_db + shot_gain(def), pitch)
 
 
 ## `def` firing somewhere in the world.
 func play_shot_at(def: WeaponDef, pos: Vector3, volume_db: float, pitch: float) -> void:
-	var gain := volume_db + shot_gain(def)
-	play_at(shot_name(def), pos, gain, pitch * def.sound_rate)
-	var punch := _punch_name(def)
-	if punch != "":
-		play_at(punch, pos, gain + lerpf(PUNCH_DB_LIGHT, PUNCH_DB_HEAVY, clampf(def.sound_body, 0.0, 1.0)))
-
-
-## The thump that goes under `def`'s shot, or "" if it has none. Synthesized
-## shots carry their own weight and a suppressor takes it away.
-func _punch_name(def: WeaponDef) -> String:
-	if def.suppressed or not _recorded.has("shot_" + def.sound_set):
-		return ""
-	return "punch_%d" % def.id
+	play_at(shot_name(def), pos, volume_db + shot_gain(def), pitch)
 
 
 func _take(sound: String) -> AudioStream:
@@ -221,15 +199,18 @@ func action_name(def: WeaponDef) -> String:
 	if def.action == WeaponDef.ACTION_PUMP:
 		return "pump"
 	if def.action == WeaponDef.ACTION_BOLT:
-		return "bolt_action"
+		# Whichever is done by the time the rifle can fire again.
+		var seconds := def.shot_interval()
+		return "bolt_light" if seconds < 1.0 else ("bolt_heavy" if seconds > 1.6 else "bolt_action")
 	if def.mag_style == 4:
 		return "cylinder" # a revolver just snaps shut
 	return "bolt" if def.stock_length > 0.0 else "rack"
 
 
-## Heavier guns handle with a lower voice.
+## Several guns share one recording of a magazine or a slide. A hair lower on the
+## heavy ones tells them apart; any more and it stops sounding like metal.
 func handling_pitch(def: WeaponDef) -> float:
-	return clampf(0.72 + 0.28 * def.sound_pitch, 0.86, 1.14)
+	return clampf(0.9 + 0.1 * def.sound_pitch, 0.96, 1.04)
 
 
 func step_name() -> String:
@@ -334,9 +315,6 @@ func _build() -> void:
 			_synth("shot_%d_sup" % def.id, func() -> AudioStream: return _gunshot(def.sound_pitch, def.sound_body, def.sound_tail, true))
 		elif not _streams.has("shot_%s_sup" % def.sound_set):
 			_synth("shot_%s_sup" % def.sound_set, func() -> AudioStream: return _gunshot(def.sound_pitch, def.sound_body, def.sound_tail, true))
-	for def in WeaponDB.defs:
-		if def.slot_type < WeaponDef.SLOT_MELEE and _recorded.has("shot_" + def.sound_set):
-			_synth("punch_%d" % def.id, func() -> AudioStream: return _punch(clampf(def.sound_body, 0.0, 1.0)))
 	if not _streams.has("step"):
 		_streams["step"] = []
 		for i in 4:
@@ -385,6 +363,9 @@ func _build() -> void:
 		[K, 0.0, 0.5, 1500.0, 6000.0, 0.008, 0.3], [S, 0.09, 0.1, 0.45, 2400.0, 1400.0, 0.0],
 		[K, 0.19, 0.6, 900.0, 4500.0, 0.01, 0.5], [S, 0.31, 0.09, 0.45, 1400.0, 2600.0, 0.0],
 		[K, 0.4, 0.8, 800.0, 5000.0, 0.012, 0.65], [K, 0.49, 0.6, 1200.0, 6000.0, 0.009, 0.4]]))
+	for other: String in ["bolt_light", "bolt_heavy"]:
+		if not _streams.has(other):
+			_streams[other] = _streams["bolt_action"]
 	_synth("cylinder", func() -> AudioStream: return _mech(0.2, [
 		[S, 0.0, 0.04, 0.3, 2200.0, 3000.0, 260.0], [K, 0.045, 0.9, 900.0, 6500.0, 0.01, 0.5]]))
 	# One shell pushed up into a tube or a chamber.
@@ -572,26 +553,6 @@ func _glass() -> AudioStreamWAV:
 			out[start + j] += (sin(TAU * f * t) + 0.6 * sin(TAU * f2 * t)) * exp(-t / ring) * gain
 	for i in n:
 		out[i] = tanh(out[i] * 1.3) * 0.85 * minf((n - i) / (0.05 * RATE), 1.0)
-	return _wav(out)
-
-
-## The weight of a gunshot: a tone that starts in the low mids and drops
-## into the bass within a few hundredths of a second, with its octave riding
-## on top so small speakers have something to play. `body` runs 0 to 1:
-## heavier guns thump lower and longer.
-func _punch(body: float) -> AudioStreamWAV:
-	var low := lerpf(66.0, 44.0, body)
-	var top := low * 2.8
-	var hold := lerpf(0.05, 0.12, body)
-	var n := int((hold * 5.0 + 0.02) * RATE)
-	var out := PackedFloat32Array()
-	out.resize(n)
-	var phase := 0.0
-	for i in n:
-		var t := float(i) / RATE
-		phase += TAU * (low + (top - low) * exp(-t / 0.016)) / RATE
-		var env := (1.0 - exp(-t / 0.0012)) * exp(-t / hold) * minf((n - i) / (0.01 * RATE), 1.0)
-		out[i] = (sin(phase) + 0.45 * sin(phase * 2.0) * exp(-t / (hold * 0.5))) * env * 0.62
 	return _wav(out)
 
 

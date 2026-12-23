@@ -12,11 +12,15 @@ extends Node
 ##     --skill=0.5            bot difficulty, 0 easy .. 1 hard
 ##     --map=crossdock        the first map; players vote on the ones after it
 ##     --score-limit=50  --round-time=600
+##     --time=night           time of day: dawn, morning, noon, evening, night, 21.5 or
+##                            21:30 (each map's own time otherwise)
+##     --day-minutes=20       let the days pass, one every so many minutes
 ##     --stats                print a status line every 5 seconds
 ##     --quit-when-empty      shut down after the last human leaves
 ##   --connect=host[:port]    join a server straight away
 ##   --quickplay              start a private server with bots and join it
 ##     --map=crossdock        (the menu's map picker otherwise)
+##     --time=night  --day-minutes=20
 ##     --name=Player
 ##     --team=orange          the side to ask for (orange or blue)
 ##     --primary="Wasp SMG" --sidearm="Pocket Nine" --attach="Reflex Sight,Suppressor"
@@ -38,7 +42,7 @@ extends Node
 ##   --duration=30            quit after this many seconds
 ##   --screenshot=out.png --screenshot-at=5
 ##                            (--screenshot-at=score waits for the first points earned)
-##   --menu-shot=out.png      screenshot the main menu and quit
+##   --menu-shot=out.png      screenshot the main menu and quit (--menu-page=3 for the graphics page)
 ##   --hitch-log              print every frame that takes longer than 30 ms
 
 const QUICKPLAY_PORT_BASE := 27600
@@ -52,6 +56,7 @@ var _client: GameClient
 var _menu: MainMenu
 var _stats_bar: StatsBar
 var _backdrop: Node3D
+var _backdrop_map: MapBase
 var _backdrop_cam: Camera3D
 var _backdrop_t := 0.0
 var _server_pid := -1
@@ -78,6 +83,7 @@ func _ready() -> void:
 
 	Settings.load_settings()
 	Settings.apply_volume()
+	Graphics.apply(get_tree())
 	ClientInput.setup_actions()
 	WeaponDB.load_all()
 	get_tree().set_auto_accept_quit(false)
@@ -113,6 +119,7 @@ func _ready() -> void:
 		_show_menu()
 		var menu_shot := CmdArgs.get_string("menu-shot")
 		if menu_shot != "":
+			_menu.options.show_page(CmdArgs.get_int("menu-page"))
 			get_tree().create_timer(1.5).timeout.connect(func() -> void:
 				await _screenshot(menu_shot)
 				_quit())
@@ -159,6 +166,8 @@ func _start_server() -> void:
 	server.map_name = CmdArgs.get_string("map", MapDB.DEFAULT)
 	server.score_limit = maxi(CmdArgs.get_int("score-limit", SERVER_SCORE_LIMIT), 1)
 	server.round_seconds = maxi(CmdArgs.get_int("round-time", SERVER_ROUND_TIME), 10)
+	server.clock.start = DayClock.parse(CmdArgs.get_string("time"))
+	server.clock.minutes = maxf(CmdArgs.get_float("day-minutes"), 0.0)
 	server.print_stats = CmdArgs.has("stats")
 	server.quit_when_empty = CmdArgs.has("quit-when-empty")
 	server.net_lag_ms = CmdArgs.get_float("net-lag")
@@ -202,6 +211,9 @@ static func server_help() -> String:
 		row.call("--max-players=N", str(SERVER_MAX_PLAYERS), "Most people let in, 1 to %d" % most),
 		row.call("--score-limit=N", str(SERVER_SCORE_LIMIT), "A round ends when a team has this many eliminations"),
 		row.call("--round-time=SECONDS", str(SERVER_ROUND_TIME), "or after this long, whichever comes first"),
+		row.call("--time=HOUR", "", "Time of day: %s," % ", ".join(PackedStringArray(DayClock.NAMED.keys()))),
+		row.call("", "", "21.5 or 21:30. Each map has its own unless you set it"),
+		row.call("--day-minutes=N", "0", "How long a day lasts, with 0 for a sun that stays put"),
 		"",
 		"Network",
 		row.call("--port=N", str(NetConfig.DEFAULT_PORT), "UDP port. Open or forward it for players outside your network"),
@@ -238,11 +250,14 @@ func _show_menu(message := "") -> void:
 	if _backdrop == null:
 		_backdrop = Node3D.new()
 		add_child(_backdrop)
-		_backdrop.add_child(MapDB.instantiate(MapDB.DEFAULT))
+		_backdrop_map = MapDB.instantiate(MapDB.DEFAULT)
+		_backdrop.add_child(_backdrop_map)
 		_backdrop_cam = Camera3D.new()
 		_backdrop_cam.fov = 55.0
 		_backdrop.add_child(_backdrop_cam)
+		_backdrop_cam.add_child(OcclusionSheet.new())
 		_backdrop_cam.make_current()
+		_light_backdrop()
 	if _menu == null:
 		var layer := CanvasLayer.new()
 		layer.name = "MenuLayer"
@@ -252,7 +267,13 @@ func _show_menu(message := "") -> void:
 		_menu.quick_play.connect(_quick_play)
 		_menu.join_server.connect(_join)
 		_menu.quit_game.connect(_quit)
+		_menu.time_picked.connect(_light_backdrop)
 	_menu.set_status(message)
+
+
+## The map behind the menu shows the time of day picked there.
+func _light_backdrop() -> void:
+	_backdrop_map.light.set_hour(DayClock.NAMED.get(Settings.time_of_day, _backdrop_map.own_hour()))
 
 
 func _hide_menu() -> void:
@@ -262,6 +283,7 @@ func _hide_menu() -> void:
 	if _backdrop:
 		_backdrop.queue_free()
 		_backdrop = null
+		_backdrop_map = null
 		_backdrop_cam = null
 
 
@@ -274,6 +296,9 @@ func _quick_play(players: int, skill: float) -> void:
 		args.append_array(["--path", ProjectSettings.globalize_path("res://")])
 	args.append_array(["--", "--server", "--port=%d" % port, "--bots=%d" % clampi(players, 1, NetConfig.MAX_PLAYERS),
 			"--skill=%.2f" % skill, "--map=%s" % CmdArgs.get_string("map", Settings.map), "--quit-when-empty"])
+	var moving := Settings.time_of_day == Settings.MOVING and not CmdArgs.has("time")
+	args.append_array(["--time=%s" % CmdArgs.get_string("time", "" if moving else Settings.time_of_day),
+			"--day-minutes=%s" % CmdArgs.get_string("day-minutes", str(DayClock.QUICK_PLAY_MINUTES) if moving else "0")])
 	_server_pid = OS.create_instance(args)
 	if _server_pid <= 0:
 		_server_pid = -1

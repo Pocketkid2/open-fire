@@ -26,8 +26,8 @@ var symmetric := false
 ## Whether to make anything to look at. A test may want to on a machine without
 ## a screen.
 var visual := MapBase.is_visual()
-## Whether to draw all the blocks of one colour in one go. See _batch_visuals().
-var batched := false
+## Whether to put all the blocks together into a few meshes. See _merge_visuals().
+var merged := true
 
 ## The two ends of every flight of stairs, bottom first.
 var flights: Array = []
@@ -36,6 +36,7 @@ var _unit_box: BoxMesh
 var _materials := {}
 var _geometry: Node3D
 var _drawn: Array[MeshInstance3D] = [] # every block to be seen
+var _stairs_drawn: Array[MeshInstance3D] = []
 var _stair_meshes := {}
 
 
@@ -53,9 +54,16 @@ func _ready() -> void:
 	bake_navigation()
 	if visual:
 		_part_faces()
-		if batched:
-			_batch_visuals()
-		_drawn.clear()
+		finish_drawing()
+
+
+## Everything added since the last time is to be drawn as it is now. A map that
+## builds more after _ready() calls this again.
+func finish_drawing() -> void:
+	if merged:
+		_merge_visuals()
+	_drawn.clear()
+	_stairs_drawn.clear()
 
 
 ## Override: describe the map with box(), ramp(), add_spawn() and hotspots.
@@ -168,6 +176,7 @@ func _add_ramp(bottom: Vector3, top: Vector3, width: float, color: String, thick
 		var way := Vector3(along.x, 0.0, along.z).normalized()
 		mi.transform = body.transform.affine_inverse() * Transform3D(Basis(Vector3.UP.cross(way), Vector3.UP, way), bottom)
 		body.add_child(mi)
+		_stairs_drawn.append(mi)
 
 
 func _add_block(xform: Transform3D, size: Vector3, color: String, drawn := true) -> StaticBody3D:
@@ -283,30 +292,64 @@ func _part_plane(faces: Array) -> void:
 		mi.position[axis] += PART * f[9] * (0.5 if f[8] == 0 else -0.5)
 
 
-## A thousand boxes drawn one by one is a lot to ask of an old graphics card,
-## so the boxes of each colour can be gathered into a single MultiMesh: one draw
-## call per colour instead of one per piece. Collision is untouched.
-func _batch_visuals() -> void:
-	var groups := {}
-	for mi in _drawn:
-		var key := [mi.material_override, mi.cast_shadow]
-		if not groups.has(key):
-			groups[key] = []
-		groups[key].append((mi.get_parent() as Node3D).transform * mi.transform)
-		mi.free()
-	for key: Array in groups:
-		var xforms: Array = groups[key]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = _unit_box
-		mm.instance_count = xforms.size()
-		for i in xforms.size():
-			mm.set_instance_transform(i, xforms[i])
-		var batch := MultiMeshInstance3D.new()
-		batch.multimesh = mm
-		batch.material_override = key[0]
-		batch.cast_shadow = key[1]
-		add_child(batch)
+## A thousand boxes drawn one by one is a lot to ask, and the sun's shadows ask
+## for them again up to four times over. So what is drawn is put together into a
+## few large meshes, one for each square of MERGE_CELL metres, with the colours
+## in the vertices. In squares, so that one behind the camera is still skipped
+## and a lamp only touches what is near it. Collision is untouched.
+const MERGE_CELL := 40.0
+
+func _merge_visuals() -> void:
+	var cells := {}
+	for mi in _drawn + _stairs_drawn:
+		var body: Node3D = mi.get_parent()
+		var at := body.position / MERGE_CELL
+		# What has a material of its own keeps it.
+		var own: Material = mi.material_override if (mi.material_override as ShaderMaterial).shader != SHADER else null
+		var key := [floori(at.x), floori(at.z), mi.cast_shadow, own]
+		if not cells.has(key):
+			cells[key] = []
+		cells[key].append(mi)
+	var together := ShaderMaterial.new()
+	together.shader = SHADER
+	together.set_shader_parameter("vertex_colors", true)
+	for key: Array in cells:
+		var verts := PackedVector3Array()
+		var normals := PackedVector3Array()
+		var colors := PackedColorArray()
+		var indices := PackedInt32Array()
+		for mi: MeshInstance3D in cells[key]:
+			var xf := (mi.get_parent() as Node3D).transform * mi.transform
+			var turn := xf.basis.inverse().transposed()
+			var color: Color = Color.WHITE if key[3] != null else (mi.material_override as ShaderMaterial).get_shader_parameter("base_color")
+			var from := verts.size()
+			var arrays := mi.mesh.surface_get_arrays(0)
+			var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var n: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+			for i in v.size():
+				verts.append(xf * v[i])
+				normals.append((turn * n[i]).normalized())
+				colors.append(color)
+			if arrays[Mesh.ARRAY_INDEX] == null:
+				for i in v.size():
+					indices.append(from + i)
+			else:
+				for i: int in arrays[Mesh.ARRAY_INDEX]:
+					indices.append(from + i)
+			mi.free()
+		var whole := []
+		whole.resize(Mesh.ARRAY_MAX)
+		whole[Mesh.ARRAY_VERTEX] = verts
+		whole[Mesh.ARRAY_NORMAL] = normals
+		whole[Mesh.ARRAY_COLOR] = colors
+		whole[Mesh.ARRAY_INDEX] = indices
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, whole)
+		var piece := MeshInstance3D.new()
+		piece.mesh = mesh
+		piece.material_override = together if key[3] == null else key[3]
+		piece.cast_shadow = key[2]
+		add_child(piece)
 
 
 ## Whether two rectangles in one plane overlap by more than an edge. Each is a
@@ -332,38 +375,4 @@ func _material(color: String) -> ShaderMaterial:
 
 ## Sun, sky and fog. Override for a different mood.
 func build_environment() -> void:
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.25, 0.42, 0.68)
-	sky_mat.sky_horizon_color = Color(0.93, 0.74, 0.58)
-	sky_mat.ground_bottom_color = Color(0.3, 0.27, 0.25)
-	sky_mat.ground_horizon_color = Color(0.93, 0.74, 0.58)
-	sky_mat.sun_angle_max = 12.0
-	sky_mat.sun_curve = 0.08
-	var sky := Sky.new()
-	sky.sky_material = sky_mat
-	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.42
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.9, 0.76, 0.64)
-	env.fog_density = 0.0012
-	env.fog_sky_affect = 0.0
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
-
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-38.0, -52.0, 0.0)
-	sun.light_color = Color(1.0, 0.93, 0.82)
-	sun.light_energy = 0.72
-	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = 80.0
-	sun.directional_shadow_blend_splits = true
-	sun.shadow_bias = 0.03
-	sun.shadow_normal_bias = 0.6
-	sun.shadow_blur = 1.0
-	add_child(sun)
+	add_light(DayLight.new())
