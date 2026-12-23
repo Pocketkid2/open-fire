@@ -106,6 +106,10 @@ static func toggle(text: String, read: Callable, write: Callable) -> Button:
 static func switches() -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
+	row.add_child(toggle("Toggle crouch", func() -> bool: return Settings.crouch_toggle,
+			func(on: bool) -> void: Settings.crouch_toggle = on))
+	row.add_child(toggle("Toggle prone", func() -> bool: return Settings.prone_toggle,
+			func(on: bool) -> void: Settings.prone_toggle = on))
 	row.add_child(toggle("Auto-respawn", func() -> bool: return Settings.auto_respawn,
 			func(on: bool) -> void: Settings.auto_respawn = on))
 	row.add_child(toggle("Stats bar (F3)", func() -> bool: return Settings.stats_bar,

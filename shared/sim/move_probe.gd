@@ -4,9 +4,14 @@ extends Node3D
 ##
 ## Players have no physics bodies of their own. Movement is a pure function of
 ## (state, input), and this node answers "how far can a player-shaped hull move
-## from here?" using two shared hulls, one standing and one crouched. That keeps
+## from here?" using three shared hulls: standing, crouched and lying. That keeps
 ## the simulation stateless, which is what makes client-side rewind and replay
 ## cheap and exact.
+
+## Hulls to cast().
+const STAND := 0
+const CROUCH := 1
+const PRONE := 2
 
 const WORLD_MASK := 1
 const PROBE_LAYER := 2
@@ -22,8 +27,7 @@ var normal := Vector3.UP
 ## Which way the surface faces that the last depth_behind() came out of.
 var exit_normal := Vector3.UP
 
-var _stand: CharacterBody3D
-var _crouch: CharacterBody3D
+var _hulls: Array[RID] = []
 var _params := PhysicsTestMotionParameters3D.new()
 var _result := PhysicsTestMotionResult3D.new()
 var _ray := PhysicsRayQueryParameters3D.new()
@@ -33,8 +37,8 @@ var _glass_body := PhysicsShapeQueryParameters3D.new()
 
 
 func _init() -> void:
-	_stand = _make_hull(PlayerMotor.STAND_HEIGHT)
-	_crouch = _make_hull(PlayerMotor.CROUCH_HEIGHT)
+	for height: float in [PlayerMotor.STAND_HEIGHT, PlayerMotor.CROUCH_HEIGHT, PlayerMotor.PRONE_HEIGHT]:
+		_hulls.append(_make_hull(height).get_rid())
 	_params.margin = MARGIN
 	_params.max_collisions = 1
 	_ray.collision_mask = WORLD_MASK
@@ -72,11 +76,10 @@ func _make_hull(height: float) -> CharacterBody3D:
 
 ## Sweep a hull from `from` (feet position) along `motion`. Returns true if it
 ## was blocked; `travel` is how far it got either way.
-func cast(from: Vector3, motion: Vector3, crouched: bool) -> bool:
+func cast(from: Vector3, motion: Vector3, hull: int) -> bool:
 	_params.from = Transform3D(Basis.IDENTITY, from)
 	_params.motion = motion
-	var body := _crouch if crouched else _stand
-	hit = PhysicsServer3D.body_test_motion(body.get_rid(), _params, _result)
+	hit = PhysicsServer3D.body_test_motion(_hulls[hull], _params, _result)
 	travel = _result.get_travel()
 	if hit:
 		remainder = _result.get_remainder()

@@ -17,6 +17,7 @@ const SLOT_B := 128
 const USE := 256
 const SLOT_C := 512 ## the melee weapon
 const GRENADE := 1024
+const PRONE := 2048
 
 const WIRE_SIZE := 17
 

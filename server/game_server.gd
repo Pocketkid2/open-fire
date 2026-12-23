@@ -399,11 +399,11 @@ func _hit_next(b: Projectile) -> bool:
 		q.history_at(when)
 		if not q.hist_alive:
 			continue
-		var t := Hitbox.test(q.hist_pos, q.hist_crouch, a, c)
+		var t := Hitbox.test(q.hist_pos, q.hist_crouch, a, c, q.hist_yaw, q.hist_tilt)
 		var z := Hitbox.hit_zone
 		if melee and t < 0.0:
 			for off: Vector3 in [side, -side, up, -up]:
-				t = Hitbox.test(q.hist_pos, q.hist_crouch, a + off, c + off)
+				t = Hitbox.test(q.hist_pos, q.hist_crouch, a + off, c + off, q.hist_yaw, q.hist_tilt)
 				if t >= 0.0:
 					z = Hitbox.hit_zone
 					break
@@ -438,7 +438,7 @@ func _hit_next(b: Projectile) -> bool:
 			return false
 		# It carries on from where it went in, so a wall they lean on still counts.
 		b.passed.append(victim.pid)
-		return b.go_through(limit, 0.0, Hitbox.depth(victim.hist_pos, victim.hist_crouch, a + dir * limit, dir) * Projectile.BODY_COST)
+		return b.go_through(limit, 0.0, Hitbox.depth(victim.hist_pos, victim.hist_crouch, a + dir * limit, dir, victim.hist_yaw, victim.hist_tilt) * Projectile.BODY_COST)
 	if not world.is_empty():
 		if not Projectile.through_walls:
 			b.dead = true
@@ -509,18 +509,16 @@ func _explode(g: Grenade) -> void:
 		# It hurts enemies and whoever threw it, not their team.
 		if q.team == g.team and q.pid != g.owner:
 			continue
-		var feet := q.state.pos
-		var crouch := q.state.crouch_t
-		var top := Hitbox.head_y(crouch)
-		# The nearest point of the body to the blast.
-		var near := feet + Vector3(0.0, clampf(centre.y - feet.y, 0.15, top), 0.0)
+		var st := q.state
+		var near := Hitbox.nearest(st.pos, st.crouch_t, st.yaw, st.lie_tilt, centre)
 		var dmg := Grenade.blast_damage(def, near.distance_to(centre))
 		if dmg < 1.0:
 			continue
 		# Cover works: something solid between the blast and all of you stops it.
 		var exposed := false
-		for h: float in [Hitbox.chest_y(crouch), top, 0.15]:
-			if probe.line_clear(centre, feet + Vector3(0.0, h, 0.0)):
+		for at: Vector3 in [Hitbox.chest(st.pos, st.crouch_t, st.yaw, st.lie_tilt), st.pos + Vector3(0.0, Hitbox.head_y(st.crouch_t), 0.0),
+				Hitbox.foot(st.pos, st.crouch_t, st.yaw, st.lie_tilt)]:
+			if probe.line_clear(centre, at):
 				exposed = true
 				break
 		if exposed:

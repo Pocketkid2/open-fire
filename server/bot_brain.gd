@@ -186,7 +186,7 @@ func think(tick: int) -> InputCmd:
 		# ---------------------------------------------------------- combat
 		var ts := _target.state
 		var visible := _lost_ticks == 0
-		var aim_at := ts.pos + Vector3(0.0, Hitbox.chest_y(ts.crouch_t), 0.0) if visible else _last_seen + Vector3(0.0, 1.2, 0.0)
+		var aim_at := Hitbox.chest(ts.pos, ts.crouch_t, ts.yaw, ts.lie_tilt) if visible else _last_seen + Vector3(0.0, 1.2, 0.0)
 		var dist := eye.distance_to(aim_at)
 		var style := fire_style(def)
 		# Out of a shotgun's range: no shooting, close the distance.
@@ -382,7 +382,7 @@ func _perceive(tick: int, eye: Vector3) -> void:
 	for q: ServerPlayer in server.players.values():
 		if q.team == me.team or not q.state.alive:
 			continue
-		var chest := q.state.pos + Vector3(0.0, Hitbox.chest_y(q.state.crouch_t), 0.0)
+		var chest := Hitbox.chest(q.state.pos, q.state.crouch_t, q.state.yaw, q.state.lie_tilt)
 		var to := chest - eye
 		var d := to.length()
 		if d > VIEW_RANGE or d < 0.01:

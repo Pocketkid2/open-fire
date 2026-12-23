@@ -443,6 +443,25 @@ func _selftest_input() -> void:
 	print("SELFTEST turned=%.1f deg pitch=%.1f deg" % [turned, rad_to_deg(c.input.pitch)])
 	ok = ok and turned > 5.0 and c.input.pitch > 0.0
 
+	# Z to lie down and to get up, or as long as it is held.
+	var was_toggle := Settings.prone_toggle
+	for toggles: bool in [true, false]:
+		Settings.prone_toggle = toggles
+		var seen: Array[bool] = []
+		for down: bool in [true, false, true, false]:
+			var z := InputEventKey.new()
+			z.physical_keycode = KEY_Z
+			z.pressed = down
+			Input.parse_input_event(z)
+			for i in 45:
+				await get_tree().physics_frame
+			seen.append(c.state.prone)
+			if CmdArgs.has("shots-dir") and toggles and seen.size() == 2:
+				await _screenshot(CmdArgs.get_string("shots-dir").path_join("prone.png"))
+		print("SELFTEST prone_%s=%s" % ["toggle" if toggles else "hold", seen])
+		ok = ok and seen == ([true, true, false, false] if toggles else [true, false, true, false])
+	Settings.prone_toggle = was_toggle
+
 	# The stats bar, on and off again.
 	var had_bar := Settings.stats_bar
 	var bar_ok := true

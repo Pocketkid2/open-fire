@@ -38,6 +38,11 @@ const LONG_GUN_TWIST := -0.7
 ## Legs cannot fold, so in a crouch they split front and back this far and
 ## are drawn shorter to make up the rest.
 const CROUCH_SPLIT := 0.85
+## Lying down, the hips tip this far forward and the spine this far back up,
+## which lifts the shoulders off the ground.
+const LIE_HIPS := -1.5
+const LIE_SPINE := 0.24
+const LIE_LEGS := -0.06 ## and the legs this far from straight, down to the ground
 const HAND_REACH := ARM * 0.96
 ## A gun lies on top of the arms, as it does in first person: arms this thick
 ## would swallow it if they pointed straight at it. The grip, a magazine or a
@@ -286,7 +291,7 @@ func gun_transform() -> Transform3D:
 
 
 ## Pose the figure for this frame.
-func apply(delta: float, pos: Vector3, vel: Vector3, yaw: float, pitch: float, flags: int, crouch_t: float, alive: bool) -> void:
+func apply(delta: float, pos: Vector3, vel: Vector3, yaw: float, pitch: float, flags: int, crouch_t: float, alive: bool, lie_tilt := 0.0) -> void:
 	if _flash_t > 0.0:
 		_flash_t -= delta
 		if _flash_t <= 0.0:
@@ -323,10 +328,12 @@ func apply(delta: float, pos: Vector3, vel: Vector3, yaw: float, pitch: float, f
 
 	_lean = _lean.lerp(Vector2(clampf(local.x * 0.03, -0.2, 0.2), clampf(local.y * 0.022, -0.15, 0.22)), minf(delta * 9.0, 1.0))
 
-	var c := crouch_t
+	var c := minf(crouch_t, 1.0)
+	var lie := smoothstep(0.0, 1.0, crouch_t - 1.0)
 	var slide := c if sliding else 0.0
 	var swing := clampf(speed / 5.0, 0.0, 1.3) * (0.0 if sliding or not on_floor else 1.0)
 	var bob := absf(sin(_phase)) * 0.035 * swing * (1.0 - c)
+	var crawl := sin(_phase * 2.0) * clampf(speed, 0.0, 1.0) * lie if on_floor else 0.0
 	var sprinting := flags & PlayerState.F_SPRINTING != 0
 
 	# Lean: the hips tip with speed and in a slide; the spine adds a share of
@@ -334,15 +341,18 @@ func apply(delta: float, pos: Vector3, vel: Vector3, yaw: float, pitch: float, f
 	# leans back.
 	var hips_lean := -_lean.y * 0.5 + 0.5 * slide
 	var spine_lean := clampf(pitch * 0.15, -0.2, 0.2) * (1.0 - 0.7 * c) - _lean.y * 0.5 - 0.55 * slide - 0.3 * c * (1.0 - slide)
+	# Lying, the body follows the ground and rolls a little as it crawls.
+	hips_lean = lerpf(hips_lean, LIE_HIPS + lie_tilt, lie)
+	spine_lean = lerpf(spine_lean, LIE_SPINE + clampf(pitch * 0.15, -0.05, 0.15), lie)
 	# Whatever the lean, the hips go wherever keeps the head on the server's
 	# head hitbox, so the head you see is the head you can hit.
 	var up := SPINE_Y * cos(hips_lean) + HEAD_Y * cos(hips_lean + spine_lean)
 	var back := SPINE_Y * sin(hips_lean) + HEAD_Y * sin(hips_lean + spine_lean)
 	# Going over a ledge the body tips towards the hand planted on it.
 	var tip := 0.34 * over
-	var hip_y := Hitbox.head_y(c) - up * cos(tip)
-	_hips.position = Vector3(up * sin(tip), hip_y - bob, clampf(-back, -0.4, 0.4))
-	_hips.rotation = Vector3(hips_lean, 0.0, -_lean.x + tip)
+	var hip_y := Hitbox.head_y(crouch_t) - up * cos(tip)
+	_hips.position = Vector3(up * sin(tip), hip_y - bob, -back if lie > 0.0 else clampf(-back, -0.4, 0.4))
+	_hips.rotation = Vector3(hips_lean, 0.0, (-_lean.x + tip) * (1.0 - lie))
 
 	# Legs swing from the hip as one piece. Positive swings a leg forward.
 	var reach := acos(clampf(hip_y / LEG, -1.0, 1.0)) # the angle at which a full leg touches down
@@ -364,6 +374,10 @@ func apply(delta: float, pos: Vector3, vel: Vector3, yaw: float, pitch: float, f
 		# The legs hang from the hips, so take the hips' own tilt back out.
 		# In a vault both swing up to the right and pass over beside the body.
 		_legs[i].rotation = Vector3(lerpf(angle - hips_lean, 0.75 if i == 1 else 0.35, over), 0.0, (1.15 if i == 1 else 0.95) * over)
+		if lie > 0.0:
+			# Straight back along the ground, a little apart, one after the other.
+			_legs[i].scale.y = lerpf(_legs[i].scale.y, 1.0, lie)
+			_legs[i].rotation = _legs[i].rotation.lerp(Vector3(LIE_LEGS, 0.0, 0.1 * side + 0.16 * crawl), lie)
 
 	# The gun and the head take the rest of the aim pitch.
 	_spine.rotation = Vector3(spine_lean, 0.0, 0.0)
@@ -386,7 +400,7 @@ func apply(delta: float, pos: Vector3, vel: Vector3, yaw: float, pitch: float, f
 		_reload.rest()
 	_gun_mount.rotation = turned
 	_gun_mount.position = _mount_rest + Vector3(-carry * 0.1, -carry * 0.12, carry * 0.08)
-	var twist := LONG_GUN_TWIST * (0.5 if sprinting else 1.0) if _long_gun else 0.0
+	var twist := LONG_GUN_TWIST * (0.5 if sprinting else 1.0) * (1.0 - 0.75 * lie) if _long_gun else 0.0
 	_twist = lerpf(_twist, twist, minf(delta * 10.0, 1.0))
 	_pose_arms()
 

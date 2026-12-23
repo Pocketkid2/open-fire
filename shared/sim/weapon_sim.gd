@@ -126,6 +126,8 @@ static func spread_degrees(st: PlayerState, def: WeaponDef) -> float:
 	spread += def.spread_move * clampf(hspeed / PlayerMotor.WALK_SPEED, 0.0, 1.5) * (1.0 - 0.75 * st.aim_t)
 	if not st.on_floor:
 		spread += def.spread_air
-	if st.crouched and not st.sliding:
+	if st.lying():
+		spread *= 0.6
+	elif st.crouched and not st.sliding:
 		spread *= 0.8
 	return spread

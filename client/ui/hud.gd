@@ -400,7 +400,7 @@ func _build_pause() -> void:
 	ways_out.add_child(UiKit.button("Quit to desktop", func() -> void: quit_requested.emit(), 0.0))
 	for b: Button in ways_out.get_children():
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.add_child(UiKit.label("WASD move · Shift sprint · C crouch / slide\nSpace jump / vault / climb · LMB fire · RMB aim\nR reload · E swap gun · 1 / 2 guns · 3 knife\nG grenade · Tab scores · F3 stats", 13, UiKit.MUTED))
+	col.add_child(UiKit.label("WASD move · Shift sprint · C crouch / slide · Z prone\nSpace jump / vault / climb · LMB fire · RMB aim\nR reload · E swap gun · 1 / 2 guns · 3 knife\nG grenade · Tab scores · F3 stats", 13, UiKit.MUTED))
 
 
 ## A button for every map that can be next, with its votes.

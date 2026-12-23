@@ -22,6 +22,11 @@ var zoom_scale := 1.0
 ## Mouse motion since the viewmodel last read it, for weapon sway.
 var sway_accum := Vector2.ZERO
 var autopilot: Autopilot
+## Crouch and prone while they are toggles (Settings.crouch_toggle and
+## prone_toggle): on until the key is pressed again, or another that means
+## getting up.
+var _crouch_on := false
+var _prone_on := false
 
 var _rng := RandomNumberGenerator.new()
 
@@ -35,6 +40,7 @@ static func setup_actions() -> void:
 		"jump": [KEY_SPACE],
 		"sprint": [KEY_SHIFT],
 		"crouch": [KEY_C, KEY_CTRL],
+		"prone": [KEY_Z, KEY_X],
 		"reload": [KEY_R],
 		"slot_a": [KEY_1],
 		"slot_b": [KEY_2],
@@ -85,9 +91,10 @@ func _process(delta: float) -> void:
 
 ## Kick the camera for one shot. The spring peaks at the weapon's recoil angle
 ## and then settles; sustained fire stacks up into a climb the player pulls against.
-func kick(def: WeaponDef, aim_t: float) -> void:
+## `steadied` below 1 is for a gun that rests on something.
+func kick(def: WeaponDef, aim_t: float, steadied := 1.0) -> void:
 	recoil_omega = def.recoil_recover
-	var scale := lerpf(1.0, 0.8, aim_t) * recoil_omega * exp(1.0)
+	var scale := lerpf(1.0, 0.8, aim_t) * recoil_omega * exp(1.0) * steadied
 	recoil_vel.x += deg_to_rad(def.recoil_pitch) * scale
 	recoil_vel.y += deg_to_rad(def.recoil_yaw) * _rng.randf_range(-1.0, 1.0) * scale
 
@@ -105,6 +112,37 @@ func face(p_yaw: float, p_pitch := 0.0) -> void:
 	pitch = p_pitch
 	recoil = Vector2.ZERO
 	recoil_vel = Vector2.ZERO
+	get_up()
+
+
+## Forget any stance that was toggled on.
+func get_up() -> void:
+	_crouch_on = false
+	_prone_on = false
+
+
+## The crouch and prone buttons for this tick. `held` and `pressed` are buttons
+## as in InputCmd: down now, and gone down since the last tick.
+func stance(held: int, pressed: int) -> int:
+	const CROUCH := InputCmd.CROUCH
+	const PRONE := InputCmd.PRONE
+	if pressed & (InputCmd.JUMP | InputCmd.SPRINT) != 0:
+		get_up()
+	if pressed & PRONE != 0:
+		_prone_on = not _prone_on
+		_crouch_on = false
+	elif pressed & CROUCH != 0:
+		# Out of prone this goes to a crouch, whether it was on before or not.
+		_crouch_on = _prone_on or not _crouch_on
+		_prone_on = false
+	_crouch_on = _crouch_on and Settings.crouch_toggle
+	_prone_on = _prone_on and Settings.prone_toggle
+	var out := 0
+	if _crouch_on or (held & CROUCH != 0 and not Settings.crouch_toggle):
+		out |= CROUCH
+	if _prone_on or (held & PRONE != 0 and not Settings.prone_toggle):
+		out |= PRONE
+	return out
 
 
 func sample(seq: int, render_tick: float) -> InputCmd:
@@ -122,8 +160,6 @@ func sample(seq: int, render_tick: float) -> InputCmd:
 			b |= InputCmd.JUMP
 		if Input.is_action_pressed("sprint"):
 			b |= InputCmd.SPRINT
-		if Input.is_action_pressed("crouch"):
-			b |= InputCmd.CROUCH
 		if Input.is_action_pressed("fire"):
 			b |= InputCmd.FIRE
 		if Input.is_action_pressed("aim"):
@@ -140,7 +176,14 @@ func sample(seq: int, render_tick: float) -> InputCmd:
 			b |= InputCmd.GRENADE
 		if Input.is_action_pressed("use"):
 			b |= InputCmd.USE
-		cmd.buttons = b
+		var held := 0
+		var pressed := 0
+		for key: Array in [["crouch", InputCmd.CROUCH], ["prone", InputCmd.PRONE], ["jump", InputCmd.JUMP], ["sprint", InputCmd.SPRINT]]:
+			held |= key[1] if Input.is_action_pressed(key[0]) else 0
+			pressed |= key[1] if Input.is_action_just_pressed(key[0]) else 0
+		cmd.buttons = b | stance(held, pressed)
+	else:
+		cmd.buttons = stance(0, 0) # in a menu, stay down
 	cmd.yaw = view_yaw()
 	cmd.pitch = view_pitch()
 	cmd.quantize()

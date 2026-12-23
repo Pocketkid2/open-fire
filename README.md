@@ -7,7 +7,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.17, first playable.** Team deathmatch on five maps, with nineteen
+Status: **0.18, first playable.** Team deathmatch on five maps, with nineteen
 guns and their attachments, a knife, grenades, bots, ledges and windows to
 vault, and glass that breaks.
 
@@ -96,7 +96,8 @@ godot --path . -- --quickplay --bots=16 --skill=0.8
 | | |
 | --- | --- |
 | Move / sprint | W A S D / Shift, in any direction |
-| Crouch | C or Ctrl. While sprinting, it slides |
+| Crouch | Hold C or Ctrl. While sprinting, it slides |
+| Prone | Z or X, to lie down and to get up. Slow, but steadier: less spread and less kick. Your legs need room behind you |
 | Jump | Space |
 | Vault | Space, moving towards anything up to 1.5 m high, windows included. An arrow over the crosshair shows when you are close enough |
 | Climb | Hold Space in the air against a ledge up to 2 m above your feet |
@@ -108,7 +109,7 @@ godot --path . -- --quickplay --bots=16 --skill=0.8
 | Ammo | Walk over a fallen player or their gun |
 | Spawn | Space, or the button in the menu |
 | Scoreboard / stats bar / fullscreen | Tab / F3 / F11 |
-| Menu | Esc: team, map vote, loadout and settings |
+| Menu | Esc: team, map vote, loadout and settings. **Toggle crouch** and **Toggle prone** choose between holding those keys and pressing them once |
 
 ### The match
 
@@ -221,7 +222,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.17.5-5b0216de`: the version, then a fingerprint of the scripts,
+it starts (`0.18.0-5b0216de`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message naming both. To fix it, run `git pull` and
 `godot --headless --path . --import` on both machines.

@@ -1,6 +1,7 @@
 class_name PlayerMotor
 extends RefCounted
-## Player movement: walk, sprint, crouch, slide, jump, step-up, vault and mantle.
+## Player movement: walk, sprint, crouch, lie down, slide, jump, step-up, vault
+## and mantle.
 ##
 ## step() is a pure function of (state, input, static world). The client runs it
 ## to predict, the server runs it for the truth, and the client re-runs it to
@@ -10,8 +11,10 @@ extends RefCounted
 const RADIUS := 0.34
 const STAND_HEIGHT := 1.8
 const CROUCH_HEIGHT := 1.15
+const PRONE_HEIGHT := 0.72
 const EYE_STAND := 1.62
 const EYE_CROUCH := 1.0
+const EYE_PRONE := 0.46
 
 # --- tuning
 const GRAVITY := 18.0
@@ -20,12 +23,14 @@ const TERMINAL_SPEED := 45.0
 const WALK_SPEED := 5.0
 const SPRINT_SPEED := 8.0
 const CROUCH_SPEED := 2.7
+const PRONE_SPEED := 1.25
 const GROUND_ACCEL := 11.0
 const GROUND_FRICTION := 8.0
 const STOP_SPEED := 2.0
 const AIR_ACCEL := 22.0
 const AIR_WISH_CAP := 1.4
 const CROUCH_RATE := 6.5
+const PRONE_RATE := 3.2 ## from a crouch to lying flat, and back
 const SPRINT_IN := 0.16
 const SPRINT_OUT := 0.14
 
@@ -36,6 +41,15 @@ const SLIDE_FRICTION := 0.85
 const SLIDE_END_SPEED := 3.2
 const SLIDE_MAX_TIME := 1.3
 const SLIDE_STEER := 2.4
+
+# Lying down. The hull is where the head and chest are; the rest of the body is
+# behind it, and has to fit between walls and along the slope of the ground.
+const LIE_LENGTH := 1.6 ## from under the eyes to the feet
+const LIE_FEEL := 0.4 ## how high above the ground walls behind are felt for
+const LIE_SHORT := 0.35 ## how much of that length may be missing
+const LIE_PUSH := 3.0 ## metres a second away from a wall the legs are in
+const LIE_TILT_MAX := 0.79
+const LIE_TILT_RATE := 2.5
 
 const STEP_HEIGHT := 0.45
 const SNAP_DIST := 0.3
@@ -93,6 +107,8 @@ static var _out_blocked := false
 static var _ledge_to := Vector3.ZERO
 static var _ledge_top := 0.0
 static var _ledge_near := 0.0
+# What lie_room() found: how the ground slopes along the body.
+static var _lie_tilt := 0.0
 
 
 static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, speed_mult: float) -> void:
@@ -126,13 +142,32 @@ static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, sp
 	var ground_n := Vector3.UP
 	var ground_gap := 0.0
 	if st.vel.y <= 0.001:
-		if probe.cast(st.pos, Vector3(0.0, -GROUND_CHECK, 0.0), st.crouched) and probe.normal.y >= FLOOR_MIN_Y:
+		if probe.cast(st.pos, Vector3(0.0, -GROUND_CHECK, 0.0), st.hull()) and probe.normal.y >= FLOOR_MIN_Y:
 			grounded = true
 			ground_n = probe.normal
 			ground_gap = probe.travel.y
 
+	# --- lying down: only on the ground, and where a body fits
+	var lie_push := 0.0
+	if st.prone or cmd.buttons & InputCmd.PRONE != 0:
+		var short := lie_room(st.pos, basis.z, ground_n, probe) if grounded else LIE_LENGTH
+		var fits := grounded and cmd.buttons & InputCmd.PRONE != 0
+		if fits and short > LIE_SHORT:
+			# The legs are in a wall. Is there space to pull them out of it?
+			var need := 0.05 if st.prone else short - LIE_SHORT
+			fits = not probe.cast(st.pos, fwd * need, MoveProbe.PRONE)
+		if fits:
+			st.prone = true
+			st.sliding = false
+			st.lie_tilt = move_toward(st.lie_tilt, _lie_tilt, LIE_TILT_RATE * dt)
+			lie_push = minf(short / dt, LIE_PUSH)
+		elif st.prone and not probe.cast(st.pos, Vector3(0.0, CROUCH_HEIGHT - PRONE_HEIGHT, 0.0), MoveProbe.PRONE):
+			st.prone = false
+	elif st.crouch_t <= 1.0:
+		st.lie_tilt = 0.0
+
 	# --- crouch and slide state
-	var want_crouch := cmd.buttons & InputCmd.CROUCH != 0
+	var want_crouch := cmd.buttons & (InputCmd.CROUCH | InputCmd.PRONE) != 0
 	var hspeed := Vector2(st.vel.x, st.vel.z).length()
 	if st.sliding:
 		st.slide_time += dt
@@ -146,13 +181,14 @@ static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, sp
 		st.vel.x *= k
 		st.vel.z *= k
 
-	if want_crouch or st.sliding:
+	if want_crouch or st.sliding or st.prone or st.crouch_t > 1.0:
 		st.crouched = true
 	elif st.crouched:
 		# Only stand back up if there is headroom.
-		if not probe.cast(st.pos, Vector3(0.0, STAND_HEIGHT - CROUCH_HEIGHT, 0.0), true):
+		if not probe.cast(st.pos, Vector3(0.0, STAND_HEIGHT - CROUCH_HEIGHT, 0.0), MoveProbe.CROUCH):
 			st.crouched = false
-	st.crouch_t = move_toward(st.crouch_t, 1.0 if st.crouched else 0.0, CROUCH_RATE * dt)
+	var low := 2.0 if st.prone else (1.0 if st.crouched else 0.0)
+	st.crouch_t = move_toward(st.crouch_t, low, (PRONE_RATE if maxf(st.crouch_t, low) > 1.0 and st.crouch_t >= 1.0 else CROUCH_RATE) * dt)
 
 	# --- sprint
 	var busy := cmd.buttons & (InputCmd.FIRE | InputCmd.AIM) != 0
@@ -164,19 +200,23 @@ static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, sp
 		st.sprint_t = move_toward(st.sprint_t, 0.0, dt / SPRINT_OUT)
 
 	var max_speed := WALK_SPEED
-	if st.crouched:
+	if st.prone:
+		max_speed = PRONE_SPEED
+	elif st.crouched:
 		max_speed = CROUCH_SPEED
 	elif st.sprinting:
 		max_speed = SPRINT_SPEED
 	max_speed *= speed_mult
 
 	# --- jump, or go over whatever is in the way
-	if (pressed & InputCmd.JUMP) != 0 and my > 0.3:
+	# From the ground you have to be up on your knees first.
+	var may_jump := pressed & InputCmd.JUMP != 0 and not st.prone and st.crouch_t <= 1.0
+	if may_jump and my > 0.3:
 		var reach := LEDGE_REACH + maxf(st.vel.x * wish_dir.x + st.vel.z * wish_dir.z, 0.0) * LEDGE_REACH_TIME if grounded else LEDGE_REACH
 		if _try_ledge(st, wish_dir, probe, reach, LEDGE_MIN if grounded else 0.05, LEDGE_MAX, Vector3(st.vel.x, 0.0, st.vel.z)):
 			_step_vault(st, dt, st.sprinting)
 			return
-	if grounded and (pressed & InputCmd.JUMP) != 0:
+	if grounded and may_jump:
 		st.vel.y = JUMP_SPEED
 		grounded = false
 		st.sliding = false
@@ -196,8 +236,11 @@ static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, sp
 			vh.x += g_t.x * dt
 			vh.z += g_t.z * dt
 		else:
-			vh = _friction(vh, GROUND_FRICTION, STOP_SPEED, dt)
+			# At a slow pace the last of the friction must not eat all of the push.
+			vh = _friction(vh, GROUND_FRICTION, minf(STOP_SPEED, max_speed * 0.5), dt)
 			vh = _accelerate(vh, wish_dir, max_speed * wish_len, GROUND_ACCEL, dt)
+			if lie_push > 0.0:
+				vh += fwd * maxf(lie_push - vh.dot(fwd), 0.0)
 		if vh.length_squared() < 0.000001:
 			# Standing still: close any gap left by landing, then touch nothing
 			# else so a player can never creep down a slope.
@@ -208,10 +251,10 @@ static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, sp
 			return
 		# Follow the ground plane while keeping horizontal speed constant on slopes.
 		var v := Vector3(vh.x, -(ground_n.x * vh.x + ground_n.z * vh.z) / ground_n.y, vh.z)
-		_step_slide_move(st.pos, v, dt, st.crouched, probe)
+		_step_slide_move(st.pos, v, dt, st.hull(), probe)
 		st.pos = _out_pos
 		v = _out_vel
-		if probe.cast(st.pos, Vector3(0.0, -SNAP_DIST, 0.0), st.crouched) and probe.normal.y >= FLOOR_MIN_Y:
+		if probe.cast(st.pos, Vector3(0.0, -SNAP_DIST, 0.0), st.hull()) and probe.normal.y >= FLOOR_MIN_Y:
 			# Snap straight down only; sideways depenetration here would cause drift.
 			st.pos.y += probe.travel.y
 			st.vel = Vector3(v.x, 0.0, v.z)
@@ -224,16 +267,53 @@ static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, sp
 		var vh := Vector3(st.vel.x, 0.0, st.vel.z)
 		vh = _accelerate(vh, wish_dir, minf(max_speed * wish_len, AIR_WISH_CAP), AIR_ACCEL, dt)
 		var v := Vector3(vh.x, st.vel.y, vh.z)
-		_slide_move(st.pos, v, dt, st.crouched, probe, false)
+		_slide_move(st.pos, v, dt, st.hull(), probe, false)
 		st.pos = _out_pos
 		st.vel = _out_vel
 		st.on_floor = false
-		if _out_blocked and my > 0.3:
+		if _out_blocked and my > 0.3 and not st.prone:
 			if (cmd.buttons & InputCmd.JUMP) != 0:
 				if not _try_ledge(st, wish_dir, probe, 0.3, 0.05, LEDGE_MAX, vh):
 					_try_mantle(st, fwd, probe)
 			elif st.vel.y > LEDGE_CATCH_FALL:
 				_try_ledge(st, wish_dir, probe, 0.3, 0.05, LEDGE_CATCH, vh)
+
+
+## How much of a body lying at `pos` with its legs towards `back` (level, one
+## metre long) is inside a wall, in metres. Writes _lie_tilt, the slope from the
+## head down to the feet.
+static func lie_room(pos: Vector3, back: Vector3, ground_n: Vector3, probe: MoveProbe) -> float:
+	var from := pos + Vector3(0.0, LIE_FEEL, 0.0)
+	var side := Vector3(back.z, 0.0, -back.x) * 0.2
+	var room := LIE_LENGTH
+	var rises := 0.0
+	for off: Vector3 in [side, -side]:
+		var met := probe.ray(from + off, from + off + back * LIE_LENGTH)
+		if met.is_empty():
+			continue
+		var n: Vector3 = met.normal
+		var far: float = (met.position - from - off).dot(back)
+		if n.y >= FLOOR_MIN_Y:
+			# Ground that comes up behind. Lie along it, feet higher than head.
+			var slope := -n.dot(back) / n.y
+			rises = maxf(rises, LIE_FEEL + (LIE_LENGTH - far) * slope)
+		else:
+			room = minf(room, far)
+	# What the ground under the legs does, as far back as they go.
+	var reach := maxf(room - 0.1, 0.3)
+	var tilt := atan((ground_n.x * back.x + ground_n.z * back.z) / ground_n.y)
+	if rises > 0.0:
+		tilt = -atan(rises / LIE_LENGTH)
+		var up_along := probe.ray(from, from + back * LIE_LENGTH + Vector3(0.0, rises, 0.0))
+		if not up_along.is_empty() and up_along.normal.y < FLOOR_MIN_Y:
+			room = minf(room, (up_along.position - from).dot(back))
+	elif reach > RADIUS:
+		var at := from + back * reach
+		var ground := probe.ray(at, at - Vector3(0.0, LIE_FEEL + reach, 0.0))
+		if not ground.is_empty():
+			tilt = atan((pos.y - ground.position.y) / reach)
+	_lie_tilt = clampf(tilt, -LIE_TILT_MAX, LIE_TILT_MAX)
+	return LIE_LENGTH - room
 
 
 static func _friction(vh: Vector3, friction: float, stop_speed: float, dt: float) -> Vector3:
@@ -257,7 +337,7 @@ static func _accelerate(vh: Vector3, wish_dir: Vector3, wish_speed: float, accel
 ## _out_blocked (true if a wall, not a floor, got in the way). With `walking`
 ## set, meeting a walkable slope bends the path along it at full horizontal
 ## speed instead of bleeding speed into it.
-static func _slide_move(pos: Vector3, vel: Vector3, dt: float, crouched: bool, probe: MoveProbe, walking: bool) -> void:
+static func _slide_move(pos: Vector3, vel: Vector3, dt: float, hull: int, probe: MoveProbe, walking: bool) -> void:
 	var time_left := dt
 	var planes: Array[Vector3] = []
 	var original := vel
@@ -267,7 +347,7 @@ static func _slide_move(pos: Vector3, vel: Vector3, dt: float, crouched: bool, p
 		var motion_len := motion.length()
 		if motion_len < 0.00001:
 			break
-		if not probe.cast(pos, motion, crouched):
+		if not probe.cast(pos, motion, hull):
 			pos += probe.travel
 			break
 		pos += probe.travel
@@ -310,22 +390,22 @@ static func _slide_move(pos: Vector3, vel: Vector3, dt: float, crouched: bool, p
 
 ## Ground move that can also climb small ledges: try the plain slide, and if a
 ## wall stopped it, try again from one step higher and keep whichever went farther.
-static func _step_slide_move(pos: Vector3, vel: Vector3, dt: float, crouched: bool, probe: MoveProbe) -> void:
-	_slide_move(pos, vel, dt, crouched, probe, true)
+static func _step_slide_move(pos: Vector3, vel: Vector3, dt: float, hull: int, probe: MoveProbe) -> void:
+	_slide_move(pos, vel, dt, hull, probe, true)
 	if not _out_blocked:
 		return
 	var flat_pos := _out_pos
 	var flat_vel := _out_vel
 
-	probe.cast(pos, Vector3(0.0, STEP_HEIGHT, 0.0), crouched)
+	probe.cast(pos, Vector3(0.0, STEP_HEIGHT, 0.0), hull)
 	var up := probe.travel.y
 	if up < 0.02:
 		return
 	var raised := pos + Vector3(0.0, up, 0.0)
-	_slide_move(raised, Vector3(vel.x, 0.0, vel.z), dt, crouched, probe, true)
+	_slide_move(raised, Vector3(vel.x, 0.0, vel.z), dt, hull, probe, true)
 	var step_pos := _out_pos
 	var step_vel := _out_vel
-	if not probe.cast(step_pos, Vector3(0.0, -(up + 0.02), 0.0), crouched) or probe.normal.y < FLOOR_MIN_Y:
+	if not probe.cast(step_pos, Vector3(0.0, -(up + 0.02), 0.0), hull) or probe.normal.y < FLOOR_MIN_Y:
 		_out_pos = flat_pos
 		_out_vel = flat_vel
 		_out_blocked = true
@@ -350,7 +430,7 @@ static func _step_slide_move(pos: Vector3, vel: Vector3, dt: float, crouched: bo
 ## A window is a ledge too: the sill is the top and the crouched hull has to
 ## fit through the opening, a little to one side if need be.
 static func find_ledge(pos: Vector3, dir: Vector3, probe: MoveProbe, reach: float, low := LEDGE_MIN, high := LEDGE_MAX) -> int:
-	if not probe.cast(pos, dir * reach, true) or absf(probe.normal.y) > 0.3:
+	if not probe.cast(pos, dir * reach, MoveProbe.CROUCH) or absf(probe.normal.y) > 0.3:
 		return LEDGE_NONE
 	var n := Vector3(probe.normal.x, 0.0, probe.normal.z).normalized()
 	var facing := -n.dot(dir)
@@ -392,10 +472,10 @@ static func find_ledge(pos: Vector3, dir: Vector3, probe: MoveProbe, reach: floa
 			ends.append(contact - n * past + side * off)
 		for lift: float in [0.02, 0.2, 0.4]:
 			var over := Vector3(pos.x, top + lift, pos.z)
-			if probe.cast(pos, over - pos, true):
+			if probe.cast(pos, over - pos, MoveProbe.CROUCH):
 				break # no headroom on this side
 			for end in ends:
-				if probe.cast(over, Vector3(end.x, over.y, end.z) - over, true):
+				if probe.cast(over, Vector3(end.x, over.y, end.z) - over, MoveProbe.CROUCH):
 					continue
 				_ledge_top = over.y
 				_ledge_near = maxf(gap + RADIUS - 0.1, 0.2)
@@ -404,10 +484,10 @@ static func find_ledge(pos: Vector3, dir: Vector3, probe: MoveProbe, reach: floa
 
 	# No way over. Is there somewhere to stand on top?
 	var up := Vector3(pos.x, top + 0.02, pos.z)
-	if probe.cast(pos, up - pos, true) or probe.cast(up, dir * (gap + MANTLE_REACH), true):
+	if probe.cast(pos, up - pos, MoveProbe.CROUCH) or probe.cast(up, dir * (gap + MANTLE_REACH), MoveProbe.CROUCH):
 		return LEDGE_NONE
 	var over := up + probe.travel
-	if not probe.cast(over, Vector3(0.0, -0.3, 0.0), true) or probe.normal.y < FLOOR_MIN_Y:
+	if not probe.cast(over, Vector3(0.0, -0.3, 0.0), MoveProbe.CROUCH) or probe.normal.y < FLOOR_MIN_Y:
 		return LEDGE_NONE
 	_ledge_to = over + probe.travel
 	_ledge_top = _ledge_to.y
@@ -440,7 +520,7 @@ static func _try_ledge(st: PlayerState, dir: Vector3, probe: MoveProbe, reach: f
 		# Come off the far side already on the way down, or set down on
 		# whatever is there if it is nearly as high.
 		var drop := RADIUS * 0.5 * VAULT_FALL / st.vault_out
-		if probe.cast(_ledge_to, Vector3(0.0, -0.35, 0.0), true):
+		if probe.cast(_ledge_to, Vector3(0.0, -0.35, 0.0), MoveProbe.CROUCH):
 			drop = minf(drop, -probe.travel.y)
 		st.mantle_to.y -= drop
 	st.mantle_left = vault_duration(st)
@@ -526,22 +606,22 @@ static func _step_vault(st: PlayerState, dt: float, sprint_held: bool) -> void:
 static func _try_mantle(st: PlayerState, fwd: Vector3, probe: MoveProbe) -> void:
 	var f := Vector3(fwd.x, 0.0, fwd.z).normalized()
 	# There must be a wall right in front of us...
-	if not probe.cast(st.pos, f * 0.3, st.crouched) or probe.normal.y > 0.3:
+	if not probe.cast(st.pos, f * 0.3, st.hull()) or probe.normal.y > 0.3:
 		return
 	if probe.normal.dot(f) > -0.5:
 		return
 	# ...clear space above us...
-	if probe.cast(st.pos, Vector3(0.0, MANTLE_MAX, 0.0), true):
+	if probe.cast(st.pos, Vector3(0.0, MANTLE_MAX, 0.0), MoveProbe.CROUCH):
 		if probe.travel.y < MANTLE_MIN:
 			return
 	var top := st.pos + probe.travel
 	# ...room to move forward over the ledge...
-	if probe.cast(top, f * MANTLE_REACH, true):
+	if probe.cast(top, f * MANTLE_REACH, MoveProbe.CROUCH):
 		return
 	var over := top + probe.travel
 	# ...and a floor to land on.
 	var drop := over.y - st.pos.y
-	if not probe.cast(over, Vector3(0.0, -drop, 0.0), true) or probe.normal.y < FLOOR_MIN_Y:
+	if not probe.cast(over, Vector3(0.0, -drop, 0.0), MoveProbe.CROUCH) or probe.normal.y < FLOOR_MIN_Y:
 		return
 	var target := over + probe.travel
 	var height := target.y - st.pos.y

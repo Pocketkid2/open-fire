@@ -28,6 +28,12 @@ const MAX_PENDING := 90
 ## Metres the player covers with each step. The view, the gun in hand and the
 ## sound of the foot coming down all go by this.
 const STEP_LENGTH := 2.3
+## The same crawling.
+const CRAWL_LENGTH := 0.8
+## How much of a gun's kick is left lying down.
+const PRONE_KICK := 0.7
+## Ticks to keep asking for room to lie down in before giving up.
+const NO_ROOM_TICKS := 20
 ## Metres between others' footstep sounds: the same as one turn of the figure's legs,
 ## about two and a half steps a second at a run.
 const FOOTFALL := 1.9
@@ -177,6 +183,7 @@ var _ping_timer := 0.0
 ## and the view is at its lowest, half-way through each.
 var steps := 0.0
 var prev_steps := 0.0
+var _no_room := 0
 var _closed := false
 var _auto_told := false ## what the server thinks of auto_respawn()
 var _snap_rate := 0.0
@@ -300,7 +307,7 @@ func _process(delta: float) -> void:
 				p.death_from = Vector3.INF
 				p.death_drop = 0
 			p.model.set_weapon(p.weapon, p.mods_for(p.weapon))
-			p.model.apply(delta, p.pos, p.vel, p.yaw, p.pitch, p.flags, p.crouch_t, p.alive)
+			p.model.apply(delta, p.pos, p.vel, p.yaw, p.pitch, p.flags, p.crouch_t, p.alive, p.lie_tilt)
 			if p.alive and p.step_distance > FOOTFALL:
 				p.step_distance = 0.0
 				if p.flags & PlayerState.F_CROUCHED == 0:
@@ -607,7 +614,7 @@ func _after_tick(cmd: InputCmd) -> void:
 		sfx.play("swing", -6.0, randf_range(0.92, 1.08))
 	elif not _shots.is_empty():
 		stat_shots += 1
-		input.kick(def, st.aim_t)
+		input.kick(def, st.aim_t, PRONE_KICK if st.lying() else 1.0)
 		var muzzle := st.eye_pos()
 		if view:
 			view.viewmodel.on_shot(st.aim_t)
@@ -658,9 +665,19 @@ func _after_tick(cmd: InputCmd) -> void:
 			sfx.play(sfx.action_name(def), -3.0, handling)
 
 	if st.on_floor and not st.sliding:
-		steps += Vector2(st.pos.x - prev.pos.x, st.pos.z - prev.pos.z).length() / STEP_LENGTH
+		steps += Vector2(st.pos.x - prev.pos.x, st.pos.z - prev.pos.z).length() / (CRAWL_LENGTH if st.prone else STEP_LENGTH)
 		if roundf(steps) > roundf(prev_steps):
-			sfx.play(sfx.step_name(), -14.0 if st.crouched else -6.0, randf_range(0.92, 1.08))
+			sfx.play(sfx.step_name(), -20.0 if st.prone else (-14.0 if st.crouched else -6.0), randf_range(0.92, 1.08))
+
+	# Down as asked, or no room for it?
+	if cmd.buttons & InputCmd.PRONE != 0 and not st.prone and st.on_floor and st.mantle_left <= 0.0:
+		_no_room += 1
+		if _no_room == NO_ROOM_TICKS:
+			input.get_up()
+			if hud and not use_autopilot:
+				hud.note("No room to lie down here")
+	else:
+		_no_room = 0
 
 
 # ------------------------------------------------------------------ packets
@@ -1070,7 +1087,8 @@ func _on_snapshot(r: StreamPeerBuffer) -> void:
 		var pitch := r.get_8() / 127.0 * PI * 0.5
 		var health := r.get_u8()
 		var weapon := r.get_u8()
-		var crouch := r.get_u8() / 255.0
+		var crouch := r.get_u8() / Protocol.CROUCH_STEPS
+		var tilt := r.get_8() / Protocol.TILT_STEPS
 		var aim := r.get_u8() / 255.0
 		var spawn := r.get_u8()
 		var p := _player(pid)
@@ -1078,7 +1096,7 @@ func _on_snapshot(r: StreamPeerBuffer) -> void:
 			_make_model(p)
 		p.health = health
 		p.weapon = weapon
-		p.push(tick, pos, Vector3(vx, vy, vz), yaw, pitch, flags, crouch, aim, spawn)
+		p.push(tick, pos, Vector3(vx, vy, vz), yaw, pitch, flags, crouch, tilt, aim, spawn)
 
 
 func _on_shot(r: StreamPeerBuffer) -> void:
@@ -1186,7 +1204,7 @@ func _on_death(r: StreamPeerBuffer) -> void:
 			var body := CharacterModel.new(my_team)
 			add_child(body)
 			body.set_weapon(state.weapon_id(), state.weapon_mods())
-			body.apply(0.0, state.pos, state.vel, state.yaw, state.pitch, state.flags(), state.crouch_t, true)
+			body.apply(0.0, state.pos, state.vel, state.yaw, state.pitch, state.flags(), state.crouch_t, true, state.lie_tilt)
 			_drop_body(body, state.vel, from, weapon, headshot, drop.id if drop else 0, state.def())
 			body.free()
 		if view:

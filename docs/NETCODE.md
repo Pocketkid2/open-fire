@@ -116,6 +116,14 @@ passes through the head counts as a head hit unless it entered the torso
 below the neck first. The shapes do not turn with the body, so they are a
 loose fit around the arms and around the chest seen from the side.
 
+Somebody lying down is the exception. The feet position is then under the
+head, and the body is five capsules: the head, two side by side for the torso
+and one for each leg, behind it along the way the player faces and along the
+slope of the ground (`lie_tilt`). So the history the server rewinds to also
+holds the yaw and the slope. Movement keeps a single low hull under the head;
+`PlayerMotor.lie_room()` feels behind it for walls, moves the player forward
+until the legs are clear of them, and refuses where there is no room.
+
 Measured with `tools/test_netcode.sh` (a client that tracks strafing targets
 perfectly and fires; every shot should land):
 
@@ -213,7 +221,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.17.5-3fa91c07`: the project version followed by a fingerprint of every
+`0.18.0-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu.
@@ -233,8 +241,8 @@ Every packet starts with a type byte (`shared/net/protocol.gd`).
 - **Input** (client to server, unreliable, 60/s): newest command number, a
   count, then that many 17-byte commands.
 - **Snapshot** (server to client, unreliable, 30/s): tick, last command
-  processed, round phase, scores, time left, your own full state (130 bytes),
-  then 28 bytes for each other player.
+  processed, round phase, scores, time left, your own full state (135 bytes),
+  then 29 bytes for each other player.
 - **Events** (reliable): shots, hits, hurt, deaths (with the ammunition left
   behind), ammunition taken, grenades thrown and going off, points awarded,
   windows breaking, loadouts, joins, leaves, team changes, scores, round

@@ -11,13 +11,14 @@ const F_ALIVE := 16
 const F_RELOADING := 32
 const F_MANTLING := 64
 const F_VAULTING := 128 ## set together with F_MANTLING
+const F_PRONE := 256 ## set together with F_CROUCHED; others see it in crouch_t
 
 const MAX_HEALTH := 100
 
 ## `slot` 2 is the melee weapon, which everyone carries and which has no ammunition.
 const SLOT_MELEE := 2
 
-static var _f32 := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+static var _f32 := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 
 # --- movement
 var pos := Vector3.ZERO ## feet position
@@ -25,10 +26,12 @@ var vel := Vector3.ZERO
 var yaw := 0.0
 var pitch := 0.0
 var on_floor := false
-var crouched := false
+var crouched := false ## or lower
+var prone := false
 var sliding := false
 var sprinting := false
-var crouch_t := 0.0 ## 0 standing .. 1 fully crouched, smoothed
+var crouch_t := 0.0 ## 0 standing .. 1 fully crouched .. 2 lying flat, smoothed
+var lie_tilt := 0.0 ## slope a lying body follows, in radians: positive has the head uphill
 var slide_time := 0.0
 var sprint_t := 0.0 ## 0 weapon ready .. 1 full sprint pose
 var mantle_left := 0.0
@@ -136,11 +139,23 @@ func set_reserve(v: int) -> void:
 
 
 func eye_height() -> float:
-	return lerpf(PlayerMotor.EYE_STAND, PlayerMotor.EYE_CROUCH, crouch_t)
+	return Hitbox.by_stance(crouch_t, PlayerMotor.EYE_STAND, PlayerMotor.EYE_CROUCH, PlayerMotor.EYE_PRONE)
 
 
 func eye_pos() -> Vector3:
 	return pos + Vector3(0.0, eye_height(), 0.0)
+
+
+## Which of the probe's hulls this player moves as.
+func hull() -> int:
+	if prone:
+		return MoveProbe.PRONE
+	return MoveProbe.CROUCH if crouched else MoveProbe.STAND
+
+
+## Down on the ground and settled, not on the way there.
+func lying() -> bool:
+	return prone and crouch_t >= 2.0
 
 
 func flags() -> int:
@@ -161,6 +176,8 @@ func flags() -> int:
 		f |= F_MANTLING
 	if vaulting:
 		f |= F_VAULTING
+	if prone:
+		f |= F_PRONE
 	return f
 
 
@@ -171,9 +188,11 @@ func copy_from(o: PlayerState) -> void:
 	pitch = o.pitch
 	on_floor = o.on_floor
 	crouched = o.crouched
+	prone = o.prone
 	sliding = o.sliding
 	sprinting = o.sprinting
 	crouch_t = o.crouch_t
+	lie_tilt = o.lie_tilt
 	slide_time = o.slide_time
 	sprint_t = o.sprint_t
 	mantle_left = o.mantle_left
@@ -227,6 +246,7 @@ func snap_floats() -> void:
 	_f32[12] = vault_near
 	_f32[13] = vault_in
 	_f32[14] = vault_out
+	_f32[15] = lie_tilt
 	yaw = _f32[0]
 	pitch = _f32[1]
 	crouch_t = _f32[2]
@@ -242,6 +262,7 @@ func snap_floats() -> void:
 	vault_near = _f32[12]
 	vault_in = _f32[13]
 	vault_out = _f32[14]
+	lie_tilt = _f32[15]
 
 
 func clone() -> PlayerState:
@@ -256,8 +277,9 @@ func write(w: StreamPeerBuffer) -> void:
 	_put_v3(w, vel)
 	w.put_float(yaw)
 	w.put_float(pitch)
-	w.put_u8(flags())
+	w.put_u16(flags())
 	w.put_float(crouch_t)
+	w.put_float(lie_tilt)
 	w.put_float(slide_time)
 	w.put_float(sprint_t)
 	w.put_float(mantle_left)
@@ -294,14 +316,16 @@ func read(r: StreamPeerBuffer) -> void:
 	vel = _get_v3(r)
 	yaw = r.get_float()
 	pitch = r.get_float()
-	var f := r.get_u8()
+	var f := r.get_u16()
 	on_floor = f & F_ON_FLOOR != 0
 	crouched = f & F_CROUCHED != 0
+	prone = f & F_PRONE != 0
 	sliding = f & F_SLIDING != 0
 	sprinting = f & F_SPRINTING != 0
 	alive = f & F_ALIVE != 0
 	vaulting = f & F_VAULTING != 0
 	crouch_t = r.get_float()
+	lie_tilt = r.get_float()
 	slide_time = r.get_float()
 	sprint_t = r.get_float()
 	mantle_left = r.get_float()
@@ -339,7 +363,7 @@ func mispredicted(server: PlayerState) -> bool:
 		return true
 	if vel.distance_squared_to(server.vel) > 0.01:
 		return true
-	if vaulting != server.vaulting or crouched != server.crouched or sliding != server.sliding or on_floor != server.on_floor:
+	if vaulting != server.vaulting or crouched != server.crouched or prone != server.prone or sliding != server.sliding or on_floor != server.on_floor:
 		return true
 	if slot != server.slot or ammo_a != server.ammo_a or ammo_b != server.ammo_b:
 		return true

@@ -1,7 +1,7 @@
 class_name Autopilot
 extends RefCounted
 ## Drives a client with no human attached, for automated tests. It wanders,
-## jumps, slides, shoots at any enemy it can see, throws the odd grenade, gets
+## jumps, slides, lies down, shoots at any enemy it can see, throws the odd grenade, gets
 ## the knife out now and then and walks over to pick up ammunition, which
 ## exercises prediction, reconciliation and lag-compensated hit registration
 ## through the real client code path.
@@ -34,6 +34,8 @@ func drive(input: ClientInput, cmd: InputCmd) -> void:
 			_buttons |= InputCmd.SPRINT
 		if rng.randf() < 0.2:
 			_buttons |= InputCmd.CROUCH
+		if rng.randf() < 0.1:
+			_buttons |= InputCmd.PRONE
 		_move = Vector2([0.0, 0.0, 1.0, -1.0][rng.randi() % 4], [1.0, 1.0, 1.0, 0.0, -1.0][rng.randi() % 5])
 	var buttons := _buttons
 	if rng.randf() < 0.02:
@@ -56,7 +58,7 @@ func drive(input: ClientInput, cmd: InputCmd) -> void:
 		var to_drop := drop.pos - st.pos
 		_heading = atan2(-to_drop.x, -to_drop.z)
 		_move = Vector2(0, 1)
-		buttons &= ~InputCmd.CROUCH
+		buttons &= ~(InputCmd.CROUCH | InputCmd.PRONE)
 	# Now and then, try the gun lying there instead of the one in hand.
 	if client.loot_drop != null and not stationary and rng.randf() < 0.004:
 		buttons |= InputCmd.USE
@@ -97,7 +99,7 @@ func drive(input: ClientInput, cmd: InputCmd) -> void:
 	if stationary:
 		cmd.move_x = 0
 		cmd.move_y = 0
-		buttons &= ~(InputCmd.JUMP | InputCmd.CROUCH | InputCmd.SPRINT | InputCmd.SLOT_A | InputCmd.SLOT_B)
+		buttons &= ~(InputCmd.JUMP | InputCmd.CROUCH | InputCmd.PRONE | InputCmd.SPRINT | InputCmd.SLOT_A | InputCmd.SLOT_B)
 	else:
 		cmd.move_x = roundi(_move.x * 127.0)
 		cmd.move_y = roundi(_move.y * 127.0)

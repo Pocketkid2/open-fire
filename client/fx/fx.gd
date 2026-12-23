@@ -446,7 +446,7 @@ func _hit_next(b: Projectile) -> bool:
 	for p: ClientPlayer in client.players.values():
 		if p.pid == b.owner or p.team == b.team or not p.alive or p.pid == client.my_pid or b.passed.has(p.pid):
 			continue
-		var t := Hitbox.test(p.pos, p.crouch_t, from, to)
+		var t := Hitbox.test(p.pos, p.crouch_t, from, to, p.yaw, p.lie_tilt)
 		if t >= 0.0 and t < stop:
 			stop = t
 			victim = p
@@ -459,7 +459,7 @@ func _hit_next(b: Projectile) -> bool:
 	if victim != null:
 		puff(at, -dir, Color(1.0, 0.95, 0.8), 1.4)
 		b.passed.append(victim.pid)
-		return b.go_through(stop, 0.0, Hitbox.depth(victim.pos, victim.crouch_t, at, dir) * Projectile.BODY_COST)
+		return b.go_through(stop, 0.0, Hitbox.depth(victim.pos, victim.crouch_t, at, dir, victim.yaw, victim.lie_tilt) * Projectile.BODY_COST)
 	if not world.is_empty():
 		puff(at, world.normal, Color(0.78, 0.74, 0.68), 1.0)
 		mark(at, world.normal)

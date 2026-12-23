@@ -117,10 +117,15 @@ static func get_dir(r: StreamPeerBuffer) -> Vector3:
 	return Vector3(x, y, z).normalized()
 
 
+## How crouch_t (0 to 2) and lie_tilt (up to 0.8 either way) fit in a byte each.
+const CROUCH_STEPS := 120.0
+const TILT_STEPS := 150.0
+
+
 ## One remote player as other clients see it: enough to draw and animate, no more.
 static func put_entity(w: StreamPeerBuffer, pid: int, st: PlayerState) -> void:
 	w.put_u8(pid)
-	w.put_u8(st.flags())
+	w.put_u8(st.flags() & 0xFF)
 	put_v3(w, st.pos)
 	w.put_16(clampi(roundi(st.vel.x * 100.0), -32767, 32767))
 	w.put_16(clampi(roundi(st.vel.y * 100.0), -32767, 32767))
@@ -129,7 +134,8 @@ static func put_entity(w: StreamPeerBuffer, pid: int, st: PlayerState) -> void:
 	w.put_8(clampi(roundi(st.pitch / (PI * 0.5) * 127.0), -127, 127))
 	w.put_u8(clampi(st.health, 0, 255))
 	w.put_u8(st.weapon_id())
-	w.put_u8(roundi(st.crouch_t * 255.0))
+	w.put_u8(roundi(st.crouch_t * CROUCH_STEPS))
+	w.put_8(roundi(st.lie_tilt * TILT_STEPS))
 	w.put_u8(roundi(st.aim_t * 255.0))
 	w.put_u8(st.spawn_count)
 

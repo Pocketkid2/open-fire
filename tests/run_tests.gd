@@ -64,6 +64,8 @@ func _run() -> void:
 	_test_mantle()
 	_test_vault()
 	_test_crouch_headroom()
+	await _test_prone()
+	_test_stance_keys()
 	_test_determinism()
 	_test_serialization()
 	_test_navigation()
@@ -179,6 +181,27 @@ func _test_hitboxes() -> void:
 	# A steep shot down through the chest and out is not a headshot.
 	t = Hitbox.test(feet, 0.0, feet + Vector3(0.2, 1.3, -3.0), feet + Vector3(0.2, 1.1, 3.0))
 	check(t >= 0.0 and Hitbox.hit_zone == Hitbox.ZONE_TORSO, "chest shot stays a torso hit")
+	# Lying down, facing -Z turned by `yaw`: the body is behind the head.
+	var wrong: Array[String] = []
+	for yaw: float in [0.0, 1.1, PI]:
+		var turn := Basis(Vector3.UP, yaw)
+		# [from, to, what it hits, or -1], as seen by whoever lies there
+		for shot: Array in [
+				[Vector3(0, 0.44, -20), Vector3(0, 0.44, 20), Hitbox.ZONE_HEAD, "the face from the front"],
+				[Vector3(20, 0.3, 0.45), Vector3(-20, 0.3, 0.45), Hitbox.ZONE_TORSO, "the ribs from the side"],
+				[Vector3(-20, 0.15, 1.2), Vector3(20, 0.15, 1.2), Hitbox.ZONE_LEGS, "the legs from the side"],
+				[Vector3(0.15, 0.2, 20), Vector3(0.15, 0.2, -20), Hitbox.ZONE_LEGS, "the soles from behind"],
+				[Vector3(0, 5, 0.5), Vector3(0, -1, 0.5), Hitbox.ZONE_TORSO, "the back from above"],
+				[Vector3(20, 0.95, 0), Vector3(-20, 0.95, 0), -1, "a crouching head"],
+				[Vector3(20, 0.85, 0.7), Vector3(-20, 0.85, 0.7), -1, "over the back"],
+				[Vector3(20, 0.3, -0.5), Vector3(-20, 0.3, -0.5), -1, "in front"],
+				[Vector3(20, 0.3, 1.9), Vector3(-20, 0.3, 1.9), -1, "past the feet"]]:
+			t = Hitbox.test(feet, 2.0, feet + turn * shot[0], feet + turn * shot[1], yaw)
+			if (t >= 0.0) != (shot[2] >= 0) or (t >= 0.0 and Hitbox.hit_zone != shot[2]):
+				wrong.append("%s at yaw %.1f" % [shot[3], yaw])
+	check(wrong.is_empty(), "lying down, head, torso and legs are hit where they are, and nothing else is %s" % ", ".join(wrong))
+	var through := Hitbox.depth(feet, 2.0, feet + Vector3(0.33, 0.3, 0.45), Vector3.LEFT)
+	check(through > 0.5 and through < 0.75, "%.2f m through somebody lying, from side to side" % through)
 
 
 ## A fresh spawn can top up straight away; a reload from empty chambers a
@@ -1511,7 +1534,8 @@ func _test_figure() -> void:
 	var belt := 0.0
 	# [flags, crouch, speed]
 	for pose: Array in [[ground, 0.0, 0.0], [ground, 0.0, 5.0], [ground | PlayerState.F_SPRINTING, 0.0, PlayerMotor.SPRINT_SPEED],
-			[low, 0.5, 2.5], [low, 1.0, 0.0], [low, 1.0, 2.5], [low | PlayerState.F_SLIDING, 1.0, 9.0]]:
+			[low, 0.5, 2.5], [low, 1.0, 0.0], [low, 1.0, 2.5], [low | PlayerState.F_SLIDING, 1.0, 9.0],
+			[low, 1.5, 0.0], [low, 2.0, 0.0], [low, 2.0, PlayerMotor.PRONE_SPEED]]:
 		for pitch: float in [-1.2, 0.0, 1.2]:
 			var figure := CharacterModel.new()
 			root.add_child(figure)
@@ -1529,6 +1553,23 @@ func _test_figure() -> void:
 				belt = spine.global_position.y - 0.015
 			figure.free()
 	check(off < 0.05, "the head is drawn on its hit shape in every pose: never more than %.3f m off (%s)" % [off, where])
+	# Lying down the rest of the body has to lie on its shapes too.
+	var astray := 0.0
+	for tilt: float in [0.0, 0.6, -0.6]:
+		var figure := CharacterModel.new()
+		root.add_child(figure)
+		figure.set_weapon(0)
+		for i in 60:
+			figure.apply(1.0 / 60.0, Vector3.ZERO, Vector3.ZERO, 0.7, 0.0, low, 2.0, true, tilt)
+		var parts := figure.segments()
+		var soles := Vector3.ZERO
+		for leg: Node3D in parts.legs:
+			soles += leg.global_transform * Vector3(0.0, -CharacterModel.LEG, 0.0) * 0.5
+		astray = maxf(astray, soles.distance_to(Hitbox.foot(Vector3.ZERO, 2.0, 0.7, tilt)))
+		var ribs: Vector3 = parts.chest.global_transform * Vector3(0.0, CharacterModel.TORSO.y * 0.6, 0.0)
+		astray = maxf(astray, ribs.distance_to(Hitbox.chest(Vector3.ZERO, 2.0, 0.7, tilt)))
+		figure.free()
+	check(astray < 0.2, "and lying down, level or on a slope, the chest and feet are on theirs too (%.2f m off at most)" % astray)
 	check(near(belt, CharacterModel.TORSO.y, 0.01), "the torso (%.2f m) is as tall as the legs under it (%.2f m)" % [CharacterModel.TORSO.y, belt])
 	var zones: Array[int] = []
 	for y: float in [belt - 0.03, belt + 0.03]:
@@ -2055,6 +2096,14 @@ func _test_walk_and_sprint() -> void:
 	run(st, 60, 127, 0, InputCmd.CROUCH)
 	check(near(hspeed(st), PlayerMotor.CROUCH_SPEED, 0.05) and st.crouched, "crouch-walk speed %.2f m/s" % hspeed(st))
 	check(near(st.eye_height(), PlayerMotor.EYE_CROUCH, 0.01), "eye height lowers when crouched")
+	var slowest := INF
+	for id: int in WeaponDB.primaries + WeaponDB.sidearms:
+		st = make_state(Vector3(-46, 0, 0))
+		st.wpn_a = id
+		var def := st.def()
+		run(st, 60, 127, 0, InputCmd.CROUCH | InputCmd.AIM)
+		slowest = minf(slowest, hspeed(st) / (PlayerMotor.CROUCH_SPEED * def.move_mult * def.ads_move_mult))
+	check(slowest > 0.98, "and every gun can be aimed on the move in a crouch (%d%% of its pace at least)" % roundi(slowest * 100.0))
 
 
 func _test_wall() -> void:
@@ -2282,6 +2331,132 @@ func _test_crouch_headroom() -> void:
 	check(near(st.pos.x, stuck_x, 0.2), "holds position")
 
 
+## Lying down, on a floor of its own with a wall, a slope, a closet and a gap to
+## crawl under.
+func _test_prone() -> void:
+	print("prone")
+	const Y := 80.0
+	var map := _map as BlockoutMap
+	var both := map.symmetric
+	map.symmetric = false
+	map.box(Vector3(0, Y - 0.5, 0), Vector3(50, 1, 50), "ground")
+	map.box(Vector3(10, Y + 1.5, 0), Vector3(1, 3, 10), "wall") # near face at x = 9.5
+	map.box(Vector3(-10, Y + 1.3, 0), Vector3(4, 1, 4), "wall") # 80 cm under it
+	map.box(Vector3(0, Y + 1.5, 11), Vector3(3, 3, 1), "wall") # a closet 1 m square
+	map.box(Vector3(0, Y + 1.5, 9), Vector3(3, 3, 1), "wall")
+	map.box(Vector3(1, Y + 1.5, 10), Vector3(1, 3, 1), "wall")
+	map.box(Vector3(-1, Y + 1.5, 10), Vector3(1, 3, 1), "wall")
+	map.ramp(Vector3(4, Y, -12), Vector3(12, Y + 5, -12), 4.0, "wall")
+	map.symmetric = both
+	for i in 3:
+		await physics_frame
+	const PRONE := InputCmd.PRONE
+
+	var st := make_state(Vector3(0, Y, 0))
+	run(st, 5, 0, 0, PRONE)
+	check(st.prone and not st.lying(), "lying down takes a moment")
+	var ticks := 5
+	while not st.lying() and ticks < 100:
+		run(st, 1, 0, 0, PRONE)
+		ticks += 1
+	check(ticks * DT > 0.3 and ticks * DT < 0.7, "%.2f s from standing" % (ticks * DT))
+	check(near(st.eye_height(), PlayerMotor.EYE_PRONE, 0.001) and st.pos.distance_to(Vector3(0, Y, 0)) < 0.01, "the eyes come down to %.2f m, on the same spot" % st.eye_height())
+	var rifle := st.def()
+	var spread := WeaponSim.spread_degrees(st, rifle)
+	run(st, 60, 127, 0, PRONE)
+	check(near(hspeed(st), PlayerMotor.PRONE_SPEED * rifle.move_mult, 0.05), "crawls at %.2f m/s" % hspeed(st))
+	run(st, 60, 127, 0, PRONE | InputCmd.SPRINT | InputCmd.JUMP)
+	check(st.lying() and st.on_floor and hspeed(st) < 1.5, "and can neither sprint nor jump")
+	run(st, 30)
+	ticks = 0
+	run(st, 1, 0, 0, InputCmd.CROUCH)
+	check(st.crouched and not st.prone, "with the crouch key it comes up to a crouch")
+	run(st, 60, 0, 0, InputCmd.CROUCH)
+	var crouched := WeaponSim.spread_degrees(st, rifle)
+	run(st, 60)
+	check(st.crouch_t == 0.0 and not st.crouched, "and with none it stands")
+	check(spread < crouched and crouched < WeaponSim.spread_degrees(st, rifle), "the lower, the steadier: %.2f, %.2f and %.2f degrees" % [WeaponSim.spread_degrees(st, rifle), crouched, spread])
+
+	st = make_state(Vector3(-20, Y, 5))
+	run(st, 40, 127, 0, InputCmd.SPRINT)
+	var from := st.pos
+	run(st, 40, 127, 0, InputCmd.SPRINT | PRONE)
+	check(st.lying() and hspeed(st) < 1.5 and st.pos.distance_to(from) < 3.0, "a dive from a sprint goes %.1f m" % st.pos.distance_to(from))
+	st = make_state(Vector3(0, Y, 5))
+	run(st, 1, 0, 0, InputCmd.JUMP)
+	run(st, 10, 0, 0, PRONE)
+	check(not st.prone, "nobody lies down in the air")
+	run(st, 80, 0, 0, PRONE)
+	check(st.lying(), "but on landing")
+
+	# --- the legs need room
+	st = make_state(Vector3(9.1, Y, 0), 90.0) # back to the wall
+	run(st, 60, 0, 0, PRONE)
+	var feet := Hitbox.foot(st.pos, st.crouch_t, st.yaw, st.lie_tilt)
+	check(st.lying() and feet.x < 9.5 and st.pos.x > 7.5, "with a wall behind it moves up until the legs fit (%.2f m)" % (9.1 - st.pos.x))
+	st = make_state(Vector3(8.8, Y, 0), 0.0) # along the wall
+	run(st, 60, 0, 0, PRONE)
+	var held := st.pos
+	st.yaw = deg_to_rad(90.0)
+	run(st, 60, 0, 0, PRONE)
+	check(held.x > 8.7 and st.lying() and Hitbox.foot(st.pos, 2.0, st.yaw, 0.0).x < 9.5, "and turning its legs into the wall does the same")
+	st = make_state(Vector3(0, Y, 10))
+	run(st, 60, 0, 0, PRONE)
+	check(not st.prone and st.crouched, "in a closet 1 m square there is no lying down")
+
+	# --- under something low
+	st = make_state(Vector3(-15, Y, 0))
+	run(st, 200, 127, 0, InputCmd.CROUCH)
+	check(st.pos.x < -12.2, "a gap of 80 cm stops a crouched player")
+	run(st, 200, 127, 0, PRONE)
+	check(st.pos.x > -11.0 and st.pos.x < -8.0, "lying down goes under (x=%.1f)" % st.pos.x)
+	run(st, 60)
+	check(st.prone, "and cannot get up there")
+	run(st, 200, 127)
+	check(st.pos.x > -7.5 and not st.crouched, "but does as soon as it is out")
+
+	# --- on a slope
+	var slope := atan(5.0 / 8.0)
+	for way: Array in [[-90.0, slope, "head uphill"], [90.0, -slope, "head downhill"], [0.0, 0.0, "across"]]:
+		st = make_state(Vector3(8, Y + 2.6, -12), way[0])
+		run(st, 90, 0, 0, PRONE)
+		feet = Hitbox.foot(st.pos, st.crouch_t, st.yaw, st.lie_tilt)
+		var ground := Y + (feet.x - 4.0) * 5.0 / 8.0
+		check(st.lying() and near(st.lie_tilt, way[1], 0.1) and feet.y > ground and feet.y < ground + 0.4,
+				"%s on a slope of %d degrees it lies along it (%d)" % [way[2], roundi(rad_to_deg(slope)), roundi(rad_to_deg(st.lie_tilt))])
+
+	# --- a blast reaches the feet as well as the head
+	var near_feet := Hitbox.nearest(Vector3.ZERO, 2.0, 0.0, 0.0, Vector3(0.3, 0.1, 1.5))
+	check(near_feet.z > 1.3 and Hitbox.nearest(Vector3.ZERO, 0.0, 0.0, 0.0, Vector3(3, 1, 0)).is_equal_approx(Vector3(0, 1, 0)), "a blast is measured from the nearest part of the body")
+
+
+## Crouch and prone as keys to hold or to press once.
+func _test_stance_keys() -> void:
+	print("crouch and prone keys")
+	const C := InputCmd.CROUCH
+	const P := InputCmd.PRONE
+	var was := [Settings.crouch_toggle, Settings.prone_toggle]
+	check(not Settings.crouch_toggle and Settings.prone_toggle, "to begin with, crouch is held and prone is a toggle")
+	var play := func(crouch_toggle: bool, prone_toggle: bool, keys: Array) -> Array:
+		Settings.crouch_toggle = crouch_toggle
+		Settings.prone_toggle = prone_toggle
+		var input := ClientInput.new()
+		var out: Array = []
+		var before := 0
+		for held: int in keys:
+			out.append(input.stance(held, held & ~before))
+			before = held
+		input.free()
+		return out
+	check(play.call(false, true, [C, C, 0, P, P, 0, 0, P, 0]) == [C, C, 0, P, P, P, P, 0, 0], "crouch lasts as long as the key, prone until the next press")
+	check(play.call(true, false, [C, 0, 0, C, 0, P, P, 0]) == [C, C, C, 0, 0, P, P, 0], "the other way round")
+	check(play.call(true, true, [P, 0, C, 0, P, 0, C, 0, C, 0]) == [P, P, C, C, P, P, C, C, 0, 0], "with both, each goes straight to the other")
+	check(play.call(false, true, [P, 0, C, C, 0]) == [P, P, C, C, 0], "holding crouch gets up from prone and then stands")
+	check(play.call(true, true, [P, 0, InputCmd.JUMP, 0, C, 0, InputCmd.SPRINT, 0]) == [P, P, 0, 0, C, C, 0, 0], "jumping or sprinting gets up from either")
+	Settings.crouch_toggle = was[0]
+	Settings.prone_toggle = was[1]
+
+
 func _test_determinism() -> void:
 	print("determinism")
 	var script: Array = []
@@ -2298,6 +2473,8 @@ func _test_determinism() -> void:
 				buttons |= InputCmd.SPRINT
 			if rng.randf() < 0.25:
 				buttons |= InputCmd.CROUCH
+			if rng.randf() < 0.15:
+				buttons |= InputCmd.PRONE
 			if rng.randf() < 0.3:
 				buttons |= InputCmd.JUMP
 			if rng.randf() < 0.3:
@@ -2362,6 +2539,22 @@ func _test_serialization() -> void:
 	back.read(r)
 	check(back.grenades == 1 and back.throw_left == st.throw_left and back.slot == PlayerState.SLOT_MELEE and not back.mispredicted(st),
 			"grenade count, throw timer and the melee slot survive the wire")
+	st.prone = true
+	st.crouched = true
+	st.crouch_t = 1.6
+	st.lie_tilt = -0.4
+	st.snap_floats()
+	w = StreamPeerBuffer.new()
+	st.write(w)
+	r = StreamPeerBuffer.new()
+	r.data_array = w.data_array
+	back.read(r)
+	check(back.prone and back.crouch_t == st.crouch_t and back.lie_tilt == st.lie_tilt and not back.mispredicted(st), "and so does lying down (%d bytes in all)" % w.data_array.size())
+	back.prone = false
+	check(back.mispredicted(st), "being wrong about it is put right")
+	w = StreamPeerBuffer.new()
+	Protocol.put_entity(w, 7, st)
+	check(w.data_array.size() == 29, "another player takes %d bytes" % w.data_array.size())
 	w = StreamPeerBuffer.new()
 	Protocol.put_loadout(w, 3, 1234, 8, 77)
 	r = StreamPeerBuffer.new()

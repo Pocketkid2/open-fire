@@ -170,44 +170,48 @@ func _figure(team: int, look: int, weapon: int, pos: Vector3, yaw: float, flags:
 		var q := pos - dir * speed * (39 - step) / 60.0
 		m.apply(1.0 / 60.0, q, dir * speed, yaw, pitch, flags, crouch, true)
 	if CmdArgs.has("hitboxes"):
-		_hitboxes(m, crouch)
+		_hitboxes(m, crouch, yaw)
 	return m
 
 
 ## See-through copies of the shapes the server tests bullets against.
-func _hitboxes(m: CharacterModel, crouch: float) -> void:
+func _hitboxes(m: CharacterModel, crouch: float, yaw: float) -> void:
 	var holder := Node3D.new()
 	holder.top_level = true
 	m.add_child(holder)
 	holder.global_position = m.global_position
-	var parts := [
-		[Hitbox.head_y(crouch) + Hitbox.HEAD_LO, Hitbox.head_y(crouch) + Hitbox.HEAD_HI, Hitbox.HEAD_R, Color(1.0, 0.2, 0.2, 0.4)],
-		[Hitbox.torso_lo_y(crouch), Hitbox.torso_hi_y(crouch), Hitbox.TORSO_R, Color(1.0, 0.9, 0.2, 0.35)],
-		[Hitbox.LEGS_R, Hitbox.legs_hi_y(crouch), Hitbox.LEGS_R, Color(0.3, 1.0, 0.4, 0.35)],
+	var upright := func(from: float, to: float, radius: float, zone: int) -> Array:
+		return [Vector3(0.0, from, 0.0), Vector3(0.0, to, 0.0), radius, zone]
+	var parts: Array = Hitbox.lying_shapes(Vector3.ZERO, crouch, yaw, 0.0) if crouch > 1.0 else [
+		upright.call(Hitbox.head_y(crouch) + Hitbox.HEAD_LO, Hitbox.head_y(crouch) + Hitbox.HEAD_HI, Hitbox.HEAD_R, Hitbox.ZONE_HEAD),
+		upright.call(Hitbox.torso_lo_y(crouch), Hitbox.torso_hi_y(crouch), Hitbox.TORSO_R, Hitbox.ZONE_TORSO),
+		upright.call(Hitbox.LEGS_R, Hitbox.legs_hi_y(crouch), Hitbox.LEGS_R, Hitbox.ZONE_LEGS),
 	]
-	for part in parts:
+	for part: Array in parts:
 		var mesh := CapsuleMesh.new()
 		mesh.radius = part[2]
-		mesh.height = part[1] - part[0] + 2.0 * part[2]
+		mesh.height = part[0].distance_to(part[1]) + 2.0 * part[2]
 		mesh.radial_segments = 24
 		mesh.rings = 8
 		var mat := StandardMaterial3D.new()
-		mat.albedo_color = part[3]
+		mat.albedo_color = [Color(1.0, 0.2, 0.2, 0.4), Color(1.0, 0.9, 0.2, 0.35), Color(0.3, 1.0, 0.4, 0.35)][part[3]]
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
 		mi.material_override = mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.position.y = (part[0] + part[1]) * 0.5
+		var axis: Vector3 = (part[1] - part[0]).normalized()
+		mi.transform = Transform3D(Basis(Quaternion(Vector3.UP, axis if axis.y > -0.99 else Vector3.UP)), (part[0] + part[1]) * 0.5)
 		holder.add_child(mi)
 
 
-## Ten views of the figure on its own: all sides, every pose, every weapon.
+## Twelve views of the figure on its own: all sides, every pose, every weapon.
 func _character_sheet() -> void:
 	var at := Vector3(-30.0, 0.0, 0.0)
 	var slide := ALIVE | PlayerState.F_SLIDING | PlayerState.F_CROUCHED
 	var crouched := ALIVE | PlayerState.F_CROUCHED
+	var down := crouched # lying shows in the crouch number: 2 is flat
 	var over := PlayerState.F_ALIVE | PlayerState.F_CROUCHED | PlayerState.F_MANTLING | PlayerState.F_VAULTING
 	# Each view: figures as [team, look, weapon, x offset, yaw degrees, flags,
 	# crouch, pitch, speed], then camera distance, height and target height.
@@ -222,6 +226,8 @@ func _character_sheet() -> void:
 		[[[1, 0, 0, -1.1, 0, over, 1.0, 0.0, 5.0], [0, 3, 0, 0.0, 270, over, 1.0, 0.0, 5.0], [1, 1, 7, 1.1, 200, over, 1.0, 0.0, 5.0]], 3.4, 1.0, 0.6],
 		[[[0, 2, 2, -1.5, 235, ALIVE, 0.0, 0.0, 0.0], [1, 3, 3, -0.5, 235, ALIVE, 0.0, 0.0, 0.0], [0, 0, 5, 0.5, 235, ALIVE, 0.0, 0.0, 0.0], [1, 4, 7, 1.5, 235, ALIVE, 0.0, 0.0, 0.0]], 4.2, 1.3, 0.95],
 		[[[0, 1, 0, -1.0, 270, ALIVE, 0.0, 0.0, 0.0], [1, 2, 0, 0.0, 0, ALIVE | PlayerState.F_RELOADING, 0.0, 0.0, 0.0], [0, 3, 7, 1.0, 180, ALIVE, 0.0, 0.0, 0.0]], 18.0, 2.2, 0.95],
+		[[[1, 1, 0, 0.55, 0, down, 2.0, 0.0, 0.0], [0, 3, 2, -1.45, 0, down, 2.0, 0.15, PlayerMotor.PRONE_SPEED]], 3.0, 1.0, 0.25],
+		[[[0, 0, 0, -1.4, 270, down, 2.0, 0.0, 0.0], [1, 3, 7, -0.45, 235, down, 2.0, 0.0, 0.0], [0, 2, 5, 0.5, 90, down, 2.0, 0.0, 0.0], [1, 1, 0, 1.45, 300, down, 1.5, 0.0, 0.0]], 3.6, 1.1, 0.25],
 	]
 	_cam.fov = 40.0
 	for view in views:
@@ -438,6 +444,7 @@ func _ragdoll_sheet() -> void:
 		[5, -0.8, 0.0, ALIVE | PlayerState.F_SPRINTING, 0.0, PlayerMotor.SPRINT_SPEED, Vector3(0.0, 0.5, 2.5), true],
 		[7, 0.8, 240.0, ALIVE | PlayerState.F_CROUCHED, 1.0, 0.0, Vector3(-3.5, 0.7, 1.0), false],
 		[4, 2.4, 0.0, slide, 1.0, 6.0, Vector3.ZERO, false],
+		[2, 4.0, 300.0, ALIVE | PlayerState.F_CROUCHED, 2.0, 0.0, Vector3(-1.5, 0.3, 0.5), true],
 	]
 	var rags: Array[Ragdoll] = []
 	var guns: Array[DroppedGun] = []
@@ -461,8 +468,8 @@ func _ragdoll_sheet() -> void:
 		guns.append(gun)
 		m.free()
 	_cam.fov = 50.0
-	_cam.global_position = at + Vector3(6.2, 2.3, -0.4)
-	_cam.look_at(at + Vector3(0.0, 0.45, -0.4), Vector3.UP)
+	_cam.global_position = at + Vector3(7.2, 2.5, 0.6)
+	_cam.look_at(at + Vector3(0.0, 0.45, 0.6), Vector3.UP)
 	var clock := 0.0
 	for t in [0.0, 0.15, 0.35, 0.6, 1.0, 1.6, 2.5, 4.0, 6.0]:
 		while clock < t:

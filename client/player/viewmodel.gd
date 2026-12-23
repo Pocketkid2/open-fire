@@ -271,7 +271,7 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 	var hspeed := Vector2(local_vel.x, local_vel.z).length()
 	var want_bob := clampf(hspeed / PlayerMotor.WALK_SPEED, 0.0, 1.6) if st.on_floor and not st.sliding else 0.0
 	_bob_amount = lerpf(_bob_amount, want_bob, minf(delta * 9.0, 1.0))
-	var bob_scale := _bob_amount * calm * (1.0 + sprint * 1.5)
+	var bob_scale := _bob_amount * calm * (1.0 + sprint * 1.5) * (3.0 if st.prone else 1.0) # a crawl is slow but rocks
 	var bob := bob_offset(stride) * bob_scale
 
 	_kick_pos.step(delta)

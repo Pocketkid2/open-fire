@@ -43,6 +43,7 @@ var _vel := PackedVector3Array()
 var _yaw := PackedFloat32Array()
 var _pitch := PackedFloat32Array()
 var _crouch := PackedFloat32Array()
+var _tilt := PackedFloat32Array()
 var _aim := PackedFloat32Array()
 var _flags := PackedByteArray()
 var _spawn := PackedByteArray()
@@ -58,6 +59,7 @@ var vel := Vector3.ZERO
 var yaw := 0.0
 var pitch := 0.0
 var crouch_t := 0.0
+var lie_tilt := 0.0
 var aim_t := 0.0
 var flags := 0
 var alive := false
@@ -69,7 +71,7 @@ var step_distance := 0.0
 var death_mark := -1
 
 
-func push(tick: int, p: Vector3, v: Vector3, p_yaw: float, p_pitch: float, p_flags: int, p_crouch: float, p_aim: float, p_spawn: int) -> void:
+func push(tick: int, p: Vector3, v: Vector3, p_yaw: float, p_pitch: float, p_flags: int, p_crouch: float, p_tilt: float, p_aim: float, p_spawn: int) -> void:
 	if not _tick.is_empty() and tick <= _tick[_tick.size() - 1]:
 		return
 	if _tick.size() >= MAX_SNAPS:
@@ -79,6 +81,7 @@ func push(tick: int, p: Vector3, v: Vector3, p_yaw: float, p_pitch: float, p_fla
 		_yaw.remove_at(0)
 		_pitch.remove_at(0)
 		_crouch.remove_at(0)
+		_tilt.remove_at(0)
 		_aim.remove_at(0)
 		_flags.remove_at(0)
 		_spawn.remove_at(0)
@@ -88,6 +91,7 @@ func push(tick: int, p: Vector3, v: Vector3, p_yaw: float, p_pitch: float, p_fla
 	_yaw.append(p_yaw)
 	_pitch.append(p_pitch)
 	_crouch.append(p_crouch)
+	_tilt.append(p_tilt)
 	_aim.append(p_aim)
 	_flags.append(p_flags)
 	_spawn.append(p_spawn)
@@ -124,6 +128,7 @@ func sample(render_tick: float) -> void:
 			yaw = lerp_angle(_yaw[i], _yaw[j], f)
 			pitch = lerpf(_pitch[i], _pitch[j], f)
 			crouch_t = lerpf(_crouch[i], _crouch[j], f)
+			lie_tilt = lerpf(_tilt[i], _tilt[j], f)
 			aim_t = lerpf(_aim[i], _aim[j], f)
 			flags = _flags[i]
 			alive = flags & PlayerState.F_ALIVE != 0
@@ -142,6 +147,7 @@ func _take(i: int) -> void:
 	yaw = _yaw[i]
 	pitch = _pitch[i]
 	crouch_t = _crouch[i]
+	lie_tilt = _tilt[i]
 	aim_t = _aim[i]
 	flags = _flags[i]
 	alive = flags & PlayerState.F_ALIVE != 0
@@ -174,4 +180,4 @@ func mark_dead() -> void:
 
 
 func chest() -> Vector3:
-	return pos + Vector3(0.0, Hitbox.chest_y(crouch_t), 0.0)
+	return Hitbox.chest(pos, crouch_t, yaw, lie_tilt)
