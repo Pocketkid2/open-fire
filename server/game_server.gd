@@ -607,8 +607,9 @@ func _kill(victim: ServerPlayer, killer: ServerPlayer, weapon: int, headshot: bo
 			continue
 		_award(helper, Protocol.AWARD_ASSIST, clampi(roundi(victim.hurt_by[pid]), ASSIST_MIN, ASSIST_MAX), victim)
 	victim.hurt_by.clear()
+	# Whoever pointed them out shares in somebody else's kill, not in an accident.
 	var spotter := spotting.spotter_of(victim)
-	if spotter != null and spotter != credited:
+	if credited != null and spotter != null and spotter != credited:
 		_award(spotter, Protocol.AWARD_SPOT, SPOT_POINTS, victim)
 	var w := Protocol.writer(Protocol.S_DEATH)
 	w.put_u8(victim.pid)

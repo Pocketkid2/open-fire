@@ -137,8 +137,8 @@ adds ambient occlusion and smoother edges. Everything there applies at once.
   through walls. **The knife** does more than double damage from behind.
 
 A kill scores one for the team and 100 points for you. An assist is worth the
-health you took, and an enemy you spotted 10 when somebody else kills them. On
-top of a kill's 100:
+health you took, and an enemy you spotted 10 when somebody else kills them, but
+not when they fall or blow themselves up. On top of a kill's 100:
 
 | Bonus | For | Points |
 | --- | --- | --- |
@@ -254,7 +254,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.21.1-5b0216de`: the version, then a fingerprint of the scripts,
+it starts (`0.21.2-0f187d34`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message naming both. To fix it, run `git pull` and
 `godot --headless --path . --import` on both machines.

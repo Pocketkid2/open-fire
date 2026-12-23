@@ -2507,8 +2507,12 @@ func _test_spotting() -> void:
 	srv._kill(b, mate, gun, false)
 	check(a.score == 50, "it comes on top of an assist (%d)" % a.score)
 	stage.call(a, null)
-	srv._kill(b, b, gun, false)
-	check(a.score == 10, "and like an assist it holds when they kill themselves")
+	srv._kill(b, b, WeaponDB.grenade_id, false)
+	check(a.score == 0 and mate.score == 0, "nothing for someone who blows themselves up")
+	stage.call(a, null)
+	b.took_from(mate.pid, 40)
+	srv._kill(b, null, 0, false)
+	check(a.score == 0 and mate.score == 40, "nor for a fall, though whoever had hurt them keeps their assist")
 	stage.call(a, null)
 	b.state.pos = hidden
 	a.state.yaw = -east
