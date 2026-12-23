@@ -10,17 +10,16 @@ extends Node
 ##     --port=27565           UDP port
 ##     --bots=10              bots top the match up to this many players
 ##     --skill=0.5            bot difficulty, 0 easy .. 1 hard
-##     --map=crossdock        the first map; players vote on the ones after it
+##     --map=vespers          the first map (any of them otherwise); players vote on the
+##                            ones after it
 ##     --score-limit=50  --round-time=600
-##     --time=night           time of day: dawn, morning, noon, evening, night, 21.5 or
-##                            21:30 (each map's own time otherwise)
-##     --day-minutes=20       let the days pass, one every so many minutes
+##     --no-day-cycle         every map stays at its own time of day
 ##     --stats                print a status line every 5 seconds
 ##     --quit-when-empty      shut down after the last human leaves
 ##   --connect=host[:port]    join a server straight away
 ##   --quickplay              start a private server with bots and join it
-##     --map=crossdock        (the menu's map picker otherwise)
-##     --time=night  --day-minutes=20
+##     --map=vespers          (the menu's map picker otherwise)
+##     --no-day-cycle
 ##     --name=Player
 ##     --team=orange          the side to ask for (orange or blue)
 ##     --primary="Wasp SMG" --sidearm="Pocket Nine" --attach="Reflex Sight,Suppressor"
@@ -47,6 +46,8 @@ extends Node
 ##   --hitch-log              print every frame that takes longer than 30 ms
 
 const QUICKPLAY_PORT_BASE := 27600
+## Behind the menu: small, so that it costs an old machine little.
+const BACKDROP_MAP := "crossdock"
 ## What a dedicated server uses when an option is left out.
 const SERVER_MAX_PLAYERS := 16
 const SERVER_SKILL := 0.5
@@ -164,11 +165,10 @@ func _start_server() -> void:
 	server.fill = clampi(CmdArgs.get_int("bots", 0), 0, NetConfig.MAX_PLAYERS)
 	server.max_players = clampi(CmdArgs.get_int("max-players", SERVER_MAX_PLAYERS), 1, NetConfig.MAX_PLAYERS)
 	server.bot_skill = clampf(CmdArgs.get_float("skill", SERVER_SKILL), 0.0, 1.0)
-	server.map_name = CmdArgs.get_string("map", MapDB.DEFAULT)
+	server.map_name = CmdArgs.get_string("map")
 	server.score_limit = maxi(CmdArgs.get_int("score-limit", SERVER_SCORE_LIMIT), 1)
 	server.round_seconds = maxi(CmdArgs.get_int("round-time", SERVER_ROUND_TIME), 10)
-	server.clock.start = DayClock.parse(CmdArgs.get_string("time"))
-	server.clock.minutes = maxf(CmdArgs.get_float("day-minutes"), 0.0)
+	server.clock.running = not CmdArgs.has("no-day-cycle")
 	server.print_stats = CmdArgs.has("stats")
 	server.quit_when_empty = CmdArgs.has("quit-when-empty")
 	server.net_lag_ms = CmdArgs.get_float("net-lag")
@@ -203,8 +203,8 @@ static func server_help() -> String:
 		"  Option                Default   Meaning",
 		"",
 		"Match",
-		row.call("--map=NAME", MapDB.DEFAULT, "The first map; players vote on the next in the Esc menu"),
-		row.call("", "", "(never range). An unknown name gives %s. One of:" % MapDB.DEFAULT),
+		row.call("--map=NAME", "any", "The first map; players vote on the next in the Esc menu."),
+		row.call("", "", "Never %s unless you ask for it. One of:" % " or ".join(MapDB.BY_NAME_ONLY)),
 		"\n".join(maps),
 		row.call("--bots=N", "0", "Bots fill the match up to N players and leave as people"),
 		row.call("", "", "join, 0 to %d. tools/server.sh uses 10 unless you set it" % most),
@@ -212,9 +212,8 @@ static func server_help() -> String:
 		row.call("--max-players=N", str(SERVER_MAX_PLAYERS), "Most people let in, 1 to %d" % most),
 		row.call("--score-limit=N", str(SERVER_SCORE_LIMIT), "A round ends when a team has this many eliminations"),
 		row.call("--round-time=SECONDS", str(SERVER_ROUND_TIME), "or after this long, whichever comes first"),
-		row.call("--time=HOUR", "", "Time of day: %s," % ", ".join(PackedStringArray(DayClock.NAMED.keys()))),
-		row.call("", "", "21.5 or 21:30. Each map has its own unless you set it"),
-		row.call("--day-minutes=N", "0", "How long a day lasts, with 0 for a sun that stays put"),
+		row.call("--no-day-cycle", "off", "Each map stays at its own time of day. Otherwise a round"),
+		row.call("", "", "starts at any hour, and a day goes by in %.0f minutes" % DayClock.DAY_MINUTES),
 		"",
 		"Network",
 		row.call("--port=N", str(NetConfig.DEFAULT_PORT), "UDP port. Open or forward it for players outside your network"),
@@ -251,7 +250,7 @@ func _show_menu(message := "") -> void:
 	if _backdrop == null:
 		_backdrop = Node3D.new()
 		add_child(_backdrop)
-		_backdrop_map = MapDB.instantiate(MapDB.DEFAULT)
+		_backdrop_map = MapDB.instantiate(BACKDROP_MAP)
 		_backdrop_map.for_bots = false
 		_backdrop.add_child(_backdrop_map)
 		_backdrop_cam = Camera3D.new()
@@ -259,7 +258,6 @@ func _show_menu(message := "") -> void:
 		_backdrop.add_child(_backdrop_cam)
 		_backdrop_cam.add_child(OcclusionSheet.new())
 		_backdrop_cam.make_current()
-		_light_backdrop()
 	if _menu == null:
 		var layer := CanvasLayer.new()
 		layer.name = "MenuLayer"
@@ -269,13 +267,7 @@ func _show_menu(message := "") -> void:
 		_menu.quick_play.connect(_quick_play)
 		_menu.join_server.connect(_join)
 		_menu.quit_game.connect(_quit)
-		_menu.time_picked.connect(_light_backdrop)
 	_menu.set_status(message)
-
-
-## The map behind the menu shows the time of day picked there.
-func _light_backdrop() -> void:
-	_backdrop_map.light.set_hour(DayClock.NAMED.get(Settings.time_of_day, _backdrop_map.own_hour()))
 
 
 func _hide_menu() -> void:
@@ -298,9 +290,8 @@ func _quick_play(players: int, skill: float) -> void:
 		args.append_array(["--path", ProjectSettings.globalize_path("res://")])
 	args.append_array(["--", "--server", "--port=%d" % port, "--bots=%d" % clampi(players, 1, NetConfig.MAX_PLAYERS),
 			"--skill=%.2f" % skill, "--map=%s" % CmdArgs.get_string("map", Settings.map), "--quit-when-empty"])
-	var moving := Settings.time_of_day == Settings.MOVING and not CmdArgs.has("time")
-	args.append_array(["--time=%s" % CmdArgs.get_string("time", "" if moving else Settings.time_of_day),
-			"--day-minutes=%s" % CmdArgs.get_string("day-minutes", str(DayClock.QUICK_PLAY_MINUTES) if moving else "0")])
+	if CmdArgs.has("no-day-cycle"):
+		args.append("--no-day-cycle")
 	_server_pid = OS.create_instance(args)
 	if _server_pid <= 0:
 		_server_pid = -1

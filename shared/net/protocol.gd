@@ -24,7 +24,7 @@ const S_HURT := 23 ## to the victim: u8 attacker, u8 damage, v3 from
 const S_DEATH := 24 ## u8 victim, u8 killer (255 = none), u8 weapon, u8 headshot, distance, u8 has drop, then the drop (AmmoDrop.write)
 const S_PONG := 25 ## u32 client msec, echoed
 const S_SCORES := 26 ## u8 n, n x (u8 pid, u16 score, u16 kills, u16 deaths, u16 ping)
-const S_ROUND := 27 ## u8 phase, u8 winner (255 = draw), u16 seconds
+const S_ROUND := 27 ## u8 phase, u8 winner (255 = draw), u16 seconds, DayClock
 const S_LOADOUT := 28 ## u8 pid, loadout: what that player spawned with
 const S_LOOT := 29 ## loose rounds picked up: u16 drop, u16 rounds left x2, u8 pid, u16 rounds taken x2
 const S_GRENADE := 30 ## a grenade leaving a hand (Grenade.write)
@@ -35,7 +35,7 @@ const S_DROP_GONE := 34 ## u16 drop: cleared away before its time
 const S_GLASS := 35 ## a window breaking: u16 pane, v3 where, packed direction the pieces are thrown
 const S_TEAM := 36 ## the answer to C_TEAM, to whoever asked: u8 the side they are on now, string why not ("" when it was done)
 const S_VOTES := 37 ## votes for the next map: u8 your own (NO_VOTE = none), u8 n, n x u8 votes, in the order of MapDB.ballot()
-const S_MAP := 38 ## the match moves to another map: string name, u8 seconds until the round starts there, DayClock
+const S_MAP := 38 ## the match moves to another map: string name, u8 seconds until the round starts there
 const S_SPOTTED := 39 ## who is spotted right now: u8 whether you are, u8 n, n x (u8 pid of an enemy who is, u8 how long for: MARK_HELD or half the ticks left)
 const S_POINT := 40 ## u8 pid: they pressed the key to spot, so their arm goes up
 const S_STUCK := 41 ## u16 grenade, u8 pid it stuck to (255 = it falls off), v3 where on them, or where it falls from

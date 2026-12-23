@@ -3,7 +3,6 @@ extends RefCounted
 ## Player preferences, saved to user://settings.cfg.
 
 const PATH := "user://settings.cfg"
-const MOVING := "moving"
 
 static var player_name := "Player"
 static var sensitivity := 1.0
@@ -33,10 +32,7 @@ static var attachments := {}
 static var team := -1 ## the side to ask for when joining; -1 is whichever needs a player
 static var bots := 10
 static var bot_skill := 0.5
-static var map := MapDB.DEFAULT ## the map quick play starts on
-## The time of day quick play is at: a name DayClock knows, "" for the map's own,
-## or MOVING for days that pass.
-static var time_of_day := ""
+static var map := "" ## the map quick play starts on, one of MapDB.ballot(), or "" for any
 static var _loaded := false
 
 
@@ -78,11 +74,8 @@ static func load_settings() -> void:
 	bots = clampi(cfg.get_value("quickplay", "bots", bots), 0, NetConfig.MAX_PLAYERS)
 	bot_skill = clampf(cfg.get_value("quickplay", "bot_skill", bot_skill), 0.0, 1.0)
 	map = str(cfg.get_value("quickplay", "map", map))
-	if not MapDB.MAPS.has(map):
-		map = MapDB.DEFAULT
-	time_of_day = str(cfg.get_value("quickplay", "time_of_day", time_of_day))
-	if time_of_day != MOVING and not DayClock.NAMED.has(time_of_day):
-		time_of_day = ""
+	if not MapDB.ballot().has(map):
+		map = ""
 
 
 static func save_settings() -> void:
@@ -118,7 +111,6 @@ static func save_settings() -> void:
 	cfg.set_value("quickplay", "bots", bots)
 	cfg.set_value("quickplay", "bot_skill", bot_skill)
 	cfg.set_value("quickplay", "map", map)
-	cfg.set_value("quickplay", "time_of_day", time_of_day)
 	cfg.save(PATH)
 
 

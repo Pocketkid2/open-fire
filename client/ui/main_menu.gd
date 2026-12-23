@@ -5,8 +5,6 @@ extends Control
 signal quick_play(players: int, skill: float)
 signal join_server(address: String)
 signal quit_game
-## Another time of day was picked for quick play.
-signal time_picked
 
 const OPTIONS_WIDTH := 800.0
 
@@ -54,17 +52,19 @@ func _ready() -> void:
 	side.item_selected.connect(func(i: int) -> void: Settings.team = i - 1)
 	col.add_child(_pair(_name, side))
 
-	_heading(col, "Play against bots", "A match on this computer: where, and when.")
+	_heading(col, "Play against bots", "A match on this computer.")
 	var maps := OptionButton.new()
 	maps.fit_to_longest_item = false
 	maps.clip_text = true
-	var names: Array = MapDB.MAPS.keys()
+	var names: Array[String] = [""]
+	names.append_array(MapDB.ballot())
 	for i in names.size():
-		maps.add_item(MapDB.title(names[i]))
+		maps.add_item("Any map" if names[i] == "" else MapDB.title(names[i]))
 		if names[i] == Settings.map:
 			maps.select(i)
 	maps.item_selected.connect(func(i: int) -> void: Settings.map = names[i])
-	col.add_child(_pair(maps, _time_picker()))
+	_slim(maps)
+	col.add_child(maps)
 	col.add_child(UiKit.option("Players", "On both sides, with you",
 			UiKit.slider(2.0, 24.0, 1.0, float(Settings.bots), func(v: float) -> void: Settings.bots = int(v), "%.0f"), 190.0))
 	col.add_child(UiKit.option("Bot skill", "0 is easy, 1 is hard",
@@ -125,37 +125,22 @@ func _pair(wide: Control, narrow: Control) -> HBoxContainer:
 	wide.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	narrow.custom_minimum_size.x = 140
 	for each: Control in [wide, narrow]:
-		each.custom_minimum_size.y = 36
-		each.add_theme_font_size_override("font_size", 16)
-		if each is Button:
-			UiKit.compact(each, 10)
-		else:
-			for state in ["normal", "focus"]:
-				var look: StyleBoxFlat = theme.get_stylebox(state, "LineEdit").duplicate()
-				look.content_margin_top = 3
-				look.content_margin_bottom = 3
-				each.add_theme_stylebox_override(state, look)
-	row.add_child(wide)
-	row.add_child(narrow)
+		_slim(each)
+		row.add_child(each)
 	return row
 
 
-func _time_picker() -> OptionButton:
-	var times: Array[String] = [""]
-	times.append_array(DayClock.NAMED.keys())
-	times.append(Settings.MOVING)
-	var picker := OptionButton.new()
-	picker.fit_to_longest_item = false
-	picker.clip_text = true
-	picker.tooltip_text = "Time of day. Moving: a whole day passes in %d minutes." % DayClock.QUICK_PLAY_MINUTES
-	for i in times.size():
-		picker.add_item("Usual time" if times[i] == "" else times[i].capitalize())
-		if times[i] == Settings.time_of_day:
-			picker.select(i)
-	picker.item_selected.connect(func(i: int) -> void:
-		Settings.time_of_day = times[i]
-		time_picked.emit())
-	return picker
+func _slim(each: Control) -> void:
+	each.custom_minimum_size.y = 36
+	each.add_theme_font_size_override("font_size", 16)
+	if each is Button:
+		UiKit.compact(each, 10)
+		return
+	for state in ["normal", "focus"]:
+		var look: StyleBoxFlat = theme.get_stylebox(state, "LineEdit").duplicate()
+		look.content_margin_top = 3
+		look.content_margin_bottom = 3
+		each.add_theme_stylebox_override(state, look)
 
 
 func set_status(text: String, busy := false) -> void:

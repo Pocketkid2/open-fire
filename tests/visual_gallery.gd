@@ -27,7 +27,7 @@ func _initialize() -> void:
 	if _cells_dir != "":
 		DirAccess.make_dir_recursive_absolute(_cells_dir)
 	root.size = Vector2i(1280, 720) if _cells_dir != "" else CELL
-	_map = MapDB.instantiate(MapDB.DEFAULT)
+	_map = MapDB.instantiate("crossdock")
 	root.add_child(_map)
 	_cam = Camera3D.new()
 	_cam.near = 0.03

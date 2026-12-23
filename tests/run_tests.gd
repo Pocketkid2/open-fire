@@ -14,7 +14,7 @@ var _probe: MoveProbe
 func _initialize() -> void:
 	Engine.physics_ticks_per_second = NetConfig.TICK_RATE
 	WeaponDB.load_all()
-	_map = MapDB.instantiate(MapDB.DEFAULT)
+	_map = MapDB.instantiate("crossdock")
 	root.add_child(_map)
 	_probe = MoveProbe.new()
 	root.add_child(_probe)
@@ -1733,6 +1733,7 @@ func _test_grenade_effects() -> void:
 	print("what grenades do")
 	var srv := GameServer.new()
 	srv.port = 27937
+	srv.map_name = "crossdock"
 	srv.bot_mode = "still"
 	root.add_child(srv)
 	srv.set_physics_process(false)
@@ -1886,8 +1887,16 @@ func _test_grenade_effects() -> void:
 func _test_map_vote() -> void:
 	print("map vote")
 	var ballot := MapDB.ballot()
-	check(not ballot.has("range"), "the Range is not on the ballot")
-	check(ballot.size() == MapDB.MAPS.size() - 1 and ballot.size() >= 4, "every other map is (%s)" % ", ".join(ballot))
+	check(not ballot.has("range") and not ballot.has("crossdock"), "neither the Range nor Crossdock is on the ballot")
+	check(ballot.size() == MapDB.MAPS.size() - 2 and ballot.size() >= 4, "every other map is (%s)" % ", ".join(ballot))
+	var first := RandomNumberGenerator.new()
+	first.seed = 3
+	var drawn := {}
+	for i in 300:
+		drawn[MapDB.pick("", first)] = true
+		drawn[MapDB.pick("nowhere", first)] = true
+	check(drawn.size() == ballot.size() and drawn.keys().all(func(m: String) -> bool: return ballot.has(m)), "a server that is not told where to start does so on any of those")
+	check(MapDB.pick("crossdock", first) == "crossdock" and MapDB.pick("range", first) == "range", "the other two can still be asked for by name")
 
 	# --- counting
 	var rng := RandomNumberGenerator.new()
@@ -1907,8 +1916,8 @@ func _test_map_vote() -> void:
 	# --- on the server
 	var srv := GameServer.new()
 	srv.port = 27936
-	srv.fill = 4
 	srv.map_name = "crossdock"
+	srv.fill = 4
 	root.add_child(srv)
 	srv.set_physics_process(false)
 	var a := srv._add_player("A", false, 901)
@@ -1950,8 +1959,10 @@ func _test_map_vote() -> void:
 	turn.call(1)
 	check(srv.map_name == "coldstore" and srv.map.display_name == "Coldstore" and not is_instance_valid(old_map), "then the winner replaces the old map")
 	check(srv.phase == Protocol.PHASE_INTERMISSION and srv.map_votes().size() == ballot.size() and srv.map_votes().count(0) == ballot.size(), "everyone gets a moment to load it, and the votes start again from nothing")
+	var sun_was := srv.clock.start
 	turn.call(GameServer.MAP_LOAD_SECONDS * GameServer.TICK_RATE)
 	check(srv.phase == Protocol.PHASE_PLAYING and srv.scores == ([0, 0] as Array[int]), "the round starts there")
+	check(srv.clock.start != sun_was and srv.clock.since == srv.tick, "at another time of day")
 	var at_home := true
 	for p: ServerPlayer in srv.players.values():
 		at_home = at_home and p.state.alive and srv.map.spawns[p.team].any(func(s: Array) -> bool: return p.state.pos.distance_to(s[0]) < 0.6)
@@ -1988,6 +1999,7 @@ func _test_map_vote() -> void:
 	root.add_child(here)
 	var host := GameServer.new()
 	host.port = 27937
+	host.map_name = "crossdock"
 	host.fill = 4
 	here.add_child(host)
 	var there := SubViewport.new()
@@ -2021,6 +2033,7 @@ func _test_map_vote() -> void:
 	for i in 90:
 		await physics_frame
 	Input.action_release("move_forward")
+	check(is_equal_approx(guest.clock.start, host.clock.start) and guest.clock.since == host.clock.since and guest.clock.running, "it has the time of day the round started at")
 	check(playing and guest.stat_corrections == wrong, "and plays on there with every step predicted right (%d corrections)" % (guest.stat_corrections - wrong))
 	guest.leave()
 	there.queue_free()
@@ -2052,6 +2065,7 @@ func _test_penetration() -> void:
 
 	var srv := GameServer.new()
 	srv.port = 27935
+	srv.map_name = "crossdock"
 	srv.fill = 0
 	root.add_child(srv)
 	srv.set_physics_process(false)
@@ -2248,6 +2262,7 @@ func _test_spawning() -> void:
 	print("spawning")
 	var srv := GameServer.new()
 	srv.port = 27938
+	srv.map_name = "crossdock"
 	srv.fill = 0
 	root.add_child(srv)
 	srv.set_physics_process(false)
@@ -2610,6 +2625,7 @@ func _test_server_rules() -> void:
 	print("server rules")
 	var srv := GameServer.new()
 	srv.port = 27931
+	srv.map_name = "crossdock"
 	srv.fill = 0
 	root.add_child(srv)
 	srv.set_physics_process(false)
@@ -2894,6 +2910,7 @@ func _test_teams() -> void:
 	print("teams")
 	var srv := GameServer.new()
 	srv.port = 27932
+	srv.map_name = "crossdock"
 	srv.fill = 6
 	root.add_child(srv)
 	srv.set_physics_process(false)
@@ -2980,6 +2997,7 @@ func _test_spotting() -> void:
 	print("spotting")
 	var srv := GameServer.new()
 	srv.port = 27933
+	srv.map_name = "crossdock"
 	srv.fill = 0
 	root.add_child(srv)
 	srv.set_physics_process(false)
@@ -3180,6 +3198,7 @@ func _test_spotting() -> void:
 	# --- bots leave the key alone
 	srv = GameServer.new()
 	srv.port = 27934
+	srv.map_name = "crossdock"
 	srv.fill = 12
 	root.add_child(srv)
 	srv.set_physics_process(false)
@@ -3292,27 +3311,32 @@ func _test_build_id() -> void:
 ## The time of day, which both sides work out for themselves.
 func _test_clock() -> void:
 	print("clock")
-	check(DayClock.parse("night") == DayClock.NAMED["night"] and DayClock.parse(" Dawn ") == DayClock.NAMED["dawn"], "a time can be a name")
-	check(DayClock.parse("21:30") == 21.5 and DayClock.parse("21.5") == 21.5 and DayClock.parse("0:00") == 0.0 and DayClock.parse("24") == 0.0, "or an hour")
-	check(DayClock.parse("") < 0.0 and DayClock.parse("teatime") < 0.0 and DayClock.parse("-3") < 0.0, "anything else is the map's own time")
+	var draw := RandomNumberGenerator.new()
+	draw.seed = 5
 	var clock := DayClock.new()
-	check(clock.hour(0, 15.0) == 15.0 and clock.hour(99999, 15.0) == 15.0, "left alone it is always the map's own time")
+	var quarters := [0, 0, 0, 0]
+	for i in 400:
+		clock.new_round(i, draw)
+		quarters[int(clock.hour(i, 15.0) / 6.0)] += 1
+	check(quarters.min() > 70, "a round starts at any hour, by day and by night (%s of 400 in each quarter)" % [quarters])
 	clock.start = 22.0
-	check(clock.hour(99999, 15.0) == 22.0, "or always the time asked for")
-	clock.minutes = 24.0
-	var hour := 60 * NetConfig.TICK_RATE
-	check(is_equal_approx(clock.hour(hour, 15.0), 23.0) and is_equal_approx(clock.hour(hour * 3, 15.0), 1.0), "with a day of 24 minutes an hour takes one, and midnight comes and goes")
-	clock.on_new_map(hour * 2)
-	check(clock.since == 0, "a new map does not turn it back")
+	clock.since = 500
+	var hour := 50 * NetConfig.TICK_RATE # a day of 20 minutes
+	check(is_equal_approx(clock.hour(500, 15.0), 22.0) and is_equal_approx(clock.hour(500 + hour, 15.0), 23.0) and is_equal_approx(clock.hour(500 + hour * 3, 15.0), 1.0), "an hour takes 50 seconds, and midnight comes and goes")
+	check(is_equal_approx(clock.hour(500 + 20 * 60 * NetConfig.TICK_RATE, 15.0), 22.0), "a whole day takes 20 minutes")
 	var w := StreamPeerBuffer.new()
 	clock.write(w)
 	w.seek(0)
 	var other := DayClock.new()
 	other.read(w)
 	check(other.hour(12345, 15.0) == clock.hour(12345, 15.0), "both sides have the same time")
-	clock.start = -1.0
-	clock.on_new_map(hour * 2)
-	check(is_equal_approx(clock.hour(hour * 2, 8.0), 8.0) and is_equal_approx(clock.hour(hour * 3, 8.0), 9.0), "on the map's own time every map starts at its own")
+	clock.running = false
+	clock.new_round(9, draw)
+	w.seek(0)
+	clock.write(w)
+	w.seek(0)
+	other.read(w)
+	check(other.hour(9, 15.0) == 15.0 and other.hour(99999, 15.0) == 15.0, "switched off, a map stays at its own hour")
 
 
 ## A map looks the way it was made to at its own hour, and can be seen at any.

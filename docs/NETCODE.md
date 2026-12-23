@@ -257,7 +257,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.31.0-3fa91c07`: the project version followed by a fingerprint of every
+`0.32.0-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu.
@@ -286,8 +286,8 @@ Every packet starts with a type byte (`shared/net/protocol.gd`).
   changes.
 
 The time of day is never sent as it goes by. A client is told when it joins, and
-again with each new map, where the clock started and how fast it runs, and works
-the rest out from the tick (`shared/day_clock.gd`).
+again with each round, at what hour the clock started, and works the rest out
+from the tick (`shared/day_clock.gd`).
 
 Snapshots are sent whole. With 8 players a client receives about 10 KB/s;
 with 32 it is about 29 KB/s. Delta compression against the last acknowledged

@@ -307,7 +307,7 @@ func _process(delta: float) -> void:
 		else:
 			server_tick += err * minf(delta * 2.5, 1.0)
 	render_tick = server_tick - NetConfig.INTERP_TICKS
-	if clock.minutes > 0.0:
+	if clock.running:
 		_light_map()
 
 	smooth_offset *= exp(-delta * 14.0)
@@ -831,9 +831,7 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 		Protocol.S_MAP:
 			if in_game:
 				var to := r.get_utf8_string()
-				var seconds := r.get_u8()
-				clock.read(r)
-				_on_map(to, seconds)
+				_on_map(to, r.get_u8())
 		Protocol.S_GRENADE:
 			if in_game:
 				_on_grenade(r)
@@ -926,10 +924,14 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 	joined.emit()
 
 
-## The sun goes where the server's clock says.
+## The sun goes where the server's clock says, ten times a second: each time the
+## sky has to be drawn again, and the shadows move by no more than you can see.
 func _light_map() -> void:
-	if map.light != null:
-		map.light.set_hour(clock.hour(render_tick, map.own_hour()))
+	if map.light == null:
+		return
+	var to := clock.hour(render_tick, map.own_hour())
+	if absf(to - map.light.hour) >= DayClock.STEP:
+		map.light.set_hour(to)
 
 
 func _new_fx() -> void:
@@ -1300,6 +1302,7 @@ func _on_round(r: StreamPeerBuffer) -> void:
 	var new_phase := r.get_u8()
 	var winner := r.get_u8()
 	var seconds := r.get_u16()
+	clock.read(r)
 	phase = new_phase
 	_pending.clear()
 	_predicted.clear()

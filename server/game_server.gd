@@ -58,7 +58,7 @@ var max_players := 16
 ## Bots top the server up to this many players and leave as humans join.
 var fill := 0
 var bot_skill := 0.5
-var map_name := MapDB.DEFAULT
+var map_name := "" ## the first one, or "" for any of MapDB.ballot()
 var score_limit := 50
 var clock := DayClock.new()
 var round_seconds := 600
@@ -126,8 +126,10 @@ func _ready() -> void:
 	rng.randomize()
 	spotting.server = self
 	WeaponDB.load_all()
-	if not MapDB.MAPS.has(map_name):
-		map_name = MapDB.DEFAULT
+	if map_name != "" and not MapDB.MAPS.has(map_name):
+		print("There is no map called %s." % map_name)
+	map_name = MapDB.pick(map_name, rng)
+	clock.new_round(0, rng)
 	map = MapDB.instantiate(map_name)
 	add_child(map)
 	probe = MoveProbe.new()
@@ -809,6 +811,7 @@ func _start_round() -> void:
 	map_chosen = false
 	phase = Protocol.PHASE_PLAYING
 	phase_end_tick = tick + round_seconds * TICK_RATE
+	clock.new_round(tick, rng)
 	scores = [0, 0]
 	drops.clear()
 	grenades.clear()
@@ -884,11 +887,9 @@ func _change_map(to: String) -> void:
 	map.free()
 	map = MapDB.instantiate(map_name)
 	add_child(map)
-	clock.on_new_map(tick)
 	var w := Protocol.writer(Protocol.S_MAP)
 	w.put_utf8_string(map_name)
 	w.put_u8(MAP_LOAD_SECONDS)
-	clock.write(w)
 	_broadcast(w.data_array, true)
 
 
@@ -918,6 +919,7 @@ func _send_round(winner: int) -> void:
 	w.put_u8(phase)
 	w.put_u8(winner)
 	w.put_u16(maxi(0, (phase_end_tick - tick) / TICK_RATE))
+	clock.write(w)
 	_broadcast(w.data_array, true)
 
 

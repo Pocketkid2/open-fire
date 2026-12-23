@@ -15,7 +15,6 @@ const MAPS := {
 	"terminus": "res://content/maps/terminus.gd",
 	"vespers": "res://content/maps/vespers.gd",
 }
-const DEFAULT := "crossdock"
 ## What the map picker shows for each one.
 const TITLES := {
 	"coldstore": "Coldstore · warehouse, 130 × 90 m",
@@ -44,8 +43,9 @@ const ABOUT := {
 }
 ## Made by tests/map_pictures.gd, for every map players can vote for.
 const PICTURE := "res://assets/maps/%s.webp"
-## Never offered when players vote on the next map: the Range is for testing.
-const NOT_VOTED: Array[String] = ["range"]
+## Only played when somebody asks for them by name: never offered in a vote or in
+## the menu, and never drawn. Crossdock is small, and the Range is for testing.
+const BY_NAME_ONLY: Array[String] = ["crossdock", "range"]
 
 
 static func title(map_name: String) -> String:
@@ -72,19 +72,27 @@ static func picture(map_name: String) -> Texture2D:
 	return load(path) as Texture2D if ResourceLoader.exists(path) else null
 
 
-## The maps players can vote for. A vote is sent as a place in this list, which
-## is the same on both sides because both run the same build.
+## The maps to play on: what players vote between, and what a match starts on when
+## nobody has said. A vote is sent as a place in this list, which is the same on
+## both sides because both run the same build.
 static func ballot() -> Array[String]:
 	var out: Array[String] = []
 	for map_name: String in MAPS:
-		if not NOT_VOTED.has(map_name):
+		if not BY_NAME_ONLY.has(map_name):
 			out.append(map_name)
 	return out
 
 
+## `map_name` if there is one called that, or any of the maps to play on.
+static func pick(map_name: String, rng: RandomNumberGenerator) -> String:
+	if MAPS.has(map_name):
+		return map_name
+	var from := ballot()
+	return from[rng.randi() % from.size()]
+
+
 static func instantiate(map_name: String) -> MapBase:
-	var path: String = MAPS.get(map_name, MAPS[DEFAULT])
-	var res := load(path)
+	var res := load(MAPS[map_name])
 	var map: MapBase
 	if res is PackedScene:
 		map = res.instantiate() as MapBase

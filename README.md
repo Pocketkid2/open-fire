@@ -7,13 +7,12 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.31, first playable.** Team deathmatch on nine maps, with 24 guns
+Status: **0.32, first playable.** Team deathmatch on eight maps, with 24 guns
 and their attachments, six melee weapons, eight kinds of grenade, bots, ledges and
 windows to vault, and glass that breaks.
 
 | Map | `--map` | What it is | Size |
 | --- | --- | --- | --- |
-| Crossdock | `crossdock` | A freight yard: containers, a covered dock, an office floor. The default | 104 × 68 m |
 | Ridgeline | `ridgeline` | Open country: a hamlet, a farm, a dry river and a ridge. Best with 24 to 32 players | 280 × 190 m |
 | Coldstore | `coldstore` | A warehouse: racking, cold rooms, mezzanines, catwalks and a service tunnel | 130 × 90 m |
 | Vespers | `vespers` | A cathedral with galleries, a tower room, a crypt and cloisters | 120 × 77 m |
@@ -22,7 +21,9 @@ windows to vault, and glass that breaks.
 | Terminus | `terminus` | An underground station: a concourse with galleries, and platforms with trains to run through | 130 × 53 m |
 | Drydock | `drydock` | A ferry in an empty dock, from the engine room to the bridge, under a gantry crane | 150 × 90 m |
 | Hothouse | `hothouse` | Glasshouses full of panes to break, a walk in the treetops, gardens and a lily pool | 132 × 82 m |
-| Range | `range` | Flat test ground for the automated tests | 90 × 60 m |
+
+Two more only open with `--map`: `crossdock`, a small freight yard, and `range`,
+flat ground for the automated tests.
 
 ## Install
 
@@ -96,8 +97,9 @@ godot --path . -- --quickplay --bots=16 --skill=0.8
 `--team=orange` or `blue`, `--primary="Wasp SMG"`, `--sidearm="Pocket Nine"`,
 `--melee="Hatchet"`, `--grenade="Smoke Grenade"` and
 `--attach="Reflex Sight,Suppressor"` choose what the menus also let you choose.
-`--time=night` sets the time of day (dawn, morning, noon, evening, night or an
-hour like `21:30`), and `--day-minutes=20` lets the days go by.
+
+Every round starts at a random hour, and a day goes by in 20 minutes. With
+`--no-day-cycle` each map stays at its own time of day.
 
 On an old machine, start with the **Low** preset on the **Graphics** page of
 either menu: it turns the shadows off and draws at a lower resolution. **Ultra**
@@ -280,17 +282,16 @@ Open or forward the UDP port.
 | `--bots` | 0 (10 in `server.sh`) | Bots fill the match up to this many players and make room as people join |
 | `--skill` | 0.5 | Bot difficulty, 0 to 1 |
 | `--max-players` | 16 | Up to 32 |
-| `--map` | crossdock | The first map; players vote on the next |
+| `--map` | any | The first map; players vote on the next |
 | `--score-limit` | 50 | Team kills to win a round |
 | `--round-time` | 600 | Seconds |
-| `--time` | the map's own | Time of day: a name or an hour, as above |
-| `--day-minutes` | 0 | How long a day lasts. At 0 the sun stays put |
+| `--no-day-cycle` | off | Each map stays at its own time of day |
 | `--stats` | off | Print tick time and traffic every 5 seconds |
 
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.31.0-2791a05f`: the version, then a fingerprint of the scripts,
+it starts (`0.32.0-2791a05f`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message naming both. To fix it, run `git pull` and
 `godot --headless --path . --import` on both machines.
@@ -311,7 +312,7 @@ docs/      how the netcode works
 ```sh
 tools/test.sh          # unit tests, then hit registration at several latencies
 tools/test.sh quick    # unit tests only
-godot --path . -- --quickplay --selftest-input    # keys and mouse through the real input path
+godot --path . -- --quickplay --map=crossdock --selftest-input  # keys and mouse through the real input path
 godot --path . -- --quickplay --autopilot --duration=60 --hitch-log   # a match that plays itself
 godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=/tmp/gallery.png
 ```
