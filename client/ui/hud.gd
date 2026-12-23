@@ -21,6 +21,12 @@ const BONUS_NAMES := {
 	Protocol.AWARD_MELEE: "Melee",
 	Protocol.AWARD_COLLATERAL: "Collateral",
 }
+## Awards that say whom they were about.
+const AWARD_NAMES := {
+	Protocol.AWARD_KILL: "Eliminated",
+	Protocol.AWARD_ASSIST: "Assist",
+	Protocol.AWARD_SPOT: "Spot bonus",
+}
 ## Text by the crosshair is small and never in a team's colour: what sets one
 ## part of a line off from another is bold and italic.
 const CROSSHAIR_TEXT := 8
@@ -552,7 +558,7 @@ static func distance_text(metres: float) -> String:
 
 
 ## A line under the crosshair for points the server just gave us: who we
-## eliminated or helped eliminate, from how far and what it was worth, a line
+## eliminated, helped eliminate or had spotted, from how far and what it was worth, a line
 ## for each bonus it earned, and in small print what it added to the team's
 ## score. Not with what: that is in our hands.
 func award(reason: int, points: int, about: ClientPlayer, metres := 0.0) -> void:
@@ -568,7 +574,7 @@ func award(reason: int, points: int, about: ClientPlayer, metres := 0.0) -> void
 		row.add_child(UiKit.styled("+%d" % points, CROSSHAIR_TEXT, UiKit.TEXT, false, true))
 	else:
 		# What happened plain, who and how far in bold, the points in italic.
-		row.add_child(UiKit.label("Eliminated" if reason == Protocol.AWARD_KILL else "Assist", CROSSHAIR_TEXT))
+		row.add_child(UiKit.label(AWARD_NAMES[reason], CROSSHAIR_TEXT))
 		if about != null:
 			row.add_child(UiKit.styled(about.label(), CROSSHAIR_TEXT, UiKit.TEXT, true))
 		if metres > 0.0:

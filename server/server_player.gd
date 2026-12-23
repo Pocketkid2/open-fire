@@ -17,7 +17,7 @@ var last_seq := -1 ## last command simulated
 var newest_seq := -1 ## last command received
 var last_cmd: InputCmd
 
-var score := 0 ## points this round: kills and assists
+var score := 0 ## points this round: everything _award() has given them
 var kills := 0
 var deaths := 0
 ## Who has hurt this player since they were last at full health: pid -> health

@@ -2477,6 +2477,51 @@ func _test_spotting() -> void:
 	srv._sim(a, make_cmd(a.state, 0, 0, InputCmd.SPOT))
 	check(was and not spots.has(b.pid), "each press spots once")
 
+	# --- the bonus when somebody else kills them
+	var gun: int = WeaponDB.primaries[0]
+	var stage := func(first: ServerPlayer, second: ServerPlayer) -> void:
+		spots.clear()
+		put.call(a, here, east)
+		put.call(mate, here + Vector3(0.0, 0.0, 1.0), east)
+		put.call(b, there, -east)
+		for p: ServerPlayer in [a, b, mate, other]:
+			p.score = 0
+			p.hurt_by.clear()
+		for p: ServerPlayer in [first, second]:
+			if p != null:
+				spots.spot(p, 0.0)
+	stage.call(a, null)
+	srv._kill(b, mate, gun, false)
+	check(a.score == 10 and mate.score == 100, "a team mate kills someone you spotted: 10 for you, on top of their 100")
+	stage.call(a, null)
+	srv._kill(b, a, gun, false)
+	check(a.score == 100 and mate.score == 0, "nothing extra for killing them yourself (%d)" % a.score)
+	stage.call(null, null)
+	srv._kill(b, mate, gun, false)
+	check(a.score == 0 and mate.score == 100, "nor for someone nobody spotted")
+	stage.call(a, mate)
+	srv._kill(b, mate, gun, false)
+	check(a.score == 10 and mate.score == 100, "the bonus stays with whoever spotted them first")
+	stage.call(a, null)
+	b.took_from(a.pid, 40)
+	srv._kill(b, mate, gun, false)
+	check(a.score == 50, "it comes on top of an assist (%d)" % a.score)
+	stage.call(a, null)
+	srv._kill(b, b, gun, false)
+	check(a.score == 10, "and like an assist it holds when they kill themselves")
+	stage.call(a, null)
+	b.state.pos = hidden
+	a.state.yaw = -east
+	mate.state.yaw = -east
+	pass_time.call(330)
+	srv._kill(b, mate, gun, false)
+	check(a.score == 0, "once the mark has worn off it pays nothing")
+	stage.call(a, null)
+	srv._put_on_team(a, b.team)
+	srv._kill(b, mate, gun, false)
+	check(a.score == 0, "nor after going over to their side")
+	srv._put_on_team(a, mate.team)
+
 	# --- a quick swing on the server
 	put.call(a, Vector3(-46, 0, 30), east)
 	put.call(b, Vector3(-44.5, 0, 30), -east)

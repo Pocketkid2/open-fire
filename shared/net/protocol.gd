@@ -48,6 +48,7 @@ const AWARD_SNIPE := 4
 const AWARD_HEADSHOT := 5
 const AWARD_MELEE := 6
 const AWARD_COLLATERAL := 7 ## the same shot had killed someone else already
+const AWARD_SPOT := 8 ## had spotted someone who was then killed by somebody else
 
 const NO_PLAYER := 255
 const ANY_TEAM := 255

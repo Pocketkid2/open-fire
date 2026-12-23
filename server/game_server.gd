@@ -36,6 +36,7 @@ const MELEE_WIDTH := 0.28
 const KILL_POINTS := 100
 const ASSIST_MIN := 10
 const ASSIST_MAX := 80
+const SPOT_POINTS := 10 ## for having spotted someone another player then killed
 ## Extra points for a kill from far off: LONGSHOT_POINTS from LONGSHOT_FROM
 ## metres and as much again for every LONGSHOT_STEP further, up to
 ## LONGSHOT_FULL. From SNIPE_FROM on it is a snipe, which pays its own bonus
@@ -606,6 +607,9 @@ func _kill(victim: ServerPlayer, killer: ServerPlayer, weapon: int, headshot: bo
 			continue
 		_award(helper, Protocol.AWARD_ASSIST, clampi(roundi(victim.hurt_by[pid]), ASSIST_MIN, ASSIST_MAX), victim)
 	victim.hurt_by.clear()
+	var spotter := spotting.spotter_of(victim)
+	if spotter != null and spotter != credited:
+		_award(spotter, Protocol.AWARD_SPOT, SPOT_POINTS, victim)
 	var w := Protocol.writer(Protocol.S_DEATH)
 	w.put_u8(victim.pid)
 	w.put_u8(killer.pid if killer else Protocol.NO_PLAYER)

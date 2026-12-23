@@ -20,11 +20,20 @@ var server: GameServer
 var total := 0
 var _until := {} ## pid of everybody spotted -> the tick it wears off
 var _seer := {} ## pid of everybody spotted -> pid of whoever saw them last
+var _spotter := {} ## pid of everybody spotted -> the ServerPlayer who marked them
 var changed := false ## there is news to send
 
 
 func has(pid: int) -> bool:
 	return _until.has(pid)
+
+
+## Who gets the credit for `q` being marked: whoever pressed the key first. It
+## stays theirs until the mark is gone, however often others press it, unless
+## they leave or change sides. null if there is nobody.
+func spotter_of(q: ServerPlayer) -> ServerPlayer:
+	var by: ServerPlayer = _spotter.get(q.pid)
+	return by if by != null and server.players.get(by.pid) == by and by.team != q.team else null
 
 
 ## `p` pressed the key. `lag` is how many ticks ago the others stood where `p`
@@ -39,6 +48,8 @@ func spot(p: ServerPlayer, lag: float) -> void:
 		if not _until.has(q.pid):
 			total += 1
 			changed = true
+		if spotter_of(q) == null:
+			_spotter[q.pid] = p
 		_until[q.pid] = server.tick + LAST_TICKS
 		_seer[q.pid] = p.pid
 
@@ -116,4 +127,5 @@ func _in_view(q: ServerPlayer) -> bool:
 func _forget(pid: int) -> void:
 	_until.erase(pid)
 	_seer.erase(pid)
+	_spotter.erase(pid)
 	changed = true
