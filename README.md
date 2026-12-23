@@ -7,7 +7,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.23, first playable.** Team deathmatch on five maps, with 24 guns
+Status: **0.24, first playable.** Team deathmatch on nine maps, with 24 guns
 and their attachments, a knife, grenades, bots, ledges and windows to vault, and
 glass that breaks.
 
@@ -17,6 +17,11 @@ glass that breaks.
 | Ridgeline | `ridgeline` | Open country: a hamlet, a farm, a dry river and a ridge. Best with 24 to 32 players | 280 × 190 m |
 | Coldstore | `coldstore` | A warehouse: racking, cold rooms, mezzanines, catwalks and a service tunnel | 130 × 90 m |
 | Vespers | `vespers` | A cathedral with galleries, a tower room, a crypt and cloisters | 120 × 77 m |
+| Flyover | `flyover` | Stacked freeways: a flyover over a freeway over a street market, a car park and subways | 150 × 100 m |
+| Highsteel | `highsteel` | A tower being built: five floors and a basement, open lift shafts, two cranes to walk out on | 100 × 84 m |
+| Terminus | `terminus` | An underground station: a concourse with galleries, and platforms with trains to run through | 130 × 53 m |
+| Drydock | `drydock` | A ferry in an empty dock, from the engine room to the bridge, under a gantry crane | 150 × 90 m |
+| Hothouse | `hothouse` | Glasshouses full of panes to break, a walk in the treetops, gardens and a lily pool | 132 × 82 m |
 | Range | `range` | Flat test ground for the automated tests | 90 × 60 m |
 
 ## Install
@@ -255,7 +260,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.23.0-2791a05f`: the version, then a fingerprint of the scripts,
+it starts (`0.24.0-2791a05f`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message naming both. To fix it, run `git pull` and
 `godot --headless --path . --import` on both machines.

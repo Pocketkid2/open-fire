@@ -52,6 +52,7 @@ func _run() -> void:
 	_test_bot_trigger()
 	_test_bot_shotgun_range()
 	_test_bot_looking()
+	_test_bot_routes()
 	_test_server_rules()
 	_test_teams()
 	_test_spotting()
@@ -1413,7 +1414,7 @@ func _test_map_vote() -> void:
 	var old_map := srv.map
 	turn.call(1)
 	check(srv.map_name == "coldstore" and srv.map.display_name == "Coldstore" and not is_instance_valid(old_map), "then the winner replaces the old map")
-	check(srv.phase == Protocol.PHASE_INTERMISSION and srv.map_votes() == PackedInt32Array([0, 0, 0, 0]), "everyone gets a moment to load it, and the votes start again from nothing")
+	check(srv.phase == Protocol.PHASE_INTERMISSION and srv.map_votes().size() == ballot.size() and srv.map_votes().count(0) == ballot.size(), "everyone gets a moment to load it, and the votes start again from nothing")
 	turn.call(GameServer.MAP_LOAD_SECONDS * GameServer.TICK_RATE)
 	check(srv.phase == Protocol.PHASE_PLAYING and srv.scores == ([0, 0] as Array[int]), "the round starts there")
 	var at_home := true
@@ -3947,12 +3948,60 @@ func _test_bot_looking() -> void:
 	server.free()
 
 
+## Where bots go: they walk to a place and do not change their minds half-way up
+## the stairs, and notice when they have come off their route.
+func _test_bot_routes() -> void:
+	print("bot routes")
+	var server := GameServer.new()
+	server.map = _map
+	var bot := ServerPlayer.new()
+	bot.pid = 1
+	server.players[1] = bot
+	PlayerSim.spawn(bot.state, _map.spawns[0][0][0], 0.0, WeaponDB.primaries[0], WeaponDB.sidearms[0])
+	var brain := BotBrain.new()
+	brain.server = server
+	brain.me = bot
+	brain.rng.seed = 3
+	brain.on_spawn()
+	# With nobody to hunt there are only places to go to.
+	var kept := 0
+	for i in 40:
+		brain._pick_goal(1000)
+		if brain._has_goal and brain._repath_tick == 1000 + BotBrain.TRIP_TICKS:
+			kept += 1
+	check(kept > 25, "a trip to a place on the map is kept up until the bot is there (%d of 40)" % kept)
+	var foe := ServerPlayer.new()
+	foe.pid = 2
+	foe.team = 1
+	server.players[2] = foe
+	PlayerSim.spawn(foe.state, _map.spawns[1][0][0], 0.0, WeaponDB.primaries[0], WeaponDB.sidearms[0])
+	var hunts := 0
+	for i in 40:
+		brain._pick_goal(1000)
+		if brain._has_goal and brain._path[-1].distance_to(foe.state.pos) < 1.5 and brain._repath_tick <= 1000 + 420:
+			hunts += 1
+	check(hunts > 0, "a hunt for somebody is aimed afresh every few seconds (%d of 40)" % hunts)
+	brain._path = PackedVector3Array([Vector3.ZERO, Vector3(0.3, 0.4, 0.0), Vector3(6.0, 0.4, 0.0)])
+	brain._path_i = 1
+	brain._has_goal = true
+	check(brain._next_waypoint(Vector3.ZERO) == brain._path[2] and brain._has_goal, "at one corner of its route it goes on to the next")
+	brain._path[1].y = 4.0
+	brain._path_i = 1
+	brain._next_waypoint(Vector3.ZERO)
+	check(not brain._has_goal, "one storey below it, it looks for another way")
+	server.map = null
+	server.free()
+
+
 ## Every registered map, each in a world of its own: it must bake a navmesh,
 ## give both teams spawns that stand on it, and let a bot walk from one base
 ## to the other and to every hotspot.
 func _test_maps() -> void:
 	print("maps")
+	var only := CmdArgs.get_string("maps", "") # --maps=<name>,<name> for just those
 	for map_name: String in MapDB.MAPS.keys():
+		if only != "" and not only.split(",").has(map_name):
+			continue
 		var world := SubViewport.new()
 		world.own_world_3d = true
 		world.size = Vector2i(16, 16)
@@ -3999,7 +4048,9 @@ func _test_maps() -> void:
 			var route := map.find_path(from, h)
 			if route.size() < 2 or route[route.size() - 1].distance_to(h) > 2.0:
 				unreachable += 1
+				print("          ", h)
 		check(unreachable == 0, "%s: every hotspot can be walked to (%d of %d cannot)" % [map_name, unreachable, map.hotspots.size()])
+		_check_routes(map_name, map)
 		if blocks:
 			_check_faces(map_name, blocks)
 			_check_merging(map_name, blocks)
@@ -4009,15 +4060,45 @@ func _test_maps() -> void:
 		await physics_frame
 
 
+## From every place on the map one can walk to every other, and there is a floor
+## under the way.
+func _check_routes(map_name: String, map: MapBase) -> void:
+	var places: Array[Vector3] = map.hotspots.duplicate()
+	for side: Array in map.spawns:
+		for i in range(0, side.size(), 4):
+			places.append(side[i][0])
+	var space := map.get_world_3d().direct_space_state
+	var short := 0
+	var points := 0
+	var off := 0
+	for a in places:
+		for b in places:
+			if a == b:
+				continue
+			var route := map.find_path(a, map.closest_nav_point(b))
+			if route.is_empty() or route[-1].distance_to(b) > 2.0:
+				short += 1
+				continue
+			for p in route:
+				points += 1
+				if space.intersect_ray(PhysicsRayQueryParameters3D.create(p + Vector3.UP * 1.1, p + Vector3.DOWN * 1.5, MoveProbe.WORLD_MASK)).is_empty():
+					off += 1
+	check(short == 0, "%s: from each of %d places one can walk to all the others (%d ways stop short)" % [map_name, places.size(), short])
+	check(off * 200 <= points, "%s: the ways lie on the floor (%d of %d corners do not)" % [map_name, off, points])
+
+
 ## No two blocks of different colours are drawn with a face in the same place,
-## where they would flicker.
+## where they would flicker, and what is left out could not be seen.
 func _check_faces(map_name: String, map: BlockoutMap) -> void:
 	var facing := {}
-	var drawn := 0
-	for mi: MeshInstance3D in map.find_children("*", "MeshInstance3D", true, false):
-		if not (mi.mesh is BoxMesh):
-			continue
-		drawn += 1
+	var drawn := map._drawn.size()
+	var left_out := 0
+	var missed: Array[String] = []
+	var space := map.get_world_3d().direct_space_state
+	var point := PhysicsPointQueryParameters3D.new()
+	point.collision_mask = MoveProbe.WORLD_MASK
+	for b in drawn:
+		var mi := map._drawn[b]
 		var xf := mi.global_transform
 		for axis in 3:
 			var u := xf.basis[(axis + 1) % 3] * 0.5
@@ -4025,6 +4106,14 @@ func _check_faces(map_name: String, map: BlockoutMap) -> void:
 			for end: float in [-0.5, 0.5]:
 				var centre := xf.origin + xf.basis[axis] * end
 				var n := xf.basis[axis].normalized() * signf(end)
+				if map._unseen.get(b, 0) & (1 << (axis * 2 + (1 if end > 0.0 else 0))):
+					left_out += 1
+					for i in 9:
+						point.position = centre + n * 0.01 + u * 0.98 * (i % 3 - 1) + v * 0.98 * (i / 3 - 1)
+						point.exclude = [(mi.get_parent() as StaticBody3D).get_rid()]
+						if not space.intersect_point(point, 4).any(func(hit: Dictionary) -> bool: return not hit.collider is GlassPane):
+							missed.append(str(point.position))
+					continue
 				var key := Vector3i((n * 500.0 + Vector3.ONE * 0.3).round())
 				if not facing.has(key):
 					facing[key] = []
@@ -4043,10 +4132,13 @@ func _check_faces(map_name: String, map: BlockoutMap) -> void:
 	check(drawn > 0 and same.is_empty(), "%s: no two of its %d blocks flicker into each other (%d places)" % [map_name, drawn, same.size()])
 	for line in same.slice(0, 8):
 		print("          ", line)
+	check(missed.is_empty(), "%s: the %d faces it leaves out are all right behind another block (%d places are not)" % [map_name, left_out, missed.size()])
+	for line in missed.slice(0, 8):
+		print("          ", line)
 
 
 ## Put together into a few meshes, the map is made of the same triangles in the
-## same places.
+## same places, except those that are left out.
 func _check_merging(map_name: String, map: BlockoutMap) -> void:
 	# [pieces, triangles, everything's bounds]
 	var drawn := func() -> Array:
@@ -4060,37 +4152,75 @@ func _check_merging(map_name: String, map: BlockoutMap) -> void:
 			out[1] += corners / 3
 		return out
 	var solid := map.find_children("*", "CollisionShape3D", true, false).size()
-	for mi: MeshInstance3D in map.find_children("*", "MeshInstance3D", true, false):
-		if mi.get_parent() is StaticBody3D and mi.material_override is ShaderMaterial and not (mi.mesh is ArrayMesh):
-			map._drawn.append(mi)
+	var unseen := 0
+	for bits: int in map._unseen.values():
+		for face in 6:
+			unseen += 1 if bits & (1 << face) else 0
 	var before: Array = drawn.call()
 	map.merged = true
 	map.finish_drawing()
 	var after: Array = drawn.call()
 	check(after[0] * 2 < before[0], "%s: put together, there is far less to draw one by one (%d pieces, then %d)" % [map_name, before[0], after[0]])
 	var apart := maxf((before[2].position - after[2].position).length(), (before[2].end - after[2].end).length())
-	check(before[1] == after[1] and apart < 0.01, "%s: and it is the same map (%d and %d triangles, bounds %.3f m apart)" % [map_name, before[1], after[1], apart])
+	check(before[1] - unseen * 2 == after[1] and apart < 0.021, "%s: and it is the same map (%d triangles, less %d that nobody sees, is %d; bounds %.3f m apart)" % [map_name, before[1], unseen * 2, after[1], apart])
 	check(solid == map.find_children("*", "CollisionShape3D", true, false).size(), "%s: with everything as solid as before" % map_name)
+	# Godot draws the side of a triangle its corners go round clockwise on.
+	var inside_out := 0
+	for mi: MeshInstance3D in map.find_children("*", "MeshInstance3D", true, false):
+		if not mi.mesh is ArrayMesh:
+			continue
+		var parts := mi.mesh.surface_get_arrays(0)
+		var at: PackedVector3Array = parts[Mesh.ARRAY_VERTEX]
+		var out: PackedVector3Array = parts[Mesh.ARRAY_NORMAL]
+		var corners: PackedInt32Array = parts[Mesh.ARRAY_INDEX]
+		for i in range(0, corners.size(), 3):
+			var a := at[corners[i]]
+			if (at[corners[i + 2]] - a).cross(at[corners[i + 1]] - a).dot(out[corners[i]]) <= 0.0:
+				inside_out += 1
+	check(inside_out == 0, "%s: every triangle is drawn from the outside (%d are not)" % [map_name, inside_out])
 
 
 ## Every flight of stairs can be walked, up and down, the way a bot would: along
 ## the navmesh and without a jump. Neither end may be blocked by its own rail.
 func _check_stairs(map_name: String, map: BlockoutMap, world: Node) -> void:
-	if map.flights.is_empty():
+	if map.slopes.is_empty():
 		return
-	# Godot draws the side of a triangle its corners go round clockwise on.
-	var hidden := 0
-	for mesh: ArrayMesh in map._stair_meshes.values():
-		var parts := mesh.surface_get_arrays(0)
-		var at: PackedVector3Array = parts[Mesh.ARRAY_VERTEX]
-		var out: PackedVector3Array = parts[Mesh.ARRAY_NORMAL]
-		for i in range(0, at.size(), 3):
-			if (at[i + 2] - at[i]).cross(at[i + 1] - at[i]).dot(out[i]) <= 0.0:
-				hidden += 1
-	check(hidden == 0 and not map._stair_meshes.is_empty(), "%s: the steps are drawn from the outside (%d faces are not)" % [map_name, hidden])
 	var probe := MoveProbe.new()
 	world.add_child(probe)
 	await physics_frame
+	# Straight up and straight down every slope, in the middle and close along
+	# either edge, and half a metre on to the floor at the end. On one as wide as
+	# a road there may be something parked at the edge.
+	var blocked: Array[String] = []
+	var walked := 0
+	for slope: Array in map.slopes:
+		var way := Vector3(slope[1].x - slope[0].x, 0.0, slope[1].z - slope[0].z).normalized()
+		if absf(slope[1].y - slope[0].y) < 0.1:
+			continue
+		var across := Vector3.UP.cross(way)
+		var edge: float = slope[2] * 0.5 - PlayerMotor.RADIUS - 0.04
+		for off: float in ([0.0, edge, -edge] if slope[2] < 4.1 else [0.0]):
+			for up: bool in [true, false]:
+				var start: Vector3 = (slope[0].lerp(slope[1], 0.08) if up else slope[1].lerp(slope[0], 0.08)) + across * off
+				var goal: Vector3 = (slope[1] + way * 0.5 if up else slope[0] - way * 0.5) + across * off
+				var st := make_state(start + Vector3(0.0, 0.1, 0.0))
+				var to := goal - start
+				st.yaw = atan2(-to.x, -to.z)
+				var line := Vector2(to.x, to.z).normalized()
+				var aside := 0.0
+				var ticks := 0
+				walked += 1
+				while ticks < 600 and Vector2(goal.x - st.pos.x, goal.z - st.pos.z).dot(line) > 0.05:
+					PlayerSim.step(st, make_cmd(st, 127), probe, DT, 0, [])
+					aside = maxf(aside, absf(Vector2(st.pos.x - start.x, st.pos.z - start.z).cross(line)))
+					ticks += 1
+				if ticks >= 600 or aside > 0.1 or st.pos.y < goal.y - 0.3:
+					blocked.append("%s to %s, %.2f m off the middle, %s: got to %s, %.2f m aside" % [slope[0], slope[1], off, "up" if up else "down", st.pos, aside])
+	check(blocked.is_empty(), "%s: all %d slopes can be walked straight up and down, in the middle and along both edges (%d of %d times not)" % [map_name, map.slopes.size(), blocked.size(), walked])
+	for line in blocked:
+		print("          ", line)
+	if map.flights.is_empty():
+		return
 	var bad: Array[String] = []
 	var ways := 0
 	for flight: Array in map.flights:

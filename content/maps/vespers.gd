@@ -28,8 +28,6 @@ const SLAB := 0.3 # thickness of upper floors
 # 0.8 m and more (cover; players mantle it, the navmesh goes round). Heights in
 # between are avoided: the navmesh would climb what the player motor cannot.
 
-var _roofs: Array[StaticBody3D] = []
-
 
 func build() -> void:
 	display_name = "Vespers"
@@ -151,34 +149,18 @@ func keep_in(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float) -
 		add_clip(Vector3(-center.x, center.y, -center.z), size)
 
 
-## A flat roof whose underside is at y. Roofs stop bullets and grenades but are
-## left out of the navmesh (see bake_navigation).
+## A flat roof whose underside is at y.
 func roof(x0: float, x1: float, z0: float, z1: float, y: float, color := "rafter") -> void:
-	var first := _geometry.get_child_count()
+	overhead = true
 	fill(x0, x1, y, y + 0.3, z0, z1, color)
-	_mark_roofs(first)
+	overhead = false
 
 
 ## A sloping roof pane, given like a ramp.
 func roof_pane(bottom: Vector3, top: Vector3, width: float, color := "rafter") -> void:
-	var first := _geometry.get_child_count()
+	overhead = true
 	ramp(bottom, top, width, color)
-	_mark_roofs(first)
-
-
-func _mark_roofs(first: int) -> void:
-	for i in range(first, _geometry.get_child_count()):
-		_roofs.append(_geometry.get_child(i) as StaticBody3D)
-
-
-## Nobody can get onto a roof, so bots must never be sent to one: take the
-## roofs off the world layer while the navmesh is baked.
-func bake_navigation() -> void:
-	for body in _roofs:
-		body.collision_layer = 0
-	super()
-	for body in _roofs:
-		body.collision_layer = MoveProbe.WORLD_MASK
+	overhead = false
 
 
 # --- areas

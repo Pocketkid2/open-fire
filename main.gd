@@ -251,6 +251,7 @@ func _show_menu(message := "") -> void:
 		_backdrop = Node3D.new()
 		add_child(_backdrop)
 		_backdrop_map = MapDB.instantiate(MapDB.DEFAULT)
+		_backdrop_map.for_bots = false
 		_backdrop.add_child(_backdrop_map)
 		_backdrop_cam = Camera3D.new()
 		_backdrop_cam.fov = 55.0

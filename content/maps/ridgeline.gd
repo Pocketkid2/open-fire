@@ -307,7 +307,7 @@ func _river() -> void:
 	_rock(-78.5, -9, Vector3(2.0, 1.4, 1.8), 40, RIVER)
 	_rock(-73.5, 12.5, Vector3(2.8, 2.0, 2.2), 15, RIVER)
 	_rock(-62.5, 14.2, Vector3(2.0, 1.3, 2.4), -30, RIVER)
-	_rock(-46.5, 14.5, Vector3(2.4, 1.7, 2.0), 20, RIVER)
+	_rock(-45.4, 14.6, Vector3(2.4, 1.7, 2.0), 20, RIVER)
 	_rock(-41.5, 19.5, Vector3(2.2, 1.3, 1.8), 55, RIVER)
 	_rock(-36.5, -2.5, Vector3(2.6, 1.8, 2.2), -15, RIVER)
 	_rock(-21, 2.8, Vector3(2.4, 1.6, 2.0), 30, RIVER)
@@ -534,7 +534,7 @@ func _stair_house() -> void:
 	_gable_roof(-27, -16, 56, 66, 6.3, 2.4, "roof", c)
 	_slope(Vector3(-28.35, 0, 65.6), Vector3(-28.35, 3.3, 59.8), 2.3, "stone")
 	box(Vector3(-28.35, 3.15, 58.3), Vector3(2.3, 0.3, 3.0), "stone")
-	box(Vector3(-29.44, 3.8, 58.3), Vector3(0.12, 1.0, 3.0), "wood")
+	box(Vector3(-29.56, 3.65, 58.3), Vector3(0.12, 1.3, 3.0), "wood")
 
 
 func _cottage() -> void:
@@ -700,7 +700,7 @@ func _river_loop() -> void:
 	_crates(-104, 13, 70)
 	# Inside the bend: a wayside ruin by the road and a post that covers the bridge.
 	_wall(Vector2(-70, -8), Vector2(-63, -8), 0, 3.0, "stone", [[3.5, 1.6, 1.0, 2.2]], 0.5)
-	_wall(Vector2(-70, -8), Vector2(-70, -2), 0, 2.2, "stone", [], 0.5)
+	_wall(Vector2(-70, -8), Vector2(-70, -6.3), 0, 2.2, "stone", [], 0.5)
 	_wall(Vector2(-63, -8), Vector2(-63, -5.5), 0, 1.5, "stone", [], 0.5)
 	_rock(-65, -3, Vector3(2.0, 1.0, 1.6), 25)
 	_low_wall(Vector2(-63.5, 6.5), Vector2(-63.5, 1.5))

@@ -848,6 +848,7 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 	clock.read(r)
 
 	map = MapDB.instantiate(map_name)
+	map.for_bots = false
 	add_child(map)
 	_light_map()
 	probe = MoveProbe.new()
@@ -935,6 +936,7 @@ func _on_map(to: String, seconds: int) -> void:
 	remove_child(map)
 	map.free()
 	map = MapDB.instantiate(map_name)
+	map.for_bots = false
 	add_child(map)
 	_light_map()
 	stat_maps += 1

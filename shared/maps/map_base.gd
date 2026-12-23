@@ -19,11 +19,17 @@ var hotspots: Array[Vector3] = []
 ## Every pane of window glass, whole or broken, in the order it was added.
 var panes: Array[GlassPane] = []
 
+## Whether bots walk about here. A client has no use for the navmesh, which takes
+## longer than all the rest.
+var for_bots := true
+
 ## What lights it, if there is anybody to see it.
 var light: DayLight
 
 var _glass_visual: MultiMeshInstance3D
 var _nav_region: NavigationRegion3D
+var _route_query: NavigationPathQueryParameters3D
+var _route := NavigationPathQueryResult3D.new()
 var _nav_ready := false
 
 
@@ -146,9 +152,19 @@ func bake_navigation() -> void:
 	nm.agent_max_climb = 0.5
 	nm.agent_max_slope = 44.0
 	nm.region_min_size = 4.0
+	nm.region_merge_size = 2.0
+	# The default way of cutting the floor into regions can make one that lies
+	# over itself where stairs go round and round, and then loses parts of it.
+	# This one cannot, and is quicker.
+	nm.sample_partition_type = NavigationMesh.SAMPLE_PARTITION_MONOTONE
+	# In cells. Heights are looked up this often along an edge. The foot of a
+	# narrow flight should not get one in the middle: where stairs lie over each
+	# other that can be the height of the floor above.
+	nm.detail_sample_distance = 8.0
 	var source := NavigationMeshSourceGeometryData3D.new()
 	NavigationServer3D.parse_source_geometry_data(nm, source, self)
 	NavigationServer3D.bake_from_source_geometry_data(nm, source)
+	_tidy_navigation(nm)
 	_nav_region = NavigationRegion3D.new()
 	_nav_region.navigation_mesh = nm
 	add_child(_nav_region)
@@ -156,11 +172,18 @@ func bake_navigation() -> void:
 	# rather than a few frames later.
 	var nav_map := get_world_3d().navigation_map
 	NavigationServer3D.map_set_use_async_iterations(nav_map, false)
+	# Corners closer together than a cell are still two corners: this is 1 cm.
+	NavigationServer3D.map_set_merge_rasterizer_cell_scale(nav_map, 0.04)
 	NavigationServer3D.region_set_use_async_iterations(_nav_region.get_rid(), false)
 	NavigationServer3D.map_force_update(nav_map)
 	_nav_ready = nm.get_polygon_count() > 0
 	if not _nav_ready:
 		push_warning("%s: navmesh bake produced no polygons; bots will not path." % display_name)
+
+
+## Override to take out what a bake leaves that nobody can use.
+func _tidy_navigation(_mesh: NavigationMesh) -> void:
+	pass
 
 
 func nav_polygon_count() -> int:
@@ -170,7 +193,17 @@ func nav_polygon_count() -> int:
 func find_path(from: Vector3, to: Vector3) -> PackedVector3Array:
 	if not _nav_ready:
 		return PackedVector3Array()
-	return NavigationServer3D.map_get_path(get_world_3d().navigation_map, from, to, true)
+	if _route_query == null:
+		_route_query = NavigationPathQueryParameters3D.new()
+		# Left alone it gives up after 4096 polygons, short of the far corner of
+		# a large map.
+		_route_query.path_search_max_polygons = 0
+		_route_query.metadata_flags = NavigationPathQueryParameters3D.PATH_METADATA_INCLUDE_NONE
+	_route_query.map = get_world_3d().navigation_map
+	_route_query.start_position = from
+	_route_query.target_position = to
+	NavigationServer3D.query_path(_route_query, _route)
+	return _route.path
 
 
 func closest_nav_point(p: Vector3) -> Vector3:

@@ -23,6 +23,10 @@ const WATCH_EVERY := 4
 ## With them in view it glances round for somebody nearer.
 const GLANCE_EVERY := 16
 const FORGET_TICKS := 45
+## A trip to a place on the map is walked to its end, however many stairs that
+## takes, and given up only after this many ticks. A hunt is aimed afresh every
+## few seconds, since whoever is hunted moves.
+const TRIP_TICKS := 2400
 
 ## 0 = easy, 1 = hard.
 var skill := 0.5
@@ -445,6 +449,7 @@ func _keep_track(seen: bool) -> void:
 func _pick_goal(tick: int) -> void:
 	var map := server.map
 	var goal := me.state.pos
+	var trip := false
 	var r := rng.randf()
 	if _has_last_seen and r < 0.45:
 		goal = _last_seen
@@ -452,6 +457,7 @@ func _pick_goal(tick: int) -> void:
 	elif r < 0.85 and not map.hotspots.is_empty():
 		goal = map.hotspots[rng.randi() % map.hotspots.size()]
 		goal += Vector3(rng.randf_range(-2.0, 2.0), 0.0, rng.randf_range(-2.0, 2.0))
+		trip = true
 	else:
 		# Hunt: head for wherever an enemy is right now.
 		var enemies: Array[ServerPlayer] = []
@@ -466,7 +472,7 @@ func _pick_goal(tick: int) -> void:
 	_path = map.find_path(me.state.pos, map.closest_nav_point(goal))
 	_path_i = 1
 	_has_goal = _path.size() >= 2
-	_repath_tick = tick + (rng.randi_range(240, 420) if _has_goal else 30)
+	_repath_tick = tick + (30 if not _has_goal else TRIP_TICKS if trip else rng.randi_range(240, 420))
 
 
 func _next_waypoint(pos: Vector3) -> Vector3:
@@ -476,10 +482,14 @@ func _next_waypoint(pos: Vector3) -> Vector3:
 			break
 		var wp := _path[_path_i]
 		var flat := Vector2(wp.x - pos.x, wp.z - pos.z).length()
-		if flat < 0.75 and absf(wp.y - pos.y) < 1.6:
-			_path_i += 1
-			continue
-		return wp
+		if flat >= 0.75:
+			return wp
+		if absf(wp.y - pos.y) >= 1.6:
+			# Right under it or over it: pushed off a landing, say. There is no
+			# getting there from here, so think again.
+			_has_goal = false
+			break
+		_path_i += 1
 	return pos
 
 

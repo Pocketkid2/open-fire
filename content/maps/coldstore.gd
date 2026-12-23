@@ -21,10 +21,8 @@ extends BlockoutMap
 ## between the racks, and under the middle through the tunnel. The catwalk,
 ## the room doors and the tunnel's cross arm link them.
 ##
-## The roof and everything else overhead is added after the navmesh is baked
-## (see _ready), and the bake is then stripped of every scrap that is not
-## joined to the floor (see bake_navigation), so bots only ever get a navmesh
-## for places they can walk to.
+## The roof and everything else overhead is left out of the navmesh
+## (BlockoutMap.overhead).
 
 const ROOF_Y := 12.0
 ## Walking height of both mezzanines, the catwalk and its platform.
@@ -44,10 +42,6 @@ const RACK_LEVELS := [2.5, 4.2, 5.9]
 const RACK_TOP := 7.7
 const RACK_LOADS := ["wood", "cream", "white", "wood", "cream", "teal", "white", "rust"]
 
-## Colours drawn at full brightness whatever the light: the sky seen through
-## the roof, and lamps.
-const UNLIT := ["skylight", "lamp"]
-
 ## Parts are [offset, size, colour] in the prop's own frame, +Z forward.
 const FORKLIFT := [
 	[Vector3(0, 0.6, -0.2), Vector3(1.2, 1.0, 1.9), "yellow"],
@@ -60,71 +54,6 @@ const PALLET_TRUCK := [
 	[Vector3(0, 0.12, 0.2), Vector3(0.7, 0.14, 1.5), "rust"],
 	[Vector3(0, 0.6, -0.65), Vector3(0.12, 1.1, 0.12), "dark"],
 ]
-
-
-func _ready() -> void:
-	super()
-	# Overhead pieces go in their own node, after the bake: a roof is a floor
-	# as far as a navmesh is concerned, and nothing should ever path up there.
-	_geometry = Node3D.new()
-	_geometry.name = "Overhead"
-	add_child(_geometry)
-	_overhead()
-	if visual:
-		finish_drawing()
-		light.add_glow(_material("skylight"), "glow", palette["skylight"], Color(0.05, 0.075, 0.15))
-
-
-## The bake also leaves scraps of navmesh inside hollow boxes and on top of
-## things no bot can walk to: containers, chillers, storage cages. A path
-## asked for a point on one of those islands sends a bot nowhere useful, and
-## for some of them the engine logs an error. Keep only the mesh that is all
-## one piece with the floor.
-func bake_navigation() -> void:
-	super()
-	var mesh := _nav_region.navigation_mesh
-	var verts := mesh.get_vertices()
-	# Polygons do not share vertex indices, so join them by vertex position.
-	var parent := PackedInt32Array()
-	parent.resize(verts.size())
-	var first_at := {}
-	for i in verts.size():
-		var key := Vector3i((verts[i] * 100.0).round())
-		if not first_at.has(key):
-			first_at[key] = i
-		parent[i] = first_at[key]
-	var polys: Array[PackedInt32Array] = []
-	for p in mesh.get_polygon_count():
-		var poly := mesh.get_polygon(p)
-		polys.append(poly)
-		var a := _nav_root(parent, poly[0])
-		for j in range(1, poly.size()):
-			var b := _nav_root(parent, poly[j])
-			if a != b:
-				parent[b] = a
-	var size_of := {}
-	var biggest := -1
-	for poly in polys:
-		var r := _nav_root(parent, poly[0])
-		size_of[r] = size_of.get(r, 0) + 1
-		if biggest < 0 or size_of[r] > size_of[biggest]:
-			biggest = r
-	if size_of.size() < 2:
-		return
-	mesh.clear_polygons()
-	for poly in polys:
-		if _nav_root(parent, poly[0]) == biggest:
-			mesh.add_polygon(poly)
-	_nav_region.navigation_mesh = mesh
-	NavigationServer3D.region_set_navigation_mesh(_nav_region.get_rid(), mesh)
-	NavigationServer3D.map_force_update(get_world_3d().navigation_map)
-
-
-func _nav_root(parent: PackedInt32Array, i: int) -> int:
-	while parent[i] != i:
-		parent[i] = parent[parent[i]]
-		i = parent[i]
-	return i
 
 
 func build() -> void:
@@ -143,6 +72,8 @@ func build() -> void:
 		"lamp": Color(1.0, 0.96, 0.84),
 	})
 
+	unlit = ["skylight", "lamp"]
+
 	_shell()
 	_tunnel()
 	_docks()
@@ -154,6 +85,9 @@ func build() -> void:
 	_sorting_floor()
 	_container_yard()
 	_hall_floor()
+	overhead = true
+	_overhead_pieces()
+	overhead = false
 
 	# Each team starts in its own dock, spread along the bays.
 	for z: float in [-30.0, -18.0, -7.75, 7.75, 18.0, 30.0]:
@@ -341,19 +275,6 @@ func _lamp(x: float, z: float, long_x: float, long_z: float, ceiling: float, mir
 		_b(-x - long_x * 0.5, -x + long_x * 0.5, ceiling - 0.08, ceiling, z - long_z * 0.5, z + long_z * 0.5, "lamp")
 
 
-## Skylights and lamps get a material no light affects.
-func _material(color: String) -> ShaderMaterial:
-	if not UNLIT.has(color) or _materials.has(color):
-		return super(color)
-	var shader := Shader.new()
-	shader.code = "shader_type spatial;\nrender_mode unshaded;\nuniform vec3 glow : source_color;\nvoid fragment() {\n\tALBEDO = glow;\n}\n"
-	var m := ShaderMaterial.new()
-	m.shader = shader
-	m.set_shader_parameter("glow", palette[color])
-	_materials[color] = m
-	return m
-
-
 # --- the building ----------------------------------------------------------
 
 func _shell() -> void:
@@ -377,23 +298,26 @@ func _shell() -> void:
 
 
 ## Roof, skylights, roof trusses, the solid mass above each side corridor,
-## the flat roofs of the offices, and the lamps. Built after the navmesh bake.
-func _overhead() -> void:
+## the flat roofs of the offices, and the lamps. None of it is in the navmesh.
+func _overhead_pieces() -> void:
 	for band: Vector2 in [Vector2(-46, -32), Vector2(-28, -12), Vector2(-8, 8), Vector2(12, 28), Vector2(32, 46)]:
 		_b(-66, 66, ROOF_Y, ROOF_Y + 0.5, band.x, band.y, "white")
 	for z: float in [-30.0, -10.0, 10.0, 30.0]:
 		_b(-66, 66, ROOF_Y + 0.05, ROOF_Y + 0.5, z - 2.0, z + 2.0, "skylight")
 		if visual:
 			# Sunlight comes in through the skylights.
-			var mesh := _geometry.get_child(-1).get_child(1) as MeshInstance3D
+			var mesh := _drawn[-1]
 			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for x: float in [-48.0, -32.0, -16.0, 0.0, 16.0, 32.0, 48.0]:
 		_b(x - 0.25, x + 0.25, ROOF_Y - 0.9, ROOF_Y, -CORRIDOR_Z, CORRIDOR_Z, "steel")
 	# The corridors are slots under a solid block, so there is no ledge above
 	# them to stand on. A painted band on each says which side of the hall
 	# this is: ice blue over the cold rooms, navy over the staff block.
+	# The navmesh needs to know about these two, or it runs on into them.
+	overhead = false
 	_b(-DOCK_X, DOCK_X, 3.6, ROOF_Y, CORRIDOR_Z, 45, "wall")
 	_b(-DOCK_X, DOCK_X, 3.6, ROOF_Y, -45, -CORRIDOR_Z, "wall")
+	overhead = true
 	_b(-DOCK_X + 0.3, DOCK_X - 0.3, 7.6, 8.8, CORRIDOR_Z - 0.06, CORRIDOR_Z, "ice")
 	_b(-DOCK_X + 0.3, DOCK_X - 0.3, 7.6, 8.8, -CORRIDOR_Z, -CORRIDOR_Z + 0.06, "navy")
 	# Office roofs.
@@ -771,5 +695,6 @@ func build_environment() -> void:
 	l.night_fill = 0.5
 	l.moon_energy = 0.14
 	add_light(l)
+	l.add_glow(_material("skylight"), "base_color", palette["skylight"], Color(0.05, 0.075, 0.15))
 	l.add_fill(Vector3(-52.0, 35.0, 0.0), Color(1.0, 0.96, 0.9), 0.5)
 	l.add_fill(Vector3(-30.0, -150.0, 0.0), Color(0.82, 0.9, 1.0), 0.28)

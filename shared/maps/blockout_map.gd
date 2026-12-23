@@ -5,6 +5,7 @@ extends MapBase
 ## one description. Subclasses override build().
 
 const SHADER := preload("res://shared/maps/blockout.gdshader")
+const UNLIT_SHADER := preload("res://shared/maps/unlit.gdshader")
 
 ## Named colours a map can paint with.
 var palette := {
@@ -20,8 +21,18 @@ var palette := {
 	"wood": Color(0.5, 0.34, 0.18),
 }
 
+## Names from the palette drawn at full brightness whatever the light: lamps, or
+## the sky seen through a roof.
+var unlit: Array[String] = []
+
 ## When true, every piece added is mirrored through the map centre as well.
 var symmetric := false
+
+## While true, the pieces added are roofs, beams, or houses outside the map: as
+## solid as any other, but nobody can get there, so the navmesh is baked without
+## them. To the baker a roof is one more floor, and the ground next door is
+## something to search.
+var overhead := false
 
 ## Whether to make anything to look at. A test may want to on a machine without
 ## a screen.
@@ -31,13 +42,17 @@ var merged := true
 
 ## The two ends of every flight of stairs, bottom first.
 var flights: Array = []
+## The same for every slope wide enough to walk on, stairs or not, and its width.
+var slopes: Array = []
 
 var _unit_box: BoxMesh
 var _materials := {}
 var _geometry: Node3D
+var _overhead: Array[StaticBody3D] = []
 var _drawn: Array[MeshInstance3D] = [] # every block to be seen
 var _stairs_drawn: Array[MeshInstance3D] = []
 var _stair_meshes := {}
+var _stair_shapes := {} # mesh -> [corners, normals], four corners to a face
 
 
 func _ready() -> void:
@@ -51,19 +66,22 @@ func _ready() -> void:
 	build_glass_visual()
 	if visual:
 		build_environment()
-	bake_navigation()
+	if for_bots:
+		bake_navigation()
 	if visual:
 		_part_faces()
 		finish_drawing()
 
 
-## Everything added since the last time is to be drawn as it is now. A map that
-## builds more after _ready() calls this again.
+## Put what is to be drawn together, unless a test wants it in pieces.
 func finish_drawing() -> void:
-	if merged:
-		_merge_visuals()
+	if not merged:
+		return
+	_merge_visuals()
 	_drawn.clear()
 	_stairs_drawn.clear()
+	_unseen.clear()
+	_face_in.clear()
 
 
 ## Override: describe the map with box(), ramp(), add_spawn() and hotspots.
@@ -162,6 +180,8 @@ func hotspot(pos: Vector3) -> void:
 
 
 func _add_ramp(bottom: Vector3, top: Vector3, width: float, color: String, thickness: float, steps := false) -> void:
+	if width > 0.9 and not overhead:
+		slopes.append([bottom, top, width])
 	var along := top - bottom
 	var length := along.length()
 	var z := along / length
@@ -197,6 +217,8 @@ func _add_block(xform: Transform3D, size: Vector3, color: String, drawn := true)
 		body.add_child(mi)
 		_drawn.append(mi)
 	_geometry.add_child(body)
+	if overhead:
+		_overhead.append(body)
 	return body
 
 
@@ -214,12 +236,11 @@ func _stair_mesh(run: float, rise: float, width: float, thickness: float) -> Arr
 	var slope := Vector2(run, rise).normalized()
 	var under := -thickness / slope.x
 	var x := width * 0.5
-	var s := SurfaceTool.new()
-	s.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
 	var quad := func(a: Vector3, b: Vector3, c: Vector3, d: Vector3, normal: Vector3) -> void:
-		s.set_normal(normal)
-		for p: Vector3 in [a, c, b, a, d, c]:
-			s.add_vertex(p)
+		verts.append_array(PackedVector3Array([a, b, c, d]))
+		normals.append_array(PackedVector3Array([normal, normal, normal, normal]))
 	# Corners are given anticlockwise as seen from outside.
 	for i in n:
 		var z0 := i * tread
@@ -234,7 +255,8 @@ func _stair_mesh(run: float, rise: float, width: float, thickness: float) -> Arr
 	quad.call(Vector3(-x, under, 0.0), Vector3(x, under, 0.0), Vector3(x, rise + under, run), Vector3(-x, rise + under, run), Vector3(0.0, -slope.x, slope.y))
 	quad.call(Vector3(-x, under, 0.0), Vector3(-x, 0.0, 0.0), Vector3(x, 0.0, 0.0), Vector3(x, under, 0.0), Vector3.FORWARD)
 	quad.call(Vector3(x, rise + under, run), Vector3(x, rise - riser * 0.5, run), Vector3(-x, rise - riser * 0.5, run), Vector3(-x, rise + under, run), Vector3.BACK)
-	_stair_meshes[key] = s.commit()
+	_stair_meshes[key] = _quads(verts, normals)
+	_stair_shapes[_stair_meshes[key]] = [verts, normals]
 	return _stair_meshes[key]
 
 
@@ -242,54 +264,183 @@ func _stair_mesh(run: float, rise: float, width: float, thickness: float) -> Arr
 ## have a face in the very same place it flickers between them. The smaller face
 ## of the two is drawn this much further in, which puts it out of sight inside
 ## the other block. Only what is drawn moves. What is solid stays where it was.
+##
+## A face that lies flat against a larger one looking the other way, like the
+## underside of a crate on the floor, cannot be seen at all and is left out.
 const PART := 0.01
 const SAME_PLANE := 0.004
 
+## What a block looks like to the code below: how far it reaches along each axis,
+## whether it is turned, so that this is more than it fills, and its colour. A
+## face is a number: its block * 6 + its axis * 2 + which end of that axis.
+var _reach_lo := PackedVector3Array()
+var _reach_hi := PackedVector3Array()
+var _turned_block := PackedByteArray()
+var _color_of := PackedInt32Array()
+var _face_in := {} # face -> how many times PART it is drawn further in
+var _unseen := {} # block -> bits of the faces that are left out
+
 func _part_faces() -> void:
-	# Every face as [distance along its normal, area, centre, two half edges,
-	# colour, block, axis, which end, how far it was moved], by the way it faces.
-	var facing := {}
-	for mi in _drawn:
+	# Every face as a sortable number: how far out it is, in half millimetres,
+	# and which one it is. First the ones that face along an axis, by the way
+	# they face: -X, +X, -Y, +Y, -Z, +Z. Then the others.
+	var facing: Array[PackedInt64Array] = [[], [], [], [], [], []]
+	var askew := {}
+	var colors := {}
+	_reach_lo.resize(_drawn.size())
+	_reach_hi.resize(_drawn.size())
+	_turned_block.resize(_drawn.size())
+	_color_of.resize(_drawn.size())
+	for b in _drawn.size():
+		var mi := _drawn[b]
 		var body: Node3D = mi.get_parent()
-		var size := mi.scale
-		for axis in 3:
-			var u := body.basis[(axis + 1) % 3] * size[(axis + 1) % 3] * 0.5
-			var v := body.basis[(axis + 2) % 3] * size[(axis + 2) % 3] * 0.5
-			for end in 2:
-				var n := body.basis[axis] * (1.0 if end == 1 else -1.0)
-				var centre := body.position + n * size[axis] * 0.5
-				var key := Vector3i((n * 500.0 + Vector3.ONE * 0.3).round())
-				if not facing.has(key):
-					facing[key] = []
-				facing[key].append([n.dot(centre), u.length() * v.length(), centre, u, v, mi.material_override, mi, axis, end, 0])
-	for faces: Array in facing.values():
-		faces.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
-		var from := 0
-		while from < faces.size():
-			var to := from + 1
-			while to < faces.size() and faces[to][0] - faces[to - 1][0] < SAME_PLANE:
-				to += 1
-			if to - from > 1:
-				_part_plane(faces.slice(from, to))
-			from = to
-
-
-## The same for faces that all lie in one plane: the largest stays, and each
-## one after that goes behind whatever larger ones it overlaps.
-func _part_plane(faces: Array) -> void:
-	faces.sort_custom(func(a: Array, b: Array) -> bool: return a[1] > b[1])
-	for i in range(1, faces.size()):
-		var f: Array = faces[i]
-		for j in i:
-			var g: Array = faces[j]
-			if f[5] != g[5] and g[9] >= f[9] and faces_overlap(f[2], f[3], f[4], g[2], g[3], g[4]):
-				f[9] = g[9] + 1
-		if f[9] == 0:
+		var half := mi.scale * 0.5
+		var at := body.position
+		var basis := body.basis
+		if not colors.has(mi.material_override):
+			colors[mi.material_override] = colors.size()
+		_color_of[b] = colors[mi.material_override]
+		if basis == Basis.IDENTITY:
+			_reach_lo[b] = at - half
+			_reach_hi[b] = at + half
+			for axis in 3:
+				var id := b * 6 + axis * 2
+				facing[axis * 2].append(((roundi((half[axis] - at[axis]) * 2000.0) + (1 << 24)) << 24) | id)
+				facing[axis * 2 + 1].append(((roundi((half[axis] + at[axis]) * 2000.0) + (1 << 24)) << 24) | (id + 1))
 			continue
-		var mi: MeshInstance3D = f[6]
-		var axis: int = f[7]
-		mi.scale[axis] = maxf(mi.scale[axis] - PART * f[9], 0.001)
-		mi.position[axis] += PART * f[9] * (0.5 if f[8] == 0 else -0.5)
+		_turned_block[b] = 1
+		var out := basis.x.abs() * half.x + basis.y.abs() * half.y + basis.z.abs() * half.z
+		_reach_lo[b] = at - out
+		_reach_hi[b] = at + out
+		for axis in 3:
+			var n := basis[axis]
+			var main := n.abs().max_axis_index()
+			for end in 2:
+				var id := b * 6 + axis * 2 + end
+				var way := n if end == 1 else -n
+				if absf(n[main]) > 0.99999:
+					var far := half[axis] + at[main] * signf(way[main])
+					facing[main * 2 + (1 if way[main] > 0.0 else 0)].append(((roundi(far * 2000.0) + (1 << 24)) << 24) | id)
+				else:
+					var key := Vector3i((way * 500.0 + Vector3.ONE * 0.3).round())
+					if not askew.has(key):
+						askew[key] = PackedInt64Array()
+					askew[key].append(((roundi((way.dot(at) + half[axis]) * 2000.0) + (1 << 24)) << 24) | id)
+	for axis in 3:
+		var low := _planes(facing[axis * 2])
+		var high := _planes(facing[axis * 2 + 1])
+		# Planes with faces looking either way, by how far along the axis.
+		var there := {}
+		for plane: PackedInt32Array in high:
+			there[roundi(_reach_hi[plane[0] / 6][axis] * 250.0)] = plane
+		for plane: PackedInt32Array in low:
+			var along := roundi(_reach_lo[plane[0] / 6][axis] * 250.0)
+			for near in [along - 1, along, along + 1]:
+				if there.has(near):
+					_leave_out(plane, there[near], axis)
+					_leave_out(there[near], plane, axis)
+		for plane: PackedInt32Array in low + high:
+			_part_plane(plane, axis)
+	for faces: PackedInt64Array in askew.values():
+		for plane: PackedInt32Array in _planes(faces):
+			_part_plane(plane, -1)
+	for face: int in _face_in:
+		var mi := _drawn[face / 6]
+		var axis := face / 2 % 3
+		var by: float = PART * _face_in[face]
+		mi.scale[axis] = maxf(mi.scale[axis] - by, 0.001)
+		mi.position[axis] += by * (0.5 if face % 2 == 0 else -0.5)
+
+
+## Faces that look the same way, put together by the plane they are in.
+func _planes(faces: PackedInt64Array) -> Array[PackedInt32Array]:
+	faces.sort()
+	var out: Array[PackedInt32Array] = []
+	var last := -100
+	for key in faces:
+		var far := key >> 24
+		if far - last >= int(SAME_PLANE * 2000.0):
+			out.append(PackedInt32Array())
+		out[-1].append(key & 0xffffff)
+		last = far
+	return out
+
+
+## Leave out those of `faces` that are right behind one of `others`, which are in
+## the same place and look the other way.
+func _leave_out(faces: PackedInt32Array, others: PackedInt32Array, axis: int) -> void:
+	var p := (axis + 1) % 3
+	var q := (axis + 2) % 3
+	for g in others:
+		var over := g / 6
+		if _turned_block[over] == 1:
+			continue
+		var lo := _reach_lo[over]
+		var hi := _reach_hi[over]
+		var p0 := lo[p] - 0.001
+		var p1 := hi[p] + 0.001
+		var q0 := lo[q] - 0.001
+		var q1 := hi[q] + 0.001
+		for f in faces:
+			var b := f / 6
+			if _reach_lo[b][p] >= p0 and _reach_hi[b][p] <= p1 and _reach_lo[b][q] >= q0 and _reach_hi[b][q] <= q1:
+				_unseen[b] = _unseen.get(b, 0) | (1 << (f % 6))
+
+
+## The largest of the faces in one plane stays, and each one after that goes
+## behind whatever larger ones of other colours it overlaps.
+func _part_plane(plane: PackedInt32Array, axis: int) -> void:
+	if plane.size() < 2:
+		return
+	var color := _color_of[plane[0] / 6]
+	var plain := true
+	var by_size := PackedInt64Array()
+	for f in plane:
+		if _unseen.has(f / 6) and _unseen[f / 6] & (1 << (f % 6)):
+			continue
+		plain = plain and _color_of[f / 6] == color
+		var size := _drawn[f / 6].scale
+		by_size.append((roundi(size[(f / 2 + 1) % 3] * size[(f / 2 + 2) % 3] * 1000.0) << 24) | (0xffffff - f))
+	if plain:
+		return
+	by_size.sort()
+	by_size.reverse()
+	var p := (axis + 1) % 3
+	var q := (axis + 2) % 3
+	var faces := PackedInt32Array()
+	var depth := PackedInt32Array()
+	for key in by_size:
+		faces.append(0xffffff - (key & 0xffffff))
+		depth.append(0)
+	for i in range(1, faces.size()):
+		var a := faces[i] / 6
+		var lo := _reach_lo[a] + Vector3.ONE * 0.001
+		var hi := _reach_hi[a] - Vector3.ONE * 0.001
+		color = _color_of[a]
+		for j in i:
+			var b := faces[j] / 6
+			if _color_of[b] == color or depth[j] < depth[i]:
+				continue
+			if axis >= 0 and (lo[p] >= _reach_hi[b][p] or hi[p] <= _reach_lo[b][p] or lo[q] >= _reach_hi[b][q] or hi[q] <= _reach_lo[b][q]):
+				continue
+			if (axis < 0 or _turned_block[a] + _turned_block[b] > 0) and not _overlap(faces[i], faces[j]):
+				continue
+			depth[i] = depth[j] + 1
+		if depth[i] > 0:
+			_face_in[faces[i]] = depth[i]
+
+
+func _overlap(f: int, g: int) -> bool:
+	var sides := []
+	for face: int in [f, g]:
+		var body: Node3D = _drawn[face / 6].get_parent()
+		var size := (body.get_child(0) as CollisionShape3D).shape as BoxShape3D
+		var axis := face / 2 % 3
+		var u := (axis + 1) % 3
+		var v := (axis + 2) % 3
+		sides.append_array([body.position + body.basis[axis] * size.size[axis] * (0.5 if face % 2 == 1 else -0.5),
+				body.basis[u] * size.size[u] * 0.5, body.basis[v] * size.size[v] * 0.5])
+	return faces_overlap(sides[0], sides[1], sides[2], sides[3], sides[4], sides[5])
 
 
 ## A thousand boxes drawn one by one is a lot to ask, and the sun's shadows ask
@@ -301,55 +452,99 @@ const MERGE_CELL := 40.0
 
 func _merge_visuals() -> void:
 	var cells := {}
-	for mi in _drawn + _stairs_drawn:
+	for i in _drawn.size() + _stairs_drawn.size():
+		var mi := _drawn[i] if i < _drawn.size() else _stairs_drawn[i - _drawn.size()]
 		var body: Node3D = mi.get_parent()
 		var at := body.position / MERGE_CELL
 		# What has a material of its own keeps it.
 		var own: Material = mi.material_override if (mi.material_override as ShaderMaterial).shader != SHADER else null
 		var key := [floori(at.x), floori(at.z), mi.cast_shadow, own]
 		if not cells.has(key):
-			cells[key] = []
-		cells[key].append(mi)
+			cells[key] = PackedInt32Array()
+		cells[key].append(i)
 	var together := ShaderMaterial.new()
 	together.shader = SHADER
 	together.set_shader_parameter("vertex_colors", true)
+	var paints := {}
 	for key: Array in cells:
 		var verts := PackedVector3Array()
 		var normals := PackedVector3Array()
 		var colors := PackedColorArray()
-		var indices := PackedInt32Array()
-		for mi: MeshInstance3D in cells[key]:
-			var xf := (mi.get_parent() as Node3D).transform * mi.transform
-			var turn := xf.basis.inverse().transposed()
-			var color: Color = Color.WHITE if key[3] != null else (mi.material_override as ShaderMaterial).get_shader_parameter("base_color")
-			var from := verts.size()
-			var arrays := mi.mesh.surface_get_arrays(0)
-			var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-			var n: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-			for i in v.size():
-				verts.append(xf * v[i])
-				normals.append((turn * n[i]).normalized())
-				colors.append(color)
-			if arrays[Mesh.ARRAY_INDEX] == null:
-				for i in v.size():
-					indices.append(from + i)
+		for i: int in cells[key]:
+			var stairs_mesh := i >= _drawn.size()
+			var mi := _stairs_drawn[i - _drawn.size()] if stairs_mesh else _drawn[i]
+			var body: Node3D = mi.get_parent()
+			var shape: Array = _stair_shapes[mi.mesh] if stairs_mesh else _box_shape(_unseen.get(i, 0))
+			var turn := Transform3D(body.basis * mi.basis.orthonormalized(), Vector3.ZERO)
+			var paint := PackedColorArray()
+			var many: int = shape[0].size()
+			var kind := [mi.material_override, many]
+			if paints.has(kind):
+				paint = paints[kind]
 			else:
-				for i: int in arrays[Mesh.ARRAY_INDEX]:
-					indices.append(from + i)
+				paint.resize(many)
+				paint.fill(Color.WHITE if key[3] != null else (mi.material_override as ShaderMaterial).get_shader_parameter("base_color"))
+				paints[kind] = paint
+			verts.append_array(body.transform * mi.transform * (shape[0] as PackedVector3Array))
+			normals.append_array(turn * (shape[1] as PackedVector3Array))
+			colors.append_array(paint)
 			mi.free()
-		var whole := []
-		whole.resize(Mesh.ARRAY_MAX)
-		whole[Mesh.ARRAY_VERTEX] = verts
-		whole[Mesh.ARRAY_NORMAL] = normals
-		whole[Mesh.ARRAY_COLOR] = colors
-		whole[Mesh.ARRAY_INDEX] = indices
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, whole)
+		if verts.is_empty():
+			continue
 		var piece := MeshInstance3D.new()
-		piece.mesh = mesh
+		piece.mesh = _quads(verts, normals, colors)
 		piece.material_override = together if key[3] == null else key[3]
 		piece.cast_shadow = key[2]
 		add_child(piece)
+
+
+## The corners and normals of a unit box without the faces whose bits are set.
+static var _box_shapes := {}
+
+static func _box_shape(without: int) -> Array:
+	if _box_shapes.has(without):
+		return _box_shapes[without]
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	for face in 6:
+		if without & (1 << face):
+			continue
+		var n := Vector3.ZERO
+		n[face / 2] = 1.0 if face % 2 == 1 else -1.0
+		var u := Vector3.ZERO
+		u[(face / 2 + 1) % 3] = 1.0
+		var v := n.cross(u)
+		for corner: Vector3 in [-u - v, u - v, u + v, v - u]:
+			verts.append((n + corner) * 0.5)
+			normals.append(n)
+	_box_shapes[without] = [verts, normals]
+	return _box_shapes[without]
+
+
+## A mesh of four-cornered faces, the corners of each anticlockwise as seen from
+## outside.
+static func _quads(verts: PackedVector3Array, normals: PackedVector3Array, colors := PackedColorArray()) -> ArrayMesh:
+	var indices := PackedInt32Array()
+	indices.resize(verts.size() / 4 * 6)
+	var at := 0
+	for from in range(0, verts.size(), 4):
+		indices[at] = from
+		indices[at + 1] = from + 2
+		indices[at + 2] = from + 1
+		indices[at + 3] = from
+		indices[at + 4] = from + 3
+		indices[at + 5] = from + 2
+		at += 6
+	var whole := []
+	whole.resize(Mesh.ARRAY_MAX)
+	whole[Mesh.ARRAY_VERTEX] = verts
+	whole[Mesh.ARRAY_NORMAL] = normals
+	whole[Mesh.ARRAY_INDEX] = indices
+	if not colors.is_empty():
+		whole[Mesh.ARRAY_COLOR] = colors
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, whole)
+	return mesh
 
 
 ## Whether two rectangles in one plane overlap by more than an edge. Each is a
@@ -367,10 +562,66 @@ func _material(color: String) -> ShaderMaterial:
 	if _materials.has(color):
 		return _materials[color]
 	var m := ShaderMaterial.new()
-	m.shader = SHADER
+	m.shader = UNLIT_SHADER if unlit.has(color) else SHADER
 	m.set_shader_parameter("base_color", palette.get(color, Color.MAGENTA))
 	_materials[color] = m
 	return m
+
+
+# ------------------------------------------------------------------ navigation
+
+func bake_navigation() -> void:
+	for body in _overhead:
+		body.collision_layer = 0
+	super()
+	for body in _overhead:
+		body.collision_layer = MoveProbe.WORLD_MASK
+
+
+## The bake also leaves scraps of navmesh inside hollow boxes and on top of
+## things no bot can walk to: containers, cars, sheds. A path asked for a point
+## on one of those islands sends a bot nowhere useful, and for some of them the
+## engine logs an error. Keep only the mesh that is all one piece with the floor.
+func _tidy_navigation(mesh: NavigationMesh) -> void:
+	var verts := mesh.get_vertices()
+	# Polygons do not share vertex indices, so join them by vertex position.
+	var parent := PackedInt32Array()
+	parent.resize(verts.size())
+	var first_at := {}
+	for i in verts.size():
+		var key := Vector3i((verts[i] * 100.0).round())
+		if not first_at.has(key):
+			first_at[key] = i
+		parent[i] = first_at[key]
+	var polys: Array[PackedInt32Array] = []
+	for p in mesh.get_polygon_count():
+		var poly := mesh.get_polygon(p)
+		polys.append(poly)
+		var a := _nav_root(parent, poly[0])
+		for j in range(1, poly.size()):
+			var b := _nav_root(parent, poly[j])
+			if a != b:
+				parent[b] = a
+	var size_of := {}
+	var biggest := -1
+	for poly in polys:
+		var r := _nav_root(parent, poly[0])
+		size_of[r] = size_of.get(r, 0) + 1
+		if biggest < 0 or size_of[r] > size_of[biggest]:
+			biggest = r
+	if size_of.size() < 2:
+		return
+	mesh.clear_polygons()
+	for poly in polys:
+		if _nav_root(parent, poly[0]) == biggest:
+			mesh.add_polygon(poly)
+
+
+func _nav_root(parent: PackedInt32Array, i: int) -> int:
+	while parent[i] != i:
+		parent[i] = parent[parent[i]]
+		i = parent[i]
+	return i
 
 
 ## Sun, sky and fog. Override for a different mood.
