@@ -49,8 +49,9 @@ var _unit_box: BoxMesh
 var _materials := {}
 var _geometry: Node3D
 var _overhead: Array[StaticBody3D] = []
+var _ladder_guards: Array[StaticBody3D] = []
 var _drawn: Array[MeshInstance3D] = [] # every block to be seen
-var _stairs_drawn: Array[MeshInstance3D] = []
+var _stairs_drawn: Array[MeshInstance3D] = [] # and ladders
 var _stair_meshes := {}
 var _stair_shapes := {} # mesh -> [corners, normals], four corners to a face
 
@@ -166,6 +167,62 @@ static func balustrade(bottom: Vector3, top: Vector3, wide: float, above: float,
 		[bottom + way * lean * 0.5 + over * 0.5, along + across + over],
 		[top - way * lean * 0.5 + over - Vector3(0.0, post * 0.5, 0.0), along + across + Vector3(0.0, post, 0.0)],
 	]
+
+
+## A ladder from the ground at `foot`, which is in the plane of its rungs, up to
+## the floor at `top`, climbed from the side `out` points to. The edge of that
+## floor has to be right behind the rungs, with no rail there. `wall` is how far
+## behind them there is something to fix it to, or 0 for one that stands by
+## itself, which nobody walks through.
+func ladder(foot: Vector3, top: float, out: Vector3, color: String, wall := 0.0) -> void:
+	_add_ladder(foot, top, out, color, wall)
+	if symmetric:
+		_add_ladder(Vector3(-foot.x, foot.y, -foot.z), top, Vector3(-out.x, 0.0, -out.z), color, wall)
+
+
+const LADDER_BAR := 0.07
+const LADDER_RUNG := 0.04
+const LADDER_STEP := 0.3
+const LADDER_HOLD := 1.05 ## how far the uprights go on above the floor, to hold on to
+const LADDER_BRACKETS := 2.4
+
+func _add_ladder(foot: Vector3, top: float, out: Vector3, color: String, wall: float) -> void:
+	var l := Ladder.make(foot, top, out)
+	ladders.append(l)
+	if wall <= 0.0:
+		# Up to under the hull of somebody about to climb off.
+		var high := top - PlayerMotor.LEDGE_MAX - foot.y
+		var size := Vector3(absf(l.side().x), 0.0, absf(l.side().z)) * Ladder.WIDTH + l.out.abs() * LADDER_BAR + Vector3(0.0, high, 0.0)
+		_ladder_guards.append(add_clip(foot + Vector3(0.0, high * 0.5, 0.0), size))
+	if not visual:
+		return
+	var high := top - foot.y
+	var half := Ladder.WIDTH * 0.5 + LADDER_BAR * 0.5
+	var bars: Array = [] # [centre, size]: x along the rungs, z towards the climber
+	for end: float in [-half, half]:
+		bars.append([Vector3(end, (high + LADDER_HOLD) * 0.5, 0.0), Vector3(LADDER_BAR, high + LADDER_HOLD, LADDER_BAR)])
+		if wall > 0.0:
+			var many := maxi(ceili(high / LADDER_BRACKETS), 1)
+			for i in many:
+				bars.append([Vector3(end, (i + 0.5) * high / many, -wall * 0.5), Vector3(LADDER_BAR * 0.6, LADDER_BAR * 0.6, wall)])
+	var rungs := floori((high - 0.02) / LADDER_STEP)
+	for i in rungs:
+		bars.append([Vector3(0.0, high - (rungs - 1 - i) * LADDER_STEP - 0.05, 0.0), Vector3(Ladder.WIDTH, LADDER_RUNG, LADDER_RUNG)])
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var unit := _box_shape(0)
+	for bar: Array in bars:
+		verts.append_array(Transform3D(Basis.from_scale(bar[1]), bar[0]) * (unit[0] as PackedVector3Array))
+		normals.append_array(unit[1])
+	var mi := MeshInstance3D.new()
+	mi.mesh = _quads(verts, normals)
+	mi.material_override = _material(color)
+	_stair_shapes[mi.mesh] = [verts, normals]
+	var stand := Node3D.new()
+	stand.transform = Transform3D(Basis(l.side(), Vector3.UP, l.out), foot)
+	stand.add_child(mi)
+	_geometry.add_child(stand)
+	_stairs_drawn.append(mi)
 
 
 func spawn_pair(pos: Vector3, yaw_deg: float) -> void:
@@ -573,15 +630,21 @@ func _material(color: String) -> ShaderMaterial:
 func bake_navigation() -> void:
 	for body in _overhead:
 		body.collision_layer = 0
+	# What stops players has to stop bots before they try.
+	for body in _ladder_guards:
+		body.collision_layer = MoveProbe.WORLD_MASK
 	super()
 	for body in _overhead:
 		body.collision_layer = MoveProbe.WORLD_MASK
+	for body in _ladder_guards:
+		body.collision_layer = CLIP_LAYER
 
 
 ## The bake also leaves scraps of navmesh inside hollow boxes and on top of
 ## things no bot can walk to: containers, cars, sheds. A path asked for a point
 ## on one of those islands sends a bot nowhere useful, and for some of them the
-## engine logs an error. Keep only the mesh that is all one piece with the floor.
+## engine logs an error. Keep only the mesh that is all one piece with the floor,
+## or joined to it by ladders.
 func _tidy_navigation(mesh: NavigationMesh) -> void:
 	var verts := mesh.get_vertices()
 	# Polygons do not share vertex indices, so join them by vertex position.
@@ -602,6 +665,13 @@ func _tidy_navigation(mesh: NavigationMesh) -> void:
 			var b := _nav_root(parent, poly[j])
 			if a != b:
 				parent[b] = a
+	for l in ladders:
+		var below := _nav_poly_at(verts, polys, l.lower_end())
+		var above := _nav_poly_at(verts, polys, l.upper_end())
+		if below < 0 or above < 0:
+			push_warning("%s: a ladder at %s leads nowhere for bots." % [display_name, l.foot])
+			continue
+		parent[_nav_root(parent, polys[above][0])] = _nav_root(parent, polys[below][0])
 	var size_of := {}
 	var biggest := -1
 	for poly in polys:
@@ -615,6 +685,30 @@ func _tidy_navigation(mesh: NavigationMesh) -> void:
 	for poly in polys:
 		if _nav_root(parent, poly[0]) == biggest:
 			mesh.add_polygon(poly)
+
+
+## The polygon under or within a metre of `at`, or -1. The baker puts a floor up to
+## half a metre too high.
+func _nav_poly_at(verts: PackedVector3Array, polys: Array[PackedInt32Array], at: Vector3) -> int:
+	var best := -1
+	var least := 1.0
+	for i in polys.size():
+		var poly := polys[i]
+		if absf(verts[poly[0]].y - at.y) > 1.0:
+			continue
+		var inside := true
+		var near := INF
+		for j in poly.size():
+			var a := verts[poly[j]]
+			var b := verts[poly[(j + 1) % poly.size()]]
+			inside = inside and (b.x - a.x) * (at.z - a.z) - (b.z - a.z) * (at.x - a.x) >= 0.0
+			near = minf(near, Geometry3D.get_closest_point_to_segment(at, a, b).distance_to(at))
+		if inside:
+			near = 0.0
+		if near < least:
+			least = near
+			best = i
+	return best
 
 
 func _nav_root(parent: PackedInt32Array, i: int) -> int:

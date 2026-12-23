@@ -133,7 +133,7 @@ const TILT_STEPS := 150.0
 ## One remote player as other clients see it: enough to draw and animate, no more.
 static func put_entity(w: StreamPeerBuffer, pid: int, st: PlayerState) -> void:
 	w.put_u8(pid)
-	w.put_u8(st.flags() & 0xFF)
+	w.put_u16(st.flags())
 	put_v3(w, st.pos)
 	w.put_16(clampi(roundi(st.vel.x * 100.0), -32767, 32767))
 	w.put_16(clampi(roundi(st.vel.y * 100.0), -32767, 32767))

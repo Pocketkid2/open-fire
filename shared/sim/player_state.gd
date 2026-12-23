@@ -12,6 +12,7 @@ const F_RELOADING := 32
 const F_MANTLING := 64
 const F_VAULTING := 128 ## set together with F_MANTLING
 const F_PRONE := 256 ## set together with F_CROUCHED; others see it in crouch_t
+const F_CLIMBING := 512
 
 const MAX_HEALTH := 100
 
@@ -32,6 +33,7 @@ var crouched := false ## or lower
 var prone := false
 var sliding := false
 var sprinting := false
+var climbing := false ## has hold of a ladder
 var crouch_t := 0.0 ## 0 standing .. 1 fully crouched .. 2 lying flat, smoothed
 var lie_tilt := 0.0 ## slope a lying body follows, in radians: positive has the head uphill
 var slide_time := 0.0
@@ -215,6 +217,8 @@ func flags() -> int:
 		f |= F_VAULTING
 	if prone:
 		f |= F_PRONE
+	if climbing:
+		f |= F_CLIMBING
 	return f
 
 
@@ -228,6 +232,7 @@ func copy_from(o: PlayerState) -> void:
 	prone = o.prone
 	sliding = o.sliding
 	sprinting = o.sprinting
+	climbing = o.climbing
 	crouch_t = o.crouch_t
 	lie_tilt = o.lie_tilt
 	slide_time = o.slide_time
@@ -378,6 +383,7 @@ func read(r: StreamPeerBuffer) -> void:
 	prone = f & F_PRONE != 0
 	sliding = f & F_SLIDING != 0
 	sprinting = f & F_SPRINTING != 0
+	climbing = f & F_CLIMBING != 0
 	alive = f & F_ALIVE != 0
 	vaulting = f & F_VAULTING != 0
 	crouch_t = r.get_float()
@@ -428,7 +434,7 @@ func mispredicted(server: PlayerState) -> bool:
 		return true
 	if vel.distance_squared_to(server.vel) > 0.01:
 		return true
-	if vaulting != server.vaulting or crouched != server.crouched or prone != server.prone or sliding != server.sliding or on_floor != server.on_floor:
+	if vaulting != server.vaulting or crouched != server.crouched or prone != server.prone or sliding != server.sliding or climbing != server.climbing or on_floor != server.on_floor:
 		return true
 	if slot != server.slot or ammo_a != server.ammo_a or ammo_b != server.ammo_b:
 		return true

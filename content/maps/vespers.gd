@@ -11,7 +11,7 @@ extends BlockoutMap
 ##   nave floor  porch -> nave -> choir screen door -> choir -> the other nave
 ##   aisles      beside the nave, past the choir through the transepts
 ##   galleries   organ loft -> gallery over an aisle -> bridge over the transept;
-##               the screen lofts link the two sides, ramps climb to the tower room
+##               the screen lofts link the two sides, ladders climb to the tower room
 ##   crypt       stairs in an aisle and in each transept, under the choir
 ##   sides       cloister -> transept or the slype behind it -> the other team's
 ##               sacristy, service passage and chapter house (and the reverse)
@@ -238,11 +238,11 @@ func _nave() -> void:
 	# A draught screen inside the west door hides the porch from the nave.
 	fill(-47.4, -47.1, 0, 2.6, -2.4, 2.4, "oak")
 
-	# Between the pew blocks: scaffolding on the south side, with a ramp up...
+	# Between the pew blocks: scaffolding on the south side, with a ladder up...
 	fill(-34.6, -30.6, 2.2, 2.4, 2.2, 5.6, "wood")
-	ramp(Vector3(-27.1, 0, 3.9), Vector3(-30.6, 2.4, 3.9), 2.6, "wood", 0.2)
-	rail(Vector3(-27.1, 0, 2.66), Vector3(-30.6, 2.4, 2.66), "wood")
-	rail(Vector3(-27.1, 0, 5.14), Vector3(-30.6, 2.4, 5.14), "wood")
+	ladder(Vector3(-30.52, 0, 3.9), 2.4, Vector3.RIGHT, "wood")
+	for z: float in [2.8, 5.0]:
+		fill(-30.7, -30.6, 2.4, 3.4, z - 0.6, z + 0.6, "wood")
 	for x: float in [-34.45, -30.75]:
 		for z: float in [2.35, 5.45]:
 			fill(x - 0.12, x + 0.12, 0, 2.2, z - 0.12, z + 0.12, "dark")
@@ -380,7 +380,8 @@ func _transept() -> void:
 	# wall and a balcony across the end, reached by a ramp from the floor.
 	fill(-9, 9, GALLERY - SLAB, GALLERY, 7.0, 10.4, "board")
 	fill(-7.9, 7.9, GALLERY, 6.1, 7.0, 7.3, "oak")
-	fill(-6.4, 9.0, GALLERY, 6.1, 10.1, 10.4, "oak")
+	fill(-6.4, -0.4, GALLERY, 6.1, 10.1, 10.4, "oak")
+	fill(2.5, 9.0, GALLERY, 6.1, 10.1, 10.4, "oak")
 	fill(-9, -6.4, GALLERY - SLAB, GALLERY, 10.4, 24.6, "board")
 	fill(-6.7, -6.4, GALLERY, 6.1, 12.6, 24.6, "oak")
 	fill(-9, 9, GALLERY - SLAB, GALLERY, 24.6, 28.0, "board")
@@ -394,11 +395,17 @@ func _transept() -> void:
 	fill(2.8, 5.2, 0, 2.2, 21.6, 24.6, "oak")
 	# Where a gallery meets the open transept without a walkway, a parapet.
 	fill(-9.3, -9.0, GALLERY, 6.1, -13.0, -10.4, "oak")
-	# Ramp from the walkway up to the tower room's landing.
-	stairs(Vector3(-6.4, GALLERY, 11.5), Vector3(1.6, LANTERN, 11.5), 2.2, "oak")
-	fill(1.6, 4.2, LANTERN - SLAB, LANTERN, 7.3, 12.6, "board")
-	fill(1.6, 4.2, LANTERN, 11.0, 12.6, 12.85, "oak")
-	fill(4.2, 4.45, LANTERN, 11.0, 7.3, 12.85, "oak")
+	# A ladder from a bay beside the bridge up to the tower room's landing.
+	fill(-0.4, 4.0, GALLERY - SLAB, GALLERY, 10.4, 12.7, "board")
+	fill(-0.4, 4.0, GALLERY, 6.1, 12.4, 12.7, "oak")
+	fill(-0.4, -0.1, GALLERY, 6.1, 10.4, 12.4, "oak")
+	fill(3.7, 4.0, GALLERY, 6.1, 10.4, 12.4, "oak")
+	ladder(Vector3(2.9, GALLERY, 10.48), LANTERN, Vector3.BACK, "wood")
+	fill(1.6, 4.2, LANTERN - SLAB, LANTERN, 7.3, 10.4, "board")
+	fill(1.6, 2.4, LANTERN, 11.0, 10.15, 10.4, "oak")
+	fill(3.4, 4.2, LANTERN, 11.0, 10.15, 10.4, "oak")
+	fill(1.35, 1.6, LANTERN - SLAB, 11.0, 7.3, 10.4, "oak")
+	fill(4.2, 4.45, LANTERN - SLAB, 11.0, 7.3, 10.4, "oak")
 
 	for z: float in [14.0, 21.0]:
 		fill(-9.0, 9.0, 13.7, 14.3, z - 0.25, z + 0.25, "oak")

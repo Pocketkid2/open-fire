@@ -210,7 +210,7 @@ static func spread_degrees(st: PlayerState, def: WeaponDef) -> float:
 	var spread := lerpf(def.spread_hip, def.spread_ads, st.aim_t)
 	var hspeed := Vector2(st.vel.x, st.vel.z).length()
 	spread += def.spread_move * clampf(hspeed / PlayerMotor.WALK_SPEED, 0.0, 1.5) * (1.0 - 0.75 * st.aim_t)
-	if not st.on_floor:
+	if not st.on_floor and not st.climbing:
 		spread += def.spread_air
 	if st.lying():
 		spread *= 0.6 * def.lying_spread

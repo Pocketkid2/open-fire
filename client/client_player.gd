@@ -5,6 +5,7 @@ extends RefCounted
 ## between two real snapshots, so their motion is smooth however unevenly
 ## packets arrive.
 
+const CLIMB_STEPS := 2.1 ## a metre up a ladder is as many footfalls as this many on the ground
 const MAX_SNAPS := 40
 const MAX_EXTRAPOLATE_TICKS := 6.0
 
@@ -47,7 +48,7 @@ var _pitch := PackedFloat32Array()
 var _crouch := PackedFloat32Array()
 var _tilt := PackedFloat32Array()
 var _aim := PackedFloat32Array()
-var _flags := PackedByteArray()
+var _flags := PackedInt32Array()
 var _spawn := PackedByteArray()
 
 # Latest values, not interpolated.
@@ -139,6 +140,8 @@ func sample(render_tick: float) -> void:
 		alive = false
 	if alive and was_alive and prev_spawn == spawn_count and flags & PlayerState.F_ON_FLOOR != 0:
 		step_distance += Vector2(pos.x - prev_pos.x, pos.z - prev_pos.z).length()
+	elif alive and was_alive and prev_spawn == spawn_count and flags & PlayerState.F_CLIMBING != 0:
+		step_distance += absf(pos.y - prev_pos.y) * CLIMB_STEPS
 	else:
 		step_distance = 0.0 if not alive else step_distance
 

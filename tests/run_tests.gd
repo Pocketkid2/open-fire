@@ -83,6 +83,7 @@ func _run() -> void:
 	_test_slide()
 	_test_mantle()
 	_test_vault()
+	await _test_ladder()
 	_test_crouch_headroom()
 	await _test_prone()
 	_test_stance_keys()
@@ -3741,6 +3742,122 @@ func _test_vault() -> void:
 	check(PlayerMotor.find_ledge(Vector3(-22, 0, 7.8), Vector3.FORWARD, _probe, 0.6, PlayerMotor.LEDGE_MIN) == PlayerMotor.LEDGE_NONE, "a container is no ledge from the ground")
 
 
+## A ladder by itself, on a floor up in the air: 6 m to a platform.
+func _test_ladder() -> void:
+	print("ladder")
+	var map := _map as BlockoutMap
+	map.symmetric = false
+	var at := Vector3(0.0, 100.0, 0.0)
+	map.box(at + Vector3(0.0, -0.5, 0.0), Vector3(20.0, 1.0, 20.0), "ground")
+	map.box(at + Vector3(0.0, 5.85, -2.08), Vector3(4.0, 0.3, 4.0), "ground")
+	map.ladder(at, 106.0, Vector3.BACK, "dark")
+	_probe.ladders = map.ladders
+	await physics_frame
+	await physics_frame
+	var ladder := map.ladders[0]
+
+	# --- up
+	var st := make_state(at + Vector3(0.0, 0.0, 2.0), 0.0)
+	var took := 0
+	var held := 0
+	while st.pos.y < 105.99 and took < 400:
+		run(st, 1, 127)
+		took += 1
+		held += 1 if st.climbing else 0
+	run(st, 20)
+	check(near(st.pos.y, 106.0, 0.02) and st.on_floor and not st.climbing and st.pos.z < -0.4, "walking at it climbs it, onto the floor above (%.1f s)" % (took * DT))
+	check(held > 60, "holding on all the way")
+	var quick := make_state(at + Vector3(0.0, 0.0, 2.0), 0.0)
+	var fast := 0
+	while quick.pos.y < 105.99 and fast < 400:
+		run(quick, 1, 127, 0, InputCmd.SPRINT)
+		fast += 1
+	check(fast < took * 0.8, "faster with sprint (%.1f s)" % (fast * DT))
+
+	# --- holding still, and shooting from there
+	st = make_state(at + Vector3(0.2, 0.0, 0.6), 0.0)
+	run(st, 60, 127)
+	var there := st.pos
+	run(st, 90)
+	check(st.climbing and st.pos.distance_to(there) < 0.05 and st.pos.y > 102.0, "letting go of the keys stays where one is")
+	check(absf(st.pos.x) < 0.02 and near(st.pos.z, Ladder.STAND_OFF, 0.02), "in the middle of the rungs")
+	var shots: Array = []
+	run(st, 5, 0, 0, InputCmd.FIRE, shots)
+	check(not shots.is_empty() and st.climbing, "with the hands free to shoot")
+	var def := st.def()
+	var hanging := WeaponSim.spread_degrees(st, def)
+	st.climbing = false
+	check(hanging < WeaponSim.spread_degrees(st, def), "straighter than in the air")
+	st.climbing = true
+
+	# --- down again
+	var gone := st.clone()
+	run(gone, 120, -127)
+	check(near(gone.pos.y, 100.0, 0.02) and gone.on_floor and not gone.climbing and gone.pos.z > 1.0, "backwards is down, and off at the bottom")
+	gone = st.clone()
+	run(gone, 40, 0, 127)
+	check(not gone.climbing and absf(gone.pos.x) > 0.5, "sideways goes off the side")
+	gone = st.clone()
+	run(gone, 12, 0, 0, InputCmd.JUMP)
+	check(not gone.climbing and gone.pos.z > Ladder.STAND_OFF + 0.4, "a jump pushes off it")
+	gone = st.clone()
+	run(gone, 30, 0, 0, InputCmd.CROUCH)
+	check(not gone.climbing and gone.pos.y < there.y - 1.0, "crouching lets go")
+	gone = make_state(at + Vector3(0.0, 6.0, -2.0), 180.0)
+	var caught := false
+	for i in 240:
+		run(gone, 1, 127)
+		caught = caught or gone.climbing
+	check(caught and near(gone.pos.y, 100.0, 0.02) and gone.pos.z > 1.0, "walking on over the edge at the top climbs down")
+	gone = make_state(at + Vector3(0.0, 6.0, -2.0), 180.0)
+	caught = false
+	for i in 60:
+		run(gone, 1, 127, 0, InputCmd.SPRINT)
+		caught = caught or gone.climbing
+	check(not caught and gone.pos.z > 3.0, "running over it is a jump into the open")
+
+	# --- what does not take hold
+	gone = make_state(at + Vector3(0.0, 0.0, 2.0), 180.0)
+	run(gone, 60, -127)
+	check(not gone.climbing and gone.pos.y < 100.1, "nor does backing into it")
+	gone = make_state(at + Vector3(-2.0, 0.0, 0.5), -90.0)
+	run(gone, 60, 127)
+	check(not gone.climbing and gone.pos.x > 1.0, "nor walking past it")
+	gone = make_state(at + Vector3(0.0, 0.0, -2.0), 180.0)
+	run(gone, 90, 127)
+	check(not gone.climbing and gone.pos.z < 0.0, "and nobody walks through one that stands by itself")
+
+	# --- the same everywhere
+	var a := make_state(at + Vector3(0.3, 0.0, 2.0), 10.0)
+	var keep: Array[PlayerState] = []
+	var cmds: Array[InputCmd] = []
+	for i in 300:
+		var c := make_cmd(a, 127 if i < 90 or i > 150 else -127, 0, InputCmd.SPRINT if i % 80 > 50 else 0)
+		c.seq = i
+		cmds.append(c)
+		PlayerSim.step(a, c, _probe, DT, 0, [])
+		keep.append(a.clone())
+	var same := true
+	for from: int in [20, 70, 120]:
+		var w := StreamPeerBuffer.new()
+		keep[from].write(w)
+		w.seek(0)
+		var b := PlayerState.new()
+		b.read(w)
+		same = same and b.climbing == keep[from].climbing
+		for i in range(from + 1, 300):
+			PlayerSim.step(b, cmds[i], _probe, DT, 0, [])
+			same = same and not b.mispredicted(keep[i])
+	check(same and keep[70].climbing, "replayed from what the server sends, it comes out the same")
+	var bytes := StreamPeerBuffer.new()
+	Protocol.put_entity(bytes, 1, keep[70])
+	bytes.seek(1)
+	check(bytes.get_u16() & PlayerState.F_CLIMBING != 0, "and the others see it")
+	check(ladder.holds(ladder.lower_end()) and not ladder.holds(ladder.upper_end()), "its ends are where one stands")
+	map.ladders.clear()
+	_probe.ladders = []
+
+
 func _test_crouch_headroom() -> void:
 	print("headroom")
 	# Under the office ramp the ceiling gets low. Crouch in, release, and stay crouched.
@@ -4026,7 +4143,7 @@ func _test_serialization() -> void:
 	check(back.mispredicted(st), "being wrong about it is put right")
 	w = StreamPeerBuffer.new()
 	Protocol.put_entity(w, 7, st)
-	check(w.data_array.size() == 29, "another player takes %d bytes" % w.data_array.size())
+	check(w.data_array.size() == 30, "another player takes %d bytes" % w.data_array.size())
 	w = StreamPeerBuffer.new()
 	var picked := PackedInt32Array([3, WeaponDB.pack(6, 4, 3, 1, 3), 21, WeaponDB.pack(1, 1, 0, 0, 2), WeaponDB.melees[3], WeaponDB.grenades[4]])
 	Protocol.put_loadout(w, picked)
@@ -4718,6 +4835,7 @@ func _test_maps() -> void:
 			_check_faces(map_name, blocks)
 			_check_merging(map_name, blocks)
 			await _check_stairs(map_name, blocks, world)
+		await _check_ladders(map_name, map, world)
 		await _check_windows(map_name, map, world)
 		world.queue_free()
 		await physics_frame
@@ -4932,6 +5050,81 @@ func _check_stairs(map_name: String, map: BlockoutMap, world: Node) -> void:
 	check(bad.is_empty(), "%s: all %d flights of stairs can be walked to, up, down and off (%d of %d ways cannot)" % [map_name, map.flights.size(), bad.size(), ways])
 	for line in bad:
 		print("          ", line)
+
+
+## Every ladder can be climbed both ways, by walking at it and by a bot that has
+## somewhere to be, and nothing sticks out in the way.
+func _check_ladders(map_name: String, map: MapBase, world: Node) -> void:
+	if map.ladders.is_empty():
+		return
+	var probe := MoveProbe.new()
+	probe.ladders = map.ladders
+	world.add_child(probe)
+	await physics_frame
+	var server := GameServer.new()
+	server.map = map
+	server.probe = probe
+	var bad: Array[String] = []
+	for l in map.ladders:
+		var high := l.top - l.foot.y
+		var limit := int((high / PlayerMotor.CLIMB_SPEED + 3.0) / DT)
+		for off: float in [0.0, 0.35, -0.35]:
+			for buttons: int in [0, InputCmd.SPRINT]:
+				var st := make_state(l.foot + l.out * 1.1 + l.side() * off + Vector3(0.0, 0.05, 0.0), rad_to_deg(atan2(l.out.x, l.out.z)))
+				var ticks := 0
+				while ticks < limit and not (st.on_floor and st.pos.y > l.top - 0.1):
+					PlayerSim.step(st, make_cmd(st, 127, 0, buttons), probe, DT, 0, [])
+					ticks += 1
+				if ticks >= limit or not near(st.pos.y, l.top, 0.15):
+					bad.append("up %s, %.2f to the side%s: got to %s" % [l.foot, off, ", with sprint" if buttons else "", st.pos])
+		for way: float in [1.0, -1.0]:
+			# Over the edge face first, and backwards.
+			var st := make_state(l.upper_end() + Vector3(0.0, 0.05, 0.0), rad_to_deg(atan2(-l.out.x * way, -l.out.z * way)))
+			var held := false
+			var ticks := 0
+			while ticks < limit and not (st.on_floor and st.pos.y < l.foot.y + 0.1):
+				PlayerSim.step(st, make_cmd(st, 127 * int(way)), probe, DT, 0, [])
+				held = held or st.climbing
+				ticks += 1
+			if ticks >= limit or not held or not near(st.pos.y, l.foot.y, 0.15):
+				bad.append("down %s, %s: got to %s, %s" % [l.foot, "forwards" if way > 0.0 else "backwards", st.pos, "holding on" if held else "falling"])
+		for up: bool in [true, false]:
+			var start := map.closest_nav_point(l.lower_end() + l.out * 0.8 if up else l.upper_end() - l.out * 0.5)
+			var goal := map.closest_nav_point(l.upper_end() - l.out * 0.5 if up else l.lower_end() + l.out * 0.8)
+			var bot := ServerPlayer.new()
+			bot.pid = 1
+			server.players[1] = bot
+			PlayerSim.spawn(bot.state, start, 0.0, WeaponDB.primaries[0], WeaponDB.sidearms[0])
+			var brain := BotBrain.new()
+			brain.me = bot
+			brain.server = server
+			bot.brain = brain
+			brain.on_spawn()
+			brain._path = map.find_path(start, goal)
+			brain._path_i = 1
+			brain._has_goal = true
+			brain._repath_tick = 1 << 30
+			var far := 0.0
+			for i in range(1, brain._path.size()):
+				far += brain._path[i - 1].distance_to(brain._path[i])
+			if far > high + 5.0:
+				bad.append("%s: a bot takes %.0f m to go %s" % [l.foot, far, "up" if up else "down"])
+				continue
+			var ticks := 0
+			var best := INF
+			while ticks < limit + 240 and brain._has_goal and best > 1.0:
+				PlayerSim.step(bot.state, brain.think(ticks), probe, DT, 1, [])
+				best = minf(best, bot.state.pos.distance_to(goal))
+				ticks += 1
+			if best > 1.0:
+				bad.append("%s: a bot going %s from %s to %s got to %s" % [l.foot, "up" if up else "down", start, goal, bot.state.pos])
+	check(bad.is_empty(), "%s: all %d ladders can be climbed up and down, by bots too %s" % [map_name, map.ladders.size(), "" if bad.is_empty() else "(%d ways not)" % bad.size()])
+	for line in bad:
+		print("          ", line)
+	server.map = null
+	server.probe = null
+	server.players.clear()
+	server.free()
 
 
 ## Every window has glass thinner than its wall, and every one low and wide

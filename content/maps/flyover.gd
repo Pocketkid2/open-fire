@@ -13,7 +13,7 @@ extends KitMap
 ## What ties them together: a slip road up to the freeway on each side, a stair
 ## tower from the street past the freeway to the flyover, and the footbridge from
 ## the roof of the car park. Each side has a car park on three levels and a
-## filling station with a shop whose roof leads on to the canopy.
+## filling station with a shop, and a ladder up to its roof and on to the canopy.
 
 const FREEWAY := 6.0
 const TOP := 12.0
@@ -348,11 +348,8 @@ func _station() -> void:
 	lamp(-48.0, 3.4, -41.0, 0.3, 5.0)
 	lamp(-40.0, 3.4, -41.0, 0.3, 5.0)
 	# Up on to its roof from the west, and from there on to the canopy.
-	flight(Vector3(-53.4, 0, -36.8), Vector3(-53.4, 3.7, -42.6), 1.9, "steel", "yellow")
-	fill(-54.5, -52.3, 3.4, 3.7, -45.0, -42.6, "steel")
-	rail_x(-44.94, -54.5, -52.3, 3.7, "yellow")
-	rail_z(-54.44, -45.0, -42.6, 3.7, "yellow")
-	rail_z(-52.2, -46.3, -35.6, 3.7, "white", [[-43.8, 2.1]], 1.0, 0.2)
+	ladder(Vector3(-52.44, 0, -38.0), 3.7, Vector3.LEFT, "yellow", 0.29)
+	rail_z(-52.2, -46.3, -35.6, 3.7, "white", [[-38.0, 1.0]], 1.0, 0.2)
 	rail_z(-35.8, -46.3, -35.6, 3.7, "white", [], 1.0, 0.2)
 	rail_x(-46.2, -52.1, -35.9, 3.7, "white", [], 1.0, 0.2)
 	rail_x(-35.7, -52.1, -35.9, 3.7, "white", [[-41.0, 2.0]], 1.0, 0.2)

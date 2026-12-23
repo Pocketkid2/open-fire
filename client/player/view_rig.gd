@@ -167,6 +167,8 @@ func update(delta: float, frac: float) -> void:
 	var ground_speed := Vector2(st.vel.x, st.vel.z).length()
 	var moving := st.on_floor and not st.sliding and st.mantle_left <= 0.0
 	var want_bob := clampf(ground_speed / PlayerMotor.WALK_SPEED, 0.0, 1.0) if moving else 0.0
+	if st.climbing:
+		want_bob = clampf(absf(st.vel.y) / PlayerMotor.CLIMB_SPEED, 0.0, 1.0) * 0.7
 	want_bob *= lerpf(1.0, 1.7, st.sprint_t) * lerpf(1.0, 0.25, st.aim_t) * (0.25 if st.prone else (0.6 if st.crouched else 1.0))
 	_bob_amount = lerpf(_bob_amount, want_bob, minf(delta * 8.0, 1.0))
 	# One full sway, two dips, for every two steps taken.

@@ -10,6 +10,8 @@ const KILL_Y := -25.0
 ## round it.
 const CLIP_LAYER := 16
 const GLASS_THICKNESS := 0.04
+## A metre up a ladder takes a bot as long as this many on the ground.
+const LADDER_COST := 1.6
 
 var display_name := "Map"
 ## Per team: Array of [Vector3 position, float yaw].
@@ -18,6 +20,9 @@ var spawns: Array = [[], []]
 var hotspots: Array[Vector3] = []
 ## Every pane of window glass, whole or broken, in the order it was added.
 var panes: Array[GlassPane] = []
+
+## What can be climbed.
+var ladders: Array[Ladder] = []
 
 ## Whether bots walk about here. A client has no use for the navmesh, which takes
 ## longer than all the rest.
@@ -63,7 +68,7 @@ func add_pane(center: Vector3, size: Vector3) -> void:
 
 
 ## An invisible wall that only players run into.
-func add_clip(center: Vector3, size: Vector3) -> void:
+func add_clip(center: Vector3, size: Vector3) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.collision_layer = CLIP_LAYER
 	body.collision_mask = 0
@@ -74,6 +79,7 @@ func add_clip(center: Vector3, size: Vector3) -> void:
 	cs.shape = shape
 	body.add_child(cs)
 	add_child(body)
+	return body
 
 
 ## Draw the panes added so far: all of them in one draw call.
@@ -168,6 +174,12 @@ func bake_navigation() -> void:
 	_nav_region = NavigationRegion3D.new()
 	_nav_region.navigation_mesh = nm
 	add_child(_nav_region)
+	for l in ladders:
+		var link := NavigationLink3D.new()
+		link.start_position = l.lower_end()
+		link.end_position = l.upper_end()
+		link.travel_cost = LADDER_COST
+		add_child(link)
 	# Build the map on the main thread so paths are available straight away
 	# rather than a few frames later.
 	var nav_map := get_world_3d().navigation_map

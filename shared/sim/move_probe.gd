@@ -28,6 +28,8 @@ var normal := Vector3.UP
 var exit_normal := Vector3.UP
 ## The smoke and fire there is right now. Nobody sees through smoke.
 var zones: Array[Zone] = []
+## Those of the map that is being played.
+var ladders: Array[Ladder] = []
 
 var _hulls: Array[RID] = []
 var _params := PhysicsTestMotionParameters3D.new()
@@ -89,6 +91,14 @@ func cast(from: Vector3, motion: Vector3, hull: int) -> bool:
 	else:
 		remainder = Vector3.ZERO
 	return hit
+
+
+## The ladder within reach of somebody with their feet there, or null.
+func ladder_at(feet: Vector3) -> Ladder:
+	for l in ladders:
+		if l.holds(feet):
+			return l
+	return null
 
 
 ## World-only raycast. Returns an empty Dictionary on a miss.

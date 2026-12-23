@@ -32,6 +32,7 @@ const LEG_X := 0.152
 ## The shoulder hinge is inside the arm, and the arm overlaps the torso.
 const SHOULDER_X := TORSO.x * 0.5 + ARM_WIDTH * 0.5 - 0.055
 const STRIDE := 1.9 # metres per full walk cycle
+const CLIMB_STRIDE := 1.2 # the same up a ladder
 ## How far the chest turns away from the gun side when shouldering a long gun,
 ## which is what lets a stiff arm reach the fore-end.
 const LONG_GUN_TWIST := -0.7
@@ -94,6 +95,9 @@ var _stab_t := 0.0
 var _point_t := 0.0
 var _knife: Node3D
 var _vault := 0.0 # 0..1: how far into the vaulting pose
+var _climb := 0.0 # the same for a ladder
+## Which way the rungs are of the ladder this player is on, in the world.
+var rungs := Vector3.FORWARD
 var _reload: ReloadMotion
 var _reload_t := 0.0 # seconds into a reload
 var _reload_time := 1.0
@@ -361,7 +365,11 @@ func apply(delta: float, pos: Vector3, vel: Vector3, yaw: float, pitch: float, f
 	_vault = move_toward(_vault, 1.0 if vaulting else 0.0, delta * (9.0 if vaulting else 6.0))
 	var over := smoothstep(0.0, 1.0, _vault)
 
-	if _has_last and on_floor and not sliding:
+	var climbing := flags & PlayerState.F_CLIMBING != 0
+	_climb = move_toward(_climb, 1.0 if climbing else 0.0, delta * 7.0)
+	if _has_last and climbing:
+		_phase = fmod(_phase + (pos.y - _last_pos.y) / CLIMB_STRIDE * TAU, TAU)
+	elif _has_last and on_floor and not sliding:
 		var travelled := Vector2(pos.x - _last_pos.x, pos.z - _last_pos.z).length()
 		_phase = fmod(_phase + travelled / STRIDE * TAU * (1.0 if local.y >= -0.5 else -1.0), TAU)
 	_last_pos = pos
@@ -415,6 +423,13 @@ func apply(delta: float, pos: Vector3, vel: Vector3, yaw: float, pitch: float, f
 		# The legs hang from the hips, so take the hips' own tilt back out.
 		# In a vault both swing up to the right and pass over beside the body.
 		_legs[i].rotation = Vector3(lerpf(angle - hips_lean, 0.75 if i == 1 else 0.35, over), 0.0, (1.15 if i == 1 else 0.95) * over)
+		if _climb > 0.0:
+			# One foot up on a rung after the other, wherever the ladder is.
+			var way := rungs * basis_y
+			var lifted := 0.5 + 0.5 * s
+			var bent := lerpf(0.2, 0.8, lifted)
+			_legs[i].scale.y = lerpf(_legs[i].scale.y, lerpf(1.0, 0.72, lifted), _climb)
+			_legs[i].rotation = _legs[i].rotation.lerp(Vector3(-way.z * bent - hips_lean, 0.0, way.x * bent), _climb)
 		if lie > 0.0:
 			# Straight back along the ground, a little apart, one after the other.
 			_legs[i].scale.y = lerpf(_legs[i].scale.y, 1.0, lie)
@@ -493,6 +508,13 @@ func _pose_arms() -> void:
 		var held := gun * _support - left
 		var gone := smoothstep(0.0, 1.0, _vault)
 		_point(0, left, left + held.normalized().lerp(plant, gone) * HAND_REACH, up.lerp(Vector3.ZERO, gone), _under(_support_sunk) * (1.0 - gone))
+		return
+	var ahead := (rungs * global_basis).normalized()
+	if _climb > 0.0 and _reload_t <= 0.0 and ahead.z < -0.3:
+		# On to the next rung, unless their back is to it.
+		var grab := (ahead * 0.5 + Vector3(-0.12, 0.35 + 0.3 * sin(_phase), 0.0)).normalized()
+		var held := (gun * _support - left).normalized() if not _melee and not _frag else Vector3(-0.07, -1.0, -0.13)
+		_point(0, left, left + held.lerp(grab, smoothstep(0.0, 1.0, _climb)) * HAND_REACH)
 		return
 	if _melee or _frag:
 		_point(0, left, left + Vector3(-0.07, -1.0, -0.13) * HAND_REACH)

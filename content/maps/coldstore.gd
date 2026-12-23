@@ -10,7 +10,8 @@ extends BlockoutMap
 ##   cold rooms       ── a block of small rooms with a mezzanine on its roof
 ##   sorting floor    ── conveyors, one of them climbing to that mezzanine
 ##   racking          ── tall pallet racks west and east of the middle
-##   catwalk          ── crosses the hall north to south over a central platform
+##   catwalk          ── crosses the hall north to south over a central platform,
+##                       with a ladder on either side
 ##   tunnel           ── a cross-shaped service tunnel under the middle
 ##   container yard   ── stacked containers to climb, next to the catwalk
 ##   staff block      ── workshop, lockers and break room, offices on top
@@ -545,7 +546,11 @@ func _catwalk() -> void:
 		_m(-4, -3.85, DECK_Y, DECK_Y + 1.0, s * 1.3, s * 3.85, "teal")
 	# Catwalk railings. The south span has a gap each side where a container
 	# stands close enough to climb across from.
-	_m(-1.5, -1.35, DECK_Y, DECK_Y + 1.0, 4, 26, "teal")
+	_m(-1.5, -1.35, DECK_Y, DECK_Y + 1.0, 4, 7.5, "teal")
+	_m(-1.5, -1.35, DECK_Y, DECK_Y + 1.0, 8.5, 26, "teal")
+	# Between those, a ladder from the sorting floor on either side.
+	for side: float in [-1.0, 1.0]:
+		ladder(Vector3(1.58 * side, 0, 8.0), DECK_Y, Vector3(side, 0, 0), "teal")
 	_m(-1.5, -1.35, DECK_Y, DECK_Y + 1.0, -26, -12.5, "teal")
 	_m(-1.5, -1.35, DECK_Y, DECK_Y + 1.0, -9.5, -4, "teal")
 	# A signboard across the middle of the platform, so the catwalk is not

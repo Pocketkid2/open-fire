@@ -257,7 +257,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.32.0-3fa91c07`: the project version followed by a fingerprint of every
+`0.33.0-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu.
@@ -278,7 +278,7 @@ Every packet starts with a type byte (`shared/net/protocol.gd`).
   count, then that many 17-byte commands.
 - **Snapshot** (server to client, unreliable, 30/s): tick, last command
   processed, round phase, scores, time left, your own full state (153 bytes),
-  then 29 bytes for each other player.
+  then 30 bytes for each other player.
 - **Events** (reliable): shots, hits, hurt, deaths (with the ammunition left
   behind), ammunition taken, grenades thrown, sticking
   and going off, being blinded, points awarded,

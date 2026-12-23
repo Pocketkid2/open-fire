@@ -395,6 +395,9 @@ func _build() -> void:
 	_synth("equip", func() -> AudioStream: return _mech(0.2, [
 		[S, 0.0, 0.07, 0.22, 900.0, 1700.0, 0.0], [K, 0.075, 0.5, 900.0, 5000.0, 0.008, 0.35],
 		[K, 0.12, 0.25, 2400.0, 7000.0, 0.005, 0.0]]))
+	# A boot on the rung of a ladder.
+	_synth("rung", func() -> AudioStream: return _mech(0.22, [
+		[K, 0.0, 0.5, 420.0, 2600.0, 0.022, 0.8], [K, 0.012, 0.16, 1900.0, 5200.0, 0.012, 0.0]]))
 	# A blade through the air, and an arm throwing.
 	_synth("swing", func() -> AudioStream: return _mech(0.2, [[S, 0.0, 0.17, 0.75, 1300.0, 5200.0, 0.0]]))
 	_synth("throw", func() -> AudioStream: return _mech(0.24, [[S, 0.0, 0.2, 0.5, 500.0, 1700.0, 0.0]]))

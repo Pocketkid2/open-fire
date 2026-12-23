@@ -132,6 +132,7 @@ func on_spawn() -> void:
 	_has_goal = false
 	_path = PackedVector3Array()
 	_stuck_ref = me.state.pos
+	_stuck_check_tick = 0
 	_stuck_count = 0
 	_unstick_until = 0
 	_alert_until = 0
@@ -301,7 +302,7 @@ func think(tick: int) -> InputCmd:
 					_aim_afresh()
 	else:
 		# ---------------------------------------------------------- roam
-		if not _has_goal or tick >= _repath_tick:
+		if (not _has_goal or tick >= _repath_tick) and not st.climbing:
 			_pick_goal(tick)
 		var wp := _next_waypoint(st.pos)
 		if _has_goal:
@@ -313,7 +314,7 @@ func think(tick: int) -> InputCmd:
 			var facing := absf(angle_difference(_yaw, want_yaw))
 			move.y = 1.0 if facing < 1.2 else 0.25
 			var remaining := _path_remaining(st.pos)
-			if facing < 0.4 and remaining > 9.0:
+			if facing < 0.4 and remaining > 9.0 and not _ladder_down(st):
 				buttons |= InputCmd.SPRINT
 				if tick >= _slide_until + 240 and st.sprint_t > 0.95 and rng.randf() < 0.004:
 					_slide_until = tick + 40
@@ -342,7 +343,12 @@ func think(tick: int) -> InputCmd:
 				buttons |= InputCmd.SLOT_C
 		_check_stuck(tick, st, move)
 
-	if tick < _unstick_until:
+	if st.climbing:
+		# Up or down and nothing else, whoever is shooting.
+		var way := _climb_way(st).rotated(Vector3.UP, -_yaw)
+		move = Vector2(way.x, -way.z)
+		buttons &= ~InputCmd.CROUCH
+	elif tick < _unstick_until:
 		move = Vector2(_unstick_dir, 1.0)
 		if (tick & 15) == 0:
 			buttons |= InputCmd.JUMP
@@ -509,7 +515,50 @@ func _pick_goal(tick: int) -> void:
 	_repath_tick = tick + (30 if not _has_goal else TRIP_TICKS if trip else rng.randi_range(240, 420))
 
 
+## Which way to push on the ladder in hand: into the rungs to go up, away from
+## them to go down. On to the next place on the way, or as before without one.
+func _climb_way(st: PlayerState) -> Vector3:
+	var ladder := server.probe.ladder_at(st.pos)
+	if ladder == null:
+		return Vector3.ZERO
+	var up := st.vel.y > 0.0
+	if _has_goal and _path_i < _path.size():
+		up = _path[_path_i].y > st.pos.y + 0.1
+	return -ladder.out if up else ladder.out
+
+
+## Where to walk to get up to `wp`: the middle of the rungs, if a ladder goes there.
+func _foot_of_ladder(pos: Vector3, wp: Vector3) -> Vector3:
+	if server != null and server.probe != null:
+		for l in server.probe.ladders:
+			if absf(l.foot.y - pos.y) < 0.6 and absf(l.top - wp.y) < 0.8 and l.foot.distance_to(pos) < 3.0 and l.upper_end().distance_to(wp) < 1.6:
+				return l.foot + l.out * 0.15
+	return wp
+
+
+## The ladder whose foot or head this is, if any.
+func _ladder_by(pos: Vector3) -> Ladder:
+	if server == null or server.probe == null:
+		return null
+	for l in server.probe.ladders:
+		var rel := pos - l.foot
+		var off := rel.dot(l.out)
+		if off > -0.9 and off < Ladder.REACH and absf(rel.dot(l.side())) < Ladder.SIDE_REACH and pos.y > l.foot.y - 0.5 and pos.y < l.top + 0.5:
+			return l
+	return null
+
+
+## Whether the next stretch is down a ladder. Nobody gets hold of one at a run.
+func _ladder_down(st: PlayerState) -> bool:
+	if not _has_goal or _path_i >= _path.size():
+		return false
+	var next := _path[_path_i]
+	return next.y < st.pos.y - 1.6 and Vector2(next.x - st.pos.x, next.z - st.pos.z).length() < 1.6
+
+
 func _next_waypoint(pos: Vector3) -> Vector3:
+	if me.state.climbing and _has_goal:
+		return pos + _climb_way(me.state)
 	while _has_goal:
 		if _path_i >= _path.size():
 			_has_goal = false
@@ -517,8 +566,11 @@ func _next_waypoint(pos: Vector3) -> Vector3:
 		var wp := _path[_path_i]
 		var flat := Vector2(wp.x - pos.x, wp.z - pos.z).length()
 		if flat >= 0.75:
-			return wp
+			return wp if wp.y - pos.y < 1.6 else _foot_of_ladder(pos, wp)
 		if absf(wp.y - pos.y) >= 1.6:
+			var ladder := _ladder_by(pos)
+			if ladder != null:
+				return pos + ladder.out * signf(pos.y - wp.y) - ladder.side() * (pos - ladder.foot).dot(ladder.side())
 			# Right under it or over it: pushed off a landing, say. There is no
 			# getting there from here, so think again.
 			_has_goal = false
@@ -539,7 +591,10 @@ func _path_remaining(pos: Vector3) -> float:
 func _check_stuck(tick: int, st: PlayerState, move: Vector2) -> void:
 	if tick < _stuck_check_tick:
 		return
+	var first := _stuck_check_tick == 0 # just spawned, and had no time to get anywhere
 	_stuck_check_tick = tick + 40
+	if first:
+		return
 	var moved := st.pos.distance_to(_stuck_ref)
 	_stuck_ref = st.pos
 	if move.length_squared() < 0.01 or moved > 0.5:

@@ -13,6 +13,9 @@ extends KitMap
 ##   -5 m   the engine room, and a ledge along each side of the dock
 ##  -10 m   the floor of the dock, and the crawl of keel blocks under the hull
 ##
+## Ladders go up both legs of the crane, to the wheelhouses from the sun deck, and
+## to the top of the section in the yard.
+##
 ## The quays: on one side a plate shop, whose upper floor has a gangway to the
 ## passenger deck; on the other a yard with a section of the next ship. A tunnel
 ## runs from the floor of the dock to a pump house behind each base.
@@ -342,9 +345,11 @@ func _sun_deck() -> void:
 	overhead = false
 	fill(-29.4, -28.4, BRIDGE, BRIDGE + 1.05, -2.6, 1.0, "oak")
 	fill(-25.4, -24.4, BRIDGE, BRIDGE + 1.05, -1.0, 0.8, "oak")
-	# Its stairs, up from the middle of the deck.
+	# A ladder from the middle of the deck to a landing by its door.
 	fill(-21.4, -19.6, BRIDGE - 0.3, BRIDGE, 2.0, 4.6, "deck")
-	flight(Vector3(-20.5, SUN, -3.3), Vector3(-20.5, BRIDGE, 2.0), 1.8, "steel", "ship")
+	fill(-19.9, -19.6, SUN, BRIDGE - 0.3, 4.3, 4.6, "ship")
+	rail_x(2.06, -21.4, -19.6, BRIDGE, "ship", [[-20.5, 1.0]])
+	ladder(Vector3(-20.5, SUN, 1.92), BRIDGE, Vector3.FORWARD, "steel")
 	rail_x(4.54, -21.4, -19.6, BRIDGE, "ship")
 	rail_z(-19.54, 2.0, 4.6, BRIDGE, "ship")
 
@@ -406,26 +411,24 @@ func _gangways() -> void:
 # ------------------------------------------------------------------ the crane
 
 func _gantry_crane() -> void:
-	# It stands astride the dock at x = 0. Stairs go up inside its legs.
+	# It stands astride the dock at x = 0. Two ladders go up inside its legs, with
+	# a platform halfway.
 	twin = ALONE
 	fill(-1.4, 1.4, CRANE - 0.2, CRANE, -20.0, 20.0, "steel")
 	twin = TURNED
-	rail_z(-1.34, -18.2, 18.2, CRANE, "crane", [], 1.05)
-	# The girders end at the stairs, which would otherwise run into them.
+	rail_z(-1.34, -20.0, 20.0, CRANE, "crane", [], 1.05)
 	fill(-2.25, -1.55, CRANE - 1.6, CRANE - 0.1, -18.3, 18.3, "crane")
-	stairwell(Vector3(-1.25, 0, 20), [0.0, 4.25, 8.5, 12.75, CRANE], 6.4, 2.25, 2.5, 1, "steel", "crane", 1.8)
-	var x0 := -2.5
-	var x1 := 2.5
-	for i in range(1, 5):
-		var level := i * 4.25
-		var far := i % 2 == 1
-		var from := 26.4 if far else 18.2
-		rail_z(x0 + 0.02, from, from + 1.8, level, "crane")
-		rail_z(x1 - 0.02, from, from + 1.8, level, "crane")
-		if i < 4:
-			rail_x(28.14 if far else 18.26, x0, x1, level, "crane")
-	rail_x(18.26, 1.4, x1, CRANE, "crane")
-	rail_x(18.26, x0, -1.4, CRANE, "crane")
+	rail_x(19.94, -1.4, 1.4, CRANE, "crane", [[0.0, 1.0]], 1.05)
+	const REST := 8.5
+	fill(-1.5, 1.5, REST - 0.2, REST, 19.9, 23.2, "steel")
+	rail_x(19.96, -1.5, 1.5, REST, "crane")
+	rail_x(23.14, -1.5, 1.5, REST, "crane", [[0.0, 1.0]])
+	for x: float in [-1.44, 1.44]:
+		rail_z(x, 19.9, 23.2, REST, "crane")
+		fill(x - 0.1, x + 0.1, 0, REST - 0.2, 22.96, 23.16, "crane")
+		fill(x - 0.1, x + 0.1, 0, REST - 0.2, 19.94, 20.14, "crane")
+	ladder(Vector3(0, 0, 23.28), REST, Vector3.BACK, "steel")
+	ladder(Vector3(0, REST, 20.08), CRANE, Vector3.BACK, "steel")
 	# Legs and bracing.
 	for x: float in [-3.4, 3.4]:
 		for z: float in [18.0, 29.0]:
@@ -514,8 +517,8 @@ func _yard() -> void:
 	rail_x(-37.1, -36, -22, 3.8, "crane")
 	rail_x(-26.9, -36, -22, 3.8, "crane")
 	rail_z(-22.06, -37, -27, 3.8, "crane")
-	rail_z(-35.94, -37, -27, 3.8, "crane", [[-29.0, 2.3]])
-	flight(Vector3(-42.4, 0, -29.0), Vector3(-36, 3.8, -29.0), 2.2, "steel", "crane")
+	rail_z(-35.94, -37, -27, 3.8, "crane", [[-30.0, 1.0]])
+	ladder(Vector3(-36.08, 0, -30.0), 3.8, Vector3.LEFT, "steel")
 	# A propeller to be fitted, an anchor and its chain, stacks of plate.
 	fill(-17.4, -16.8, 0.2, 4.6, -31.5, -30.5, "brass")
 	fill(-17.4, -16.8, 1.9, 2.9, -33.2, -28.8, "brass")

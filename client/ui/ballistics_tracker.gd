@@ -82,7 +82,7 @@ func _draw_rings() -> void:
 		var head := p.pos + Vector3(0.0, Hitbox.head_y(p.crouch_t), 0.0)
 		if cam.is_position_behind(head) or not _in_view(p, eye):
 			continue
-		var aim := aim_point(def, eye, head, p.vel, p.flags & (PlayerState.F_ON_FLOOR | PlayerState.F_MANTLING) == 0)
+		var aim := aim_point(def, eye, head, p.vel, p.flags & (PlayerState.F_ON_FLOOR | PlayerState.F_MANTLING | PlayerState.F_CLIMBING) == 0)
 		# The bullet leaves from the eye the game reckons with; the camera
 		# glides between two of those. Only the direction matters.
 		var at := to_pixels * cam.unproject_position(cam.global_position + (aim - eye))

@@ -133,6 +133,7 @@ func _ready() -> void:
 	map = MapDB.instantiate(map_name)
 	add_child(map)
 	probe = MoveProbe.new()
+	probe.ladders = map.ladders
 	add_child(probe)
 
 	transport = NetTransport.new()
@@ -270,7 +271,7 @@ func _sim(p: ServerPlayer, cmd: InputCmd) -> void:
 		_broadcast(w.data_array, false, p.peer)
 		var used := WeaponDB.get_def(_shots[0].weapon, _shots[0].mods)
 		_alert_bots(p, used.suppressed or used.is_melee())
-	if p.state.alive and not p.state.on_floor and not map.panes.is_empty():
+	if p.state.alive and not p.state.on_floor and not p.state.climbing and not map.panes.is_empty():
 		# Diving or vaulting through a window takes the glass with it.
 		for pane in probe.glass_around(p.state.pos):
 			_shatter(pane, pane.nearest(p.state.pos + Vector3(0.0, 0.6, 0.0)), p.state.vel)
@@ -887,6 +888,7 @@ func _change_map(to: String) -> void:
 	map.free()
 	map = MapDB.instantiate(map_name)
 	add_child(map)
+	probe.ladders = map.ladders
 	var w := Protocol.writer(Protocol.S_MAP)
 	w.put_utf8_string(map_name)
 	w.put_u8(MAP_LOAD_SECONDS)

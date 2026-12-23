@@ -7,7 +7,8 @@ extends KitMap
 ##
 ##   9 m     a platform in the crown, with a bridge to a balcony under the roof
 ##   4.5 m   the canopy walk: along all four walls, out to the tree on two
-##           bridges, and out of the building over the avenue to either base
+##           bridges, and out of the building over the avenue to either base.
+##           A ladder on either side of the tree goes on up
 ##   0 m     paths between the beds
 ##  -3.4 m   the boiler room, at the end of a tunnel from each base
 ##
@@ -274,20 +275,20 @@ func _canopy_walk() -> void:
 	fill(-15.2, -6.0, WALK - 0.25, WALK, -1.2, 1.2, "deck")
 	for z: float in [-1.14, 1.14]:
 		rail_x(z, -15.1, -6.0, WALK, "iron")
-	# Two rings round the trunk, and stairs between them.
+	# Two rings round the trunk, and a ladder between them from a bay in the lower.
 	twin = ALONE
 	for y: float in [WALK, CROWN]:
 		slab(-6, 6, -4, 4, y, "deck", 0.25, [[-1.5, 1.5, -1.5, 1.5]])
 	twin = TURNED
-	fill(-6.0, -3.75, WALK - 0.25, WALK, 4.0, 6.3, "deck")
-	rail_x(3.94, -3.75, 6.0, WALK, "iron")
-	rail_z(-5.94, -3.9, 6.3, WALK, "iron", [[0.0, 2.3]])
-	rail_x(6.24, -5.9, -3.75, WALK, "iron")
-	flight(Vector3(-3.75, WALK, 5.25), Vector3(3.75, CROWN, 5.25), 1.9, "green_iron", "iron")
-	fill(3.75, 6.0, CROWN - 0.25, CROWN, 4.0, 6.3, "deck")
-	rail_x(6.24, 3.75, 5.9, CROWN, "iron")
-	rail_z(5.94, -12.2, 6.3, CROWN, "iron")
-	rail_x(3.94, -3.9, 3.75, CROWN, "iron")
+	fill(0.4, 4.4, WALK - 0.25, WALK, 4.0, 6.4, "deck")
+	rail_x(3.94, -5.9, 5.9, WALK, "iron", [[1.65, 2.5]])
+	rail_z(-5.94, -4.0, 4.0, WALK, "iron", [[0.0, 2.3]])
+	rail_x(6.34, 0.4, 4.4, WALK, "iron")
+	for x: float in [0.46, 4.34]:
+		rail_z(x, 4.0, 6.28, WALK, "iron")
+	ladder(Vector3(3.4, WALK, 4.08), CROWN, Vector3.BACK, "green_iron")
+	rail_z(5.94, -12.2, 4.0, CROWN, "iron")
+	rail_x(3.94, -3.9, 5.88, CROWN, "iron", [[3.4, 1.0]])
 	# From the upper one to a balcony under the eaves.
 	fill(-6.0, -3.9, CROWN - 0.25, CROWN, 4.0, 12.2, "deck")
 	rail_z(-3.96, 4.0, 12.2, CROWN, "iron")

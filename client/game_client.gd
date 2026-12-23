@@ -34,6 +34,7 @@ const HEARD_LANDING := PlayerMotor.JUMP_SPEED + 0.5
 const STEP_LENGTH := 2.3
 ## The same crawling.
 const CRAWL_LENGTH := 0.8
+const CLIMB_LENGTH := 0.9 ## three rungs
 ## How much of a gun's kick is left lying down.
 const PRONE_KICK := 0.7
 ## Ticks to keep asking for room to lie down in before giving up.
@@ -325,10 +326,16 @@ func _process(delta: float) -> void:
 				p.death_from = Vector3.INF
 				p.death_drop = 0
 			p.model.set_weapon(p.weapon, p.mods_for(p.weapon))
+			if p.flags & PlayerState.F_CLIMBING != 0:
+				var ladder := probe.ladder_at(p.pos)
+				if ladder != null:
+					p.model.rungs = -ladder.out
 			p.model.apply(delta, p.pos, p.vel, p.yaw, p.pitch, p.flags, p.crouch_t, p.alive, p.lie_tilt)
 			if p.alive and p.step_distance > FOOTFALL:
 				p.step_distance = 0.0
-				if p.flags & PlayerState.F_CROUCHED == 0:
+				if p.flags & PlayerState.F_CLIMBING != 0:
+					sfx.play_at("rung", p.pos, -7.0, randf_range(0.9, 1.1))
+				elif p.flags & PlayerState.F_CROUCHED == 0:
 					sfx.play_at(sfx.step_name(), p.pos, -4.0, randf_range(0.9, 1.1))
 		else:
 			p.model.visible = false
@@ -636,7 +643,7 @@ func _after_tick(cmd: InputCmd) -> void:
 	if not st.alive:
 		return
 	stat_distance += Vector2(st.pos.x - prev.pos.x, st.pos.z - prev.pos.z).length()
-	if not st.on_floor and not map.panes.is_empty():
+	if not st.on_floor and not st.climbing and not map.panes.is_empty():
 		for pane in probe.glass_around(st.pos):
 			shatter(pane.index, pane.nearest(st.pos + Vector3(0.0, 0.6, 0.0)), st.vel)
 
@@ -707,6 +714,10 @@ func _after_tick(cmd: InputCmd) -> void:
 		steps += Vector2(st.pos.x - prev.pos.x, st.pos.z - prev.pos.z).length() / (CRAWL_LENGTH if st.prone else STEP_LENGTH)
 		if roundf(steps) > roundf(prev_steps):
 			sfx.play(sfx.step_name(), -20.0 if st.prone else (-14.0 if st.crouched else -6.0), randf_range(0.92, 1.08))
+	elif st.climbing:
+		steps += absf(st.pos.y - prev.pos.y) / CLIMB_LENGTH
+		if roundf(steps) > roundf(prev_steps):
+			sfx.play("rung", -9.0, randf_range(0.92, 1.08))
 
 	# Down as asked, or no room for it?
 	if cmd.buttons & InputCmd.PRONE != 0 and not st.prone and st.on_floor and st.mantle_left <= 0.0:
@@ -865,6 +876,7 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 	add_child(map)
 	_light_map()
 	probe = MoveProbe.new()
+	probe.ladders = map.ladders
 	add_child(probe)
 	sfx = Sfx.new()
 	add_child(sfx)
@@ -960,6 +972,7 @@ func _on_map(to: String, seconds: int) -> void:
 	map = MapDB.instantiate(map_name)
 	map.for_bots = false
 	add_child(map)
+	probe.ladders = map.ladders
 	_light_map()
 	stat_maps += 1
 	if hud:
@@ -1159,7 +1172,7 @@ func _on_snapshot(r: StreamPeerBuffer) -> void:
 	var n := r.get_u8()
 	for i in n:
 		var pid := r.get_u8()
-		var flags := r.get_u8()
+		var flags := r.get_u16()
 		var pos := Protocol.get_v3(r)
 		var vx := r.get_16() / 100.0
 		var vy := r.get_16() / 100.0

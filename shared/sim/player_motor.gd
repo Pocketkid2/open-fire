@@ -1,7 +1,7 @@
 class_name PlayerMotor
 extends RefCounted
-## Player movement: walk, sprint, crouch, lie down, slide, jump, step-up, vault
-## and mantle.
+## Player movement: walk, sprint, crouch, lie down, slide, jump, step-up, vault,
+## mantle and climb ladders.
 ##
 ## step() is a pure function of (state, input, static world). The client runs it
 ## to predict, the server runs it for the truth, and the client re-runs it to
@@ -93,6 +93,20 @@ const VAULT_FALL := 2.0 ## downward speed on the way off the far side
 ## and at a run.
 const VAULT_LIFT_SLOW := 0.2
 const VAULT_LIFT_FAST := 0.14
+
+# Ladders. Towards the rungs is up and away from them is down, whichever way you
+# look, so that walking on over the edge at the top climbs down.
+const CLIMB_SPEED := 3.2
+## With sprint, up and down. The gun is lowered for it, as it is for a run.
+const CLIMB_FAST_UP := 5.0
+const CLIMB_FAST_DOWN := 7.0
+## Moving this much sideways goes off the side of the ladder, at this speed.
+const CLIMB_ASIDE := 0.8
+const CLIMB_ASIDE_SPEED := 2.2
+const CLIMB_SETTLE := 8.0 ## how hard one is pulled to the middle of it
+const CLIMB_GRAB := 0.12 ## further off than STAND_OFF by up to this much, it can be taken hold of
+const CLIMB_STEP_OFF := 0.6 ## with the feet this far under the floor, up is onto it
+const CLIMB_PUSH_OFF := Vector2(3.0, 2.0) ## what a jump gives: away from it, and up
 
 const LEDGE_NONE := 0
 const LEDGE_VAULT := 1
@@ -190,6 +204,9 @@ static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, sp
 	var low := 2.0 if st.prone else (1.0 if st.crouched else 0.0)
 	st.crouch_t = move_toward(st.crouch_t, low, (PRONE_RATE if maxf(st.crouch_t, low) > 1.0 and st.crouch_t >= 1.0 else CROUCH_RATE) * dt)
 
+	if not probe.ladders.is_empty() and _step_ladder(st, cmd, wish, pressed, grounded, want_crouch, probe, dt, speed_mult):
+		return
+
 	# --- sprint
 	# Holding a grenade back is no reason to slow down, whichever key does it.
 	var busy := cmd.buttons & (InputCmd.FIRE | InputCmd.AIM) != 0 and st.slot != PlayerState.SLOT_GRENADE
@@ -278,6 +295,70 @@ static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, sp
 					_try_mantle(st, fwd, probe)
 			elif st.vel.y > LEDGE_CATCH_FALL:
 				_try_ledge(st, wish_dir, probe, 0.3, 0.05, LEDGE_CATCH, vh)
+
+
+## Take hold of a ladder within reach, or go on climbing the one in hand. False if
+## there is nothing to climb, or this tick is where it ends; then it is an
+## ordinary step.
+static func _step_ladder(st: PlayerState, cmd: InputCmd, wish: Vector3, pressed: int, grounded: bool, want_crouch: bool, probe: MoveProbe, dt: float, speed_mult: float) -> bool:
+	var ladder := probe.ladder_at(st.pos)
+	if ladder == null or want_crouch or st.prone:
+		st.climbing = false
+		return false
+	var rel := st.pos - ladder.foot
+	var side := ladder.side()
+	var off := rel.dot(ladder.out)
+	var aside := rel.dot(side)
+	var up := -wish.dot(ladder.out)
+	var sprint := cmd.buttons & InputCmd.SPRINT != 0
+	if not st.climbing:
+		var leaving := st.vel.dot(ladder.out)
+		var ahead := -(Basis(Vector3.UP, st.yaw).z)
+		if up > 0.5 and off <= Ladder.STAND_OFF + CLIMB_GRAB and absf(aside) < 0.55 and leaving < 0.5 \
+				and ahead.dot(ladder.out) < -0.2 and st.pos.y < ladder.top - 0.25:
+			st.climbing = true # walked or jumped into it
+		elif not grounded and not sprint and leaving > 0.3 and st.vel.y <= 0.0 and off > 0.0 \
+				and st.pos.y > ladder.top - 0.9 and st.pos.y < ladder.top + 0.1:
+			st.climbing = true # walked off the floor above
+		else:
+			return false
+		st.sliding = false
+	elif grounded and up < 0.1:
+		st.climbing = false # back on the ground
+		return false
+	if pressed & InputCmd.JUMP != 0:
+		st.climbing = false
+		st.on_floor = false
+		st.vel = ladder.out * CLIMB_PUSH_OFF.x + Vector3(0.0, CLIMB_PUSH_OFF.y, 0.0)
+		return true
+
+	# --- the last bit is a climb onto the floor
+	if up > 0.3 and st.pos.y >= ladder.top - CLIMB_STEP_OFF:
+		if _try_ledge(st, -ladder.out, probe, LEDGE_REACH, 0.02, LEDGE_MAX, Vector3.ZERO):
+			st.climbing = false
+			_step_vault(st, dt, sprint)
+			return true
+
+	var busy := cmd.buttons & (InputCmd.FIRE | InputCmd.AIM) != 0 and st.slot != PlayerState.SLOT_GRENADE
+	st.sprinting = sprint and absf(up) > 0.3 and not busy and not st.crouched
+	st.sprint_t = move_toward(st.sprint_t, 1.0 if st.sprinting else 0.0, dt / (SPRINT_IN if st.sprinting else SPRINT_OUT))
+	var speed := CLIMB_SPEED
+	if st.sprinting:
+		speed = CLIMB_FAST_UP if up > 0.0 else CLIMB_FAST_DOWN
+	# Not quite straight at it is as good as straight.
+	var v := Vector3(0.0, clampf(up * 1.5, -1.0, 1.0) * speed * speed_mult, 0.0)
+	v.y = minf(v.y, maxf(ladder.top - st.pos.y, 0.0) / dt)
+	var over := wish.dot(side)
+	if absf(over) > CLIMB_ASIDE:
+		v = side * signf(over) * CLIMB_ASIDE_SPEED
+	else:
+		v += side * clampf(-aside * CLIMB_SETTLE, -2.0, 2.0)
+	v += ladder.out * clampf((Ladder.STAND_OFF - off) * CLIMB_SETTLE, -2.0, 2.0)
+	_slide_move(st.pos, v, dt, st.hull(), probe, false)
+	st.pos = _out_pos
+	st.vel = _out_vel
+	st.on_floor = false
+	return true
 
 
 ## How much of a body lying at `pos` with its legs towards `back` (level, one

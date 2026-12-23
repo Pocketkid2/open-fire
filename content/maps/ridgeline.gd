@@ -8,7 +8,8 @@ extends BlockoutMap
 ##   north   the hamlet: a street of houses, an inn and a chapel
 ##   centre  the ridge: three terraces up to a crest with a ruined watchtower
 ##           and a radio mast, cut through by the gorge of a dry river
-##   south   the farm: a big barn, farmhouses, pens and walled fields
+##   south   the farm: a big barn with a ladder to the hayloft, farmhouses, pens
+##           and walled fields
 ##
 ## Ways across: the lane through the hamlet, over the ridge by its dirt paths,
 ## along the riverbed and through the gorge under the stone bridge, and the farm
@@ -101,6 +102,12 @@ func ramp(bottom: Vector3, top: Vector3, width: float, color: String, thickness 
 	super.ramp(bottom, top, width, color, thickness)
 	if mirror and (absf(bottom.x) > 0.001 or absf(top.x) > 0.001):
 		super.ramp(Vector3(-bottom.x, bottom.y, bottom.z), Vector3(-top.x, top.y, top.z), width, MIRROR_COLOR.get(color, color), thickness)
+
+
+func ladder(foot: Vector3, top: float, out: Vector3, color: String, wall := 0.0) -> void:
+	super.ladder(foot, top, out, color, wall)
+	if mirror and absf(foot.x) > 0.001:
+		super.ladder(Vector3(-foot.x, foot.y, foot.z), top, Vector3(-out.x, 0.0, out.z), MIRROR_COLOR.get(color, color), wall)
 
 
 func window(center: Vector3, size: Vector3) -> void:
@@ -604,7 +611,7 @@ func _farm() -> void:
 
 func _barn() -> void:
 	# x -11..11, z -90..-76. Wagon doors in both ends make it a way through; a
-	# ramp climbs to a hayloft along the back wall with a window at each end.
+	# ladder climbs to a hayloft along the back wall with a window at each end.
 	mirror = false
 	box(Vector3(0, 0.03, -83), Vector3(22, 0.06, 14), "earth")
 	_wall(Vector2(-11, -76), Vector2(11, -76), 0, 6, "barn", [[5, 1.8, 1.0, 2.2], [11, 2.6, 0, 2.8], [17, 1.8, 1.0, 2.2]])
@@ -612,11 +619,11 @@ func _barn() -> void:
 	for sx: float in [-11.0, 11.0]:
 		_wall(Vector2(sx, -90), Vector2(sx, -76), 0, 6, "barn", [[2, 1.8, 4.1, 5.3], [8.5, 5.0, 0, 4.0]])
 	box(Vector3(0, 3.05, -88), Vector3(22, 0.3, 4), "wood")
-	ramp(Vector3(0, 0, -80.4), Vector3(0, 3.2, -86), 2.6, "wood")
+	ladder(Vector3(0, 0, -85.92), 3.2, Vector3.BACK, "wood")
 	box(Vector3(0, 6.1, -83), Vector3(22, 0.2, 14), "wood")
 	_gable_roof(-11, 11, -90, -76, 6.2, 3.0, "slate", "barn")
 	mirror = true
-	box(Vector3(-6.2, 3.7, -86.05), Vector3(9.6, 1.0, 0.12), "wood")
+	box(Vector3(-5.75, 3.7, -86.06), Vector3(10.5, 1.0, 0.12), "wood")
 	_hay(-7.5, -78.5, 0)
 	_haystack(-4.5, -84.5, 90)
 	box(Vector3(-5, 3.75, -88.6), Vector3(2.4, 1.1, 1.4), "hay")

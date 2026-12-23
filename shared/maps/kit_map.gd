@@ -58,6 +58,12 @@ func stairs(bottom: Vector3, top: Vector3, width: float, color: String, thicknes
 		super(_other(bottom), _other(top), width, twin_colors.get(color, color), thickness)
 
 
+func ladder(foot: Vector3, top: float, out: Vector3, color: String, wall := 0.0) -> void:
+	super(foot, top, out, color, wall)
+	if twin != ALONE:
+		super(_other(foot), top, _other(out), twin_colors.get(color, color), wall)
+
+
 func window(center: Vector3, size: Vector3) -> void:
 	super(center, size)
 	if twin != ALONE and not _other(center).is_equal_approx(center):

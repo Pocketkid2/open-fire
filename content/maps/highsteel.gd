@@ -13,9 +13,9 @@ extends KitMap
 ##   -4 m   the basement, open to an excavation pit on each side
 ##
 ## Up and down: a stairwell in the west and in the east of the tower, a scaffold
-## along each long side, and a stair tower by each crane, from whose top the jib
-## leads straight on to the top deck. The two lift shafts in the core are the
-## quick way down: there is no lift.
+## with a ladder along each long side, and two ladders up each crane, from whose
+## top the jib leads straight on to the top deck. The two lift shafts in the core
+## are the quick way down: there is no lift.
 
 const BASEMENT := -4.0
 const FLOORS := [4.0, 8.0, 12.0, 16.0]
@@ -123,8 +123,8 @@ func _pit() -> void:
 	fill(-40.4, -40, BASEMENT - 0.4, -0.4, -12.4, -6.6, "pile")
 	for x: float in [-25.0, -21.0, -17.0]:
 		fill(x - 0.2, x + 0.2, BASEMENT, -0.4, -12, -11.8, "steel")
-	# Stairs out of it on the north side, and the gangway over it.
-	flight(Vector3(-21, BASEMENT, 2.9), Vector3(-28, 0, 2.9), 1.8, "scaffold", "rail", [-1])
+	# A ladder out of it on the west side, and the gangway over it.
+	ladder(Vector3(-27.86, BASEMENT, 2.2), 0, Vector3.RIGHT, "scaffold", 0.14)
 	fill(-28.1, -13.9, -0.25, 0.0, -2.4, 0, "plank")
 	rail_x(0.06, -28, -14, 0, "rail")
 	rail_x(-2.46, -28, -14, 0, "rail")
@@ -132,7 +132,7 @@ func _pit() -> void:
 	# Rails round the edge.
 	rail_x(-12.1, -40, -14, 0, "rail")
 	rail_x(-6.9, -40, -28, 0, "rail")
-	rail_z(-28.1, -6.9, 4.1, 0, "rail", [[-1.2, 2.4], [2.9, 2.0]])
+	rail_z(-28.1, -6.9, 4.1, 0, "rail", [[-1.2, 2.4], [2.2, 1.0]])
 	rail_x(4.1, -28, -14.4, 0, "rail")
 	# Work going on down there.
 	fill(-25.6, -23.2, BASEMENT, BASEMENT + 1.2, -5.4, -3.8, "block")
@@ -309,15 +309,15 @@ func _top_deck() -> void:
 
 func _scaffold() -> void:
 	# Along the eastern half of the north side, a board to every floor, with
-	# stairs from the ground to the first of them and netting outside.
+	# a ladder from the ground to the first of them and netting outside.
 	for level: float in FLOORS:
 		fill(0, HX, level - 0.15, level, 12, 14.2, "plank")
 		rail_x(14.14, 0, HX, level, "scaffold", [], 1.0, 0.08)
 		rail_z(0.04, 12, 14.2, level, "scaffold", [], 1.0, 0.08)
-		rail_z(HX - 0.04, 12, 14.2, level, "scaffold", [[13.1, 1.9]] if level == 4.0 else [], 1.0, 0.08)
+		rail_z(HX - 0.04, 12, 14.2, level, "scaffold", [[13.1, 1.0]] if level == 4.0 else [], 1.0, 0.08)
 	for x: float in [0.1, 4.7, 9.3, 13.9]:
 		fill(x - 0.07, x + 0.07, 0, TOP + 1.0, 14.2, 14.34, "scaffold")
-	flight(Vector3(20.4, 0, 13.1), Vector3(14.0, 4.0, 13.1), 1.8, "scaffold", "rail")
+	ladder(Vector3(14.08, 0, 13.1), 4.0, Vector3.RIGHT, "scaffold")
 	overhead = true
 	fill(4.8, 9.2, 5.6, 7.6, 14.34, 14.4, "net")
 	fill(9.4, 13.8, 9.4, 11.6, 14.34, 14.4, "net")
@@ -350,8 +350,8 @@ func _crane() -> void:
 	for i in 6:
 		var from := 13.4 + i * 3.0
 		for side: float in [-1.5, 1.5]:
-			if i == 4 and side < 0.0:
-				continue # where one comes over from the stair tower
+			if i == 5 and side < 0.0:
+				continue # where the ladder comes up
 			strut(Vector3(x + side, 17.0, from), Vector3(x, 20.0, from + 1.5), 0.1, "crane")
 			strut(Vector3(x + side, 17.0, from + 3.0), Vector3(x, 20.0, from + 1.5), 0.1, "crane")
 	strut(Vector3(x, 20.2, 12.0), Vector3(x, 25.6, z), 0.12, "scaffold")
@@ -365,26 +365,22 @@ func _crane() -> void:
 	# The walkway along the jib, with a few things to hide behind.
 	fill(x - 1.5, x + 1.5, TOP - 0.2, TOP, 12, z - 1.4, "scaffold")
 	rail_z(x + 1.44, 12, z - 1.4, TOP, "crane")
-	rail_z(x - 1.44, 12, z - 1.4, TOP, "crane", [[z - 4.75, 2.1]])
+	rail_z(x - 1.44, 12, z - 1.4, TOP, "crane", [[z - 2.6, 1.0]])
 	rail_x(z - 1.46, x - 1.5, x + 1.5, TOP, "crane")
 	fill(x - 1.38, x - 0.4, TOP, TOP + 1.3, 17.0, 17.8, "crane")
 	fill(x + 0.4, x + 1.38, TOP, TOP + 1.3, 23.0, 23.8, "crane")
-	# The stair tower beside the mast, x -16.8..-12.1.
-	var x0 := -16.8
-	var x1 := -12.1
-	stairwell(Vector3(-15.6, 0, z - 4.0), [0.0] + FLOORS, 6.0, 2.1, 2.35, 1, "scaffold", "rail", 1.8)
-	fill(x1, x - 1.5, TOP - 0.2, TOP, z - 5.8, z - 4.0, "scaffold")
-	for level: float in FLOORS:
-		var far := int(level) % 8 == 4
-		var from := z + 2.0 if far else z - 5.8
-		rail_z(x0 - 0.04, from, from + 1.8, level, "rail")
-		rail_x(from + (1.74 if far else 0.06), x0 - 0.1, x1 if level < TOP else x - 1.5, level, "rail")
-		if level < TOP:
-			rail_z(x1 - 0.02, from, from + 1.8, level, "rail")
-	rail_x(z - 3.94, x1, x - 1.5, TOP, "rail")
-	for px: float in [x0, x1]:
-		for pz: float in [z - 5.7, z + 3.7]:
-			fill(px - 0.08, px + 0.08, 0, TOP - 0.2, pz - 0.08, pz + 0.08, "scaffold")
+	# Two ladders on the west side, with a platform halfway tied to the mast.
+	const REST := 8.0
+	fill(x - 4.6, x - 1.5, REST - 0.2, REST, z - 4.1, z - 1.1, "scaffold")
+	rail_x(z - 4.04, x - 4.6, x - 1.5, REST, "rail")
+	rail_x(z - 1.16, x - 4.6, x - 1.5, REST, "rail")
+	rail_z(x - 1.56, z - 4.1, z - 1.1, REST, "rail")
+	rail_z(x - 4.54, z - 4.1, z - 1.1, REST, "rail", [[z - 2.6, 1.0]])
+	for pz: float in [z - 3.98, z - 1.22]:
+		fill(x - 4.56, x - 4.4, 0, REST - 0.2, pz - 0.08, pz + 0.08, "scaffold")
+		fill(x - 1.72, x - 1.56, 0, TOP - 0.2, pz - 0.08, pz + 0.08, "scaffold")
+	ladder(Vector3(x - 4.68, 0, z - 2.6), REST, Vector3.LEFT, "scaffold")
+	ladder(Vector3(x - 1.7, REST, z - 2.6), TOP, Vector3.LEFT, "scaffold")
 
 
 # ------------------------------------------------------------------ the site
