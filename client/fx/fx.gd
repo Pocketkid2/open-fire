@@ -28,7 +28,7 @@ var _marks: Array[MeshInstance3D] = []
 var _mark_i := 0
 var _tracer_mat: StandardMaterial3D
 var _enabled := true
-var _blasts: Array = [] # [fireball, its material, debris, smoke, scorch, age]
+var _blasts: Array = [] # [fireball, its material, debris, smoke, scorch, age, size, white]
 var _blast_i := 0
 var _shatters: Array = [] # [MultiMeshInstance3D, its material, age]
 var _shatter_i := 0
@@ -183,12 +183,27 @@ func _build_blasts() -> void:
 		scorch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		scorch.visible = false
 		add_child(scorch)
-		_blasts.append([fireball, fire_mat, debris, smoke, scorch, 99.0])
+		_blasts.append([fireball, fire_mat, debris, smoke, scorch, 99.0, 1.0, false])
 
 
 ## A grenade going off at `at`: fireball, debris, smoke and a scorch mark on
-## whatever floor is just below.
-func explosion(at: Vector3) -> void:
+## whatever floor is just below. `size` is 1 for the frag grenade's.
+func explosion(at: Vector3, size := 1.0) -> void:
+	_burst(at, size, false)
+
+
+## One that only makes light: a white ball of it, no debris, nothing burnt.
+func flash(at: Vector3) -> void:
+	_burst(at, 0.6, true)
+
+
+## The smoke or the fire one leaves behind.
+func zone(z: Zone) -> void:
+	if _enabled:
+		add_child(ZoneLook.new(client, z))
+
+
+func _burst(at: Vector3, size: float, white: bool) -> void:
 	if not _enabled:
 		return
 	var blast: Array = _blasts[_blast_i]
@@ -199,12 +214,20 @@ func explosion(at: Vector3) -> void:
 	fireball.scale = Vector3.ONE * 0.4
 	fireball.visible = true
 	blast[5] = 0.0
+	blast[6] = size
+	blast[7] = white
 	for k in [2, 3]:
+		if white and k == 2:
+			continue
 		var parts: CPUParticles3D = blast[k]
 		parts.global_position = centre
+		parts.scale = Vector3.ONE * size
 		parts.restart()
 		parts.emitting = true
 	var scorch: MeshInstance3D = blast[4]
+	if white:
+		scorch.visible = false
+		return
 	var floor_hit := client.probe.ray(at + Vector3(0.0, 0.3, 0.0), at + Vector3(0.0, -0.9, 0.0)) if client and client.probe else {}
 	scorch.visible = not floor_hit.is_empty()
 	if scorch.visible:
@@ -225,9 +248,9 @@ func _step_blasts(delta: float) -> void:
 		var u := clampf(age / BLAST_FLASH, 0.0, 1.0)
 		fireball.visible = u < 1.0
 		# Out fast, then thinning to nothing.
-		fireball.scale = Vector3.ONE * lerpf(0.4, 3.0, 1.0 - (1.0 - u) * (1.0 - u))
+		fireball.scale = Vector3.ONE * lerpf(0.4, 3.0, 1.0 - (1.0 - u) * (1.0 - u)) * float(blast[6])
 		var mat: StandardMaterial3D = blast[1]
-		mat.albedo_color = Color(1.0, lerpf(0.85, 0.4, u), lerpf(0.55, 0.1, u), (1.0 - u) * 0.9)
+		mat.albedo_color = Color(1.0, 1.0, 1.0, 1.0 - u) if blast[7] else Color(1.0, lerpf(0.85, 0.4, u), lerpf(0.55, 0.1, u), (1.0 - u) * 0.9)
 
 
 func _build_shatters() -> void:
@@ -358,6 +381,7 @@ func _step_shatters(delta: float) -> void:
 func prewarm(at: Vector3) -> void:
 	if not _enabled:
 		return
+	_warm_zones(at)
 	explosion(at + Vector3(0.0, 0.6, 0.0))
 	_blasts[0][4].global_position = at + Vector3(0.0, -0.4, 0.0)
 	_blasts[0][4].visible = true
@@ -369,6 +393,21 @@ func prewarm(at: Vector3) -> void:
 	_marks[0].global_position = at + Vector3(0.4, 0.0, 0.0)
 	_marks[0].visible = true
 	puff(at + Vector3(-0.4, 0.0, 0.0), Vector3.UP, Color.WHITE)
+
+
+## A little of smoke and of fire, for as long as that takes.
+func _warm_zones(at: Vector3) -> void:
+	for smoke: bool in [true, false]:
+		var z := Zone.new()
+		z.smoke = smoke
+		z.weapon = WeaponDB.grenade_id
+		z.spots = PackedVector3Array([at + Vector3(0.9 if smoke else -0.9, 0.0, 0.0)])
+		z.sizes = PackedFloat32Array([0.2])
+		z.age = 40
+		var look := ZoneLook.new(client, z)
+		look.set_process(false)
+		add_child(look)
+		get_tree().create_timer(0.3).timeout.connect(look.queue_free)
 
 
 func end_prewarm() -> void:

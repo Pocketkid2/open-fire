@@ -1,7 +1,7 @@
 class_name Grenade
 extends RefCounted
 ## A thrown grenade: a small ball that falls, bounces and rolls until its fuse
-## runs out.
+## runs out. Some go off on the first thing they meet, or stick to it.
 ##
 ## The server owns each one and decides when and where it goes off and who is
 ## hurt. Clients are told when one is thrown and run this same code against
@@ -26,6 +26,11 @@ var resting := false
 var dud := false ## goes off without hurting anyone (its thrower has changed sides)
 ## Speed into a surface on the last step(), for the clink. 0 when it hit nothing.
 var bounced := 0.0
+## The player it is stuck to, or -1, and where on them, as seen from their feet
+## facing the way they do.
+var host := -1
+var hold := Vector3.ZERO
+var _contact := 0
 
 
 ## The grenade `ev` lets go of. `carrier_vel` is how its thrower was moving.
@@ -36,6 +41,7 @@ static func thrown(ev: ShotEvent, carrier_vel: Vector3, probe: MoveProbe, p_id: 
 	g.owner = p_owner
 	g.team = p_team
 	g.weapon = ev.weapon
+	g._contact = def.contact
 	# From the hand, a little ahead of the eye, unless a wall is in the way.
 	g.pos = ev.origin + ev.dir * 0.35 + Vector3(0.0, -0.1, 0.0)
 	if not probe.ray(ev.origin, g.pos + ev.dir * (RADIUS * 2.0)).is_empty():
@@ -69,6 +75,10 @@ func step(probe: MoveProbe, dt: float) -> void:
 	var into := -vel.dot(n)
 	if into <= 0.0:
 		return
+	if _contact != WeaponDef.CONTACT_BOUNCES:
+		bounced = into
+		meet(pos)
+		return
 	var along := vel + n * into
 	if into > 1.0:
 		# A real bounce.
@@ -80,6 +90,51 @@ func step(probe: MoveProbe, dt: float) -> void:
 		if n.y > 0.6 and vel.length_squared() < 0.25:
 			vel = Vector3.ZERO
 			resting = true
+
+
+## It meets something at `at`, and is not one to bounce off it.
+func meet(at: Vector3) -> void:
+	pos = at
+	vel = Vector3.ZERO
+	resting = true
+	if _contact == WeaponDef.CONTACT_GOES_OFF:
+		fuse = 0
+
+
+## How far on its way from `from` to where it is now it runs into a player in
+## state `st`, or below 0 if it does not.
+func reaches(from: Vector3, st: PlayerState) -> float:
+	return Hitbox.test(st.pos, st.crouch_t, from, pos, st.yaw, st.lie_tilt) if from != pos else -1.0
+
+
+## Stuck to somebody, whose feet are at `feet`: it goes where they go.
+func ride(feet: Vector3, yaw: float) -> void:
+	pos = feet + Basis(Vector3.UP, yaw) * hold
+
+
+## Stick to a player it has just met.
+func stick_to(pid: int, feet: Vector3, yaw: float) -> void:
+	host = pid
+	hold = (pos - feet) * Basis(Vector3.UP, yaw)
+	resting = true
+
+
+## Whoever it was stuck to is gone.
+func fall_from(at: Vector3) -> void:
+	host = -1
+	pos = at
+	vel = Vector3.ZERO
+	resting = false
+
+
+## Seconds somebody looking along `yaw` and `pitch` from `eye` sees nothing after
+## a flash at `at`. Turning away helps, and so does distance.
+static func dazzle(def: WeaponDef, at: Vector3, eye: Vector3, yaw: float, pitch: float) -> float:
+	var to := at - eye
+	var d := to.length()
+	var ahead := DetRng.cone(yaw, pitch, 0.0, 0).dot(to / d) if d > 0.05 else 1.0
+	var seconds := def.lasts * (1.0 - smoothstep(def.range_near, def.range_far, d)) * lerpf(0.2, 1.0, smoothstep(-0.2, 0.65, ahead))
+	return seconds if seconds >= 0.25 else 0.0
 
 
 ## Damage to someone whose nearest point is `distance` metres from the blast.
@@ -103,6 +158,7 @@ static func read(r: StreamPeerBuffer) -> Grenade:
 	g.owner = r.get_u8()
 	g.team = r.get_u8()
 	g.weapon = r.get_u8()
+	g._contact = WeaponDB.get_def(g.weapon).contact
 	g.pos = PlayerState._get_v3(r)
 	g.vel = PlayerState._get_v3(r)
 	g.fuse = r.get_u16()

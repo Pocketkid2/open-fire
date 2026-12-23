@@ -87,6 +87,7 @@ var _suppressed := false
 var _melee := false
 var _frag := false # a grenade is what is in hand
 var _swing_t := 0.0
+var _chops := false
 var _throw_t := 0.0
 var _throw_right := false
 var _stab_t := 0.0
@@ -273,15 +274,20 @@ func muzzle_position() -> Vector3:
 	return global_position + Vector3(0.0, 1.3, 0.0)
 
 
-## A melee swing: the weapon arm sweeps across the body. With a gun in hand it
-## is the other arm, and the knife is in that.
-func swing() -> void:
+## A swing of the melee weapon `def`: the weapon arm sweeps across the body, or
+## comes down from above with something heavy. With a gun in hand it is the other
+## arm, and `def` is in that.
+func swing(def: WeaponDef) -> void:
+	_chops = def.blade >= WeaponDef.BLADE_HATCHET
 	if _melee:
 		_swing_t = SWING_TIME
 		return
 	_stab_t = STAB_TIME
-	if _knife == null:
-		_knife = GunBuilder.build(WeaponDB.get_def(WeaponDB.melee_id), true)
+	if _knife == null or _knife.get_meta("weapon") != def.id:
+		if _knife != null:
+			_knife.queue_free()
+		_knife = GunBuilder.build(def, true)
+		_knife.set_meta("weapon", def.id)
 		_knife.position = Vector3(0.0, -HAND_REACH, 0.0)
 		_knife.rotation.x = -PI * 0.5
 		_arms[0].add_child(_knife)
@@ -418,8 +424,9 @@ func apply(delta: float, pos: Vector3, vel: Vector3, yaw: float, pitch: float, f
 	_spine.rotation = Vector3(spine_lean, 0.0, 0.0)
 	_head.rotation.x = pitch * 0.5 - spine_lean - hips_lean
 	# A swing winds up to the right, then cuts across to the left.
+	# or up, and down.
 	var sweep := -0.6 * sin((1.0 - _swing_t / SWING_TIME) * TAU) if _swing_t > 0.0 else 0.0
-	_aim_pivot.rotation = Vector3(pitch - spine_lean - hips_lean, sweep, 0.0)
+	_aim_pivot.rotation = Vector3(pitch - spine_lean - hips_lean - (1.4 * sweep if _chops else 0.0), 0.0 if _chops else sweep, 0.0)
 	var carry := 0.0
 	if sprinting:
 		carry = 0.5 + sin(_phase * 2.0) * 0.06
@@ -467,6 +474,8 @@ func _pose_arms() -> void:
 		# Across from the left, then back to the gun.
 		var u := 1.0 - _stab_t / STAB_TIME
 		var cut := Vector3(-0.8, 0.0, -0.6).lerp(Vector3(0.55, -0.1, -0.85), smoothstep(0.0, 0.45, u))
+		if _chops:
+			cut = Vector3(-0.2, 0.85, -0.35).lerp(Vector3(0.15, -0.35, -1.0), smoothstep(0.0, 0.4, u))
 		cut = (Basis(Vector3.RIGHT, _aim_pivot.rotation.x) * cut).normalized()
 		var held := (gun * _support - left).normalized()
 		_point(0, left, left + cut.lerp(held, smoothstep(0.65, 1.0, u)) * HAND_REACH)

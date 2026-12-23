@@ -107,6 +107,7 @@ var total_kills := 0
 var total_shots := 0
 var total_hits := 0
 var total_thrown := 0
+var total_dazzled := 0
 var total_refused := 0
 var total_looted := 0
 var total_swapped := 0
@@ -171,6 +172,7 @@ func _physics_process(_delta: float) -> void:
 			p.record(tick)
 		_step_projectiles()
 		_step_grenades()
+		_step_zones()
 		_upkeep()
 		spotting.update()
 		if tick >= phase_end_tick or scores[0] >= score_limit or scores[1] >= score_limit:
@@ -303,7 +305,11 @@ func _spawn(p: ServerPlayer) -> void:
 	var primary_mods := p.want_primary_mods
 	var sidearm := p.want_sidearm
 	var sidearm_mods := p.want_sidearm_mods
+	var melee := p.want_melee
+	var nade := p.want_nade
 	if p.is_bot:
+		melee = WeaponDB.melees[rng.randi() % WeaponDB.melees.size()]
+		nade = WeaponDB.grenades[rng.randi() % WeaponDB.grenades.size()]
 		primary = WeaponDB.primaries[rng.randi() % WeaponDB.primaries.size()]
 		primary_mods = WeaponDB.random_mods(primary, rng)
 		sidearm = WeaponDB.sidearms[rng.randi() % WeaponDB.sidearms.size()]
@@ -317,11 +323,12 @@ func _spawn(p: ServerPlayer) -> void:
 	p.spawn_asked = false
 	p.entered = true
 	var spot := _pick_spawn(p.team)
-	PlayerSim.spawn(p.state, spot[0], spot[1], primary, sidearm, primary_mods, sidearm_mods)
+	PlayerSim.spawn(p.state, spot[0], spot[1], primary, sidearm, primary_mods, sidearm_mods, melee, nade)
 	p.hurt_by.clear()
+	p.dazzled_until = 0
 	var lw := Protocol.writer(Protocol.S_LOADOUT)
 	lw.put_u8(p.pid)
-	Protocol.put_loadout(lw, primary, primary_mods, sidearm, sidearm_mods)
+	Protocol.put_loadout(lw, p.state.loadout())
 	_broadcast(lw.data_array, true)
 	# Target dummies get no spawn protection, so tests count every hit.
 	p.protect_until = tick + (SPAWN_PROTECT_TICKS if bot_mode == "" else 0)
@@ -492,8 +499,13 @@ func _step_grenades() -> void:
 	var i := 0
 	while i < grenades.size():
 		var g := grenades[i]
+		if g.host >= 0:
+			_carry(g)
 		var was := g.pos
+		var loose := not g.resting
 		g.step(probe, DT)
+		if loose and WeaponDB.get_def(g.weapon).contact != WeaponDef.CONTACT_BOUNCES:
+			_meet_somebody(g, was)
 		if not g.resting and not map.panes.is_empty():
 			for found: Array in probe.glass_between(was, g.pos):
 				_shatter(found[0], found[1], g.vel)
@@ -504,20 +516,110 @@ func _step_grenades() -> void:
 			i += 1
 
 
+## One of those that do not bounce has flown on from `was`: the first enemy on
+## the way stops it.
+func _meet_somebody(g: Grenade, was: Vector3) -> void:
+	var victim: ServerPlayer = null
+	var nearest := INF
+	for q: ServerPlayer in players.values():
+		if q.team == g.team or not q.state.alive:
+			continue
+		var t := g.reaches(was, q.state)
+		if t >= 0.0 and t < nearest:
+			nearest = t
+			victim = q
+	if victim == null:
+		return
+	g.meet(was + (g.pos - was).normalized() * nearest)
+	if g.fuse > 0:
+		g.stick_to(victim.pid, victim.state.pos, victim.state.yaw)
+		_send_stuck(g)
+
+
+## One that is stuck to somebody goes with them, and falls off when they do.
+func _carry(g: Grenade) -> void:
+	var q: ServerPlayer = players.get(g.host)
+	if q != null and q.state.alive:
+		g.ride(q.state.pos, q.state.yaw)
+		return
+	g.fall_from(g.pos)
+	_send_stuck(g)
+
+
+func _send_stuck(g: Grenade) -> void:
+	var w := Protocol.writer(Protocol.S_STUCK)
+	w.put_u16(g.id)
+	w.put_u8(g.host if g.host >= 0 else Protocol.NO_PLAYER)
+	Protocol.put_v3(w, g.hold if g.host >= 0 else g.pos)
+	_broadcast(w.data_array, true)
+
+
+## Whom a grenade does something to: enemies and whoever threw it, not their team.
+static func _minds(q: ServerPlayer, team: int, owner: int) -> bool:
+	return q.state.alive and (q.team != team or q.pid == owner)
+
+
 func _explode(g: Grenade) -> void:
 	var w := Protocol.writer(Protocol.S_EXPLODE)
 	w.put_u16(g.id)
-	Protocol.put_v3(w, g.pos)
+	Zone.write_blast(w, g.weapon, g.owner, g.team, g.pos)
 	_broadcast(w.data_array, true)
 	var def := WeaponDB.get_def(g.weapon)
-	var thrower: ServerPlayer = players.get(g.owner)
 	# Lifted a little so a grenade lying on the floor is not shielded by it.
 	var centre := g.pos + Vector3(0.0, 0.12, 0.0)
+	match def.effect:
+		WeaponDef.EFFECT_BLAST:
+			_blast(g, def, centre)
+		WeaponDef.EFFECT_FLASH:
+			_flash(g, def, centre)
+		_:
+			var zone := Zone.left_by(g.weapon, g.pos, probe, g.owner, g.team)
+			zone.dud = g.dud
+			Zone.add(probe.zones, zone)
+			if zone.smoke:
+				return
+	# Everyone nearby heard that.
+	var thrower: ServerPlayer = players.get(g.owner)
 	for q: ServerPlayer in players.values():
-		if not q.state.alive or g.dud:
+		if q.is_bot and q.state.alive and q.team != g.team and rng.randf() < 0.5:
+			if q.state.pos.distance_squared_to(g.pos) < HEAR_RANGE * HEAR_RANGE:
+				q.brain.on_heard(thrower.state.pos if thrower else g.pos, tick)
+
+
+## Blind everybody who can see it, for as long as they were looking its way.
+func _flash(g: Grenade, def: WeaponDef, centre: Vector3) -> void:
+	for q: ServerPlayer in players.values():
+		if g.dud or not _minds(q, g.team, g.owner) or tick < q.protect_until:
 			continue
-		# It hurts enemies and whoever threw it, not their team.
-		if q.team == g.team and q.pid != g.owner:
+		var eye := q.state.eye_pos()
+		var seconds := Grenade.dazzle(def, centre, eye, q.state.yaw, q.state.pitch)
+		if seconds <= 0.0 or not probe.view_clear(centre, eye):
+			continue
+		q.dazzled_until = maxi(q.dazzled_until, tick + roundi(seconds * TICK_RATE))
+		q.dazzled_by = g.owner
+		total_dazzled += 1
+		if not q.is_bot:
+			var w := Protocol.writer(Protocol.S_DAZZLED)
+			w.put_u8(clampi(roundi(seconds * 50.0), 0, 255))
+			transport.send(q.peer, w.data_array, true)
+
+
+## Smoke hangs, fires burn whoever stands in them, and both come to an end.
+func _step_zones() -> void:
+	Zone.step(probe.zones)
+	for z in probe.zones:
+		if z.smoke or z.dud or z.age % Zone.BURN_EVERY != 0:
+			continue
+		var bite := roundi(WeaponDB.get_def(z.weapon).damage_near)
+		for q: ServerPlayer in players.values():
+			if _minds(q, z.team, z.owner) and z.burns(q.state.pos):
+				_damage(q, players.get(z.owner), bite, Hitbox.ZONE_LEGS, z.weapon, z.pos)
+
+
+func _blast(g: Grenade, def: WeaponDef, centre: Vector3) -> void:
+	var thrower: ServerPlayer = players.get(g.owner)
+	for q: ServerPlayer in players.values():
+		if g.dud or not _minds(q, g.team, g.owner):
 			continue
 		var st := q.state
 		var near := Hitbox.nearest(st.pos, st.crouch_t, st.yaw, st.lie_tilt, centre)
@@ -540,11 +642,6 @@ func _explode(g: Grenade) -> void:
 		var near := pane.nearest(centre)
 		if near.distance_to(centre) < GLASS_BLAST_RANGE and probe.line_clear(centre, near):
 			_shatter(pane, near, near - centre)
-	# Everyone nearby heard that.
-	for q: ServerPlayer in players.values():
-		if q.is_bot and q.state.alive and q.team != g.team and rng.randf() < 0.5:
-			if q.state.pos.distance_squared_to(g.pos) < HEAR_RANGE * HEAR_RANGE:
-				q.brain.on_heard(thrower.state.pos if thrower else g.pos, tick)
 
 
 ## `origin` is where the damage came from when that is not where the attacker
@@ -601,6 +698,9 @@ func _kill(victim: ServerPlayer, killer: ServerPlayer, weapon: int, headshot: bo
 		for bonus: Array in kill_bonuses(weapon, headshot, flown, collateral):
 			_award(credited, bonus[0], bonus[1], victim, flown)
 		_award(credited, Protocol.AWARD_TEAM, 1, victim)
+	# Whoever had blinded them helped, even without a scratch.
+	if tick < victim.dazzled_until and victim.dazzled_by != victim.pid:
+		victim.took_from(victim.dazzled_by, ASSIST_MIN)
 	# Everyone else on the other side who had hurt them gets an assist, worth
 	# what they took. That holds when the victim finished the job themselves.
 	for pid: int in victim.hurt_by:
@@ -665,7 +765,7 @@ func _swap(p: ServerPlayer) -> void:
 	total_swapped += 1
 	var w := Protocol.writer(Protocol.S_SWAP)
 	w.put_u8(p.pid)
-	Protocol.put_loadout(w, p.state.wpn_a, p.state.mods_a, p.state.wpn_b, p.state.mods_b)
+	Protocol.put_loadout(w, p.state.loadout())
 	best.write(w, tick)
 	_broadcast(w.data_array, true)
 
@@ -696,6 +796,7 @@ func _end_round() -> void:
 	projectiles.clear()
 	drops.clear()
 	grenades.clear()
+	probe.zones.clear()
 	spotting.clear()
 	var winner := Protocol.NO_PLAYER
 	if scores[0] != scores[1]:
@@ -711,6 +812,7 @@ func _start_round() -> void:
 	scores = [0, 0]
 	drops.clear()
 	grenades.clear()
+	probe.zones.clear()
 	map.restore_glass()
 	for p: ServerPlayer in players.values():
 		p.score = 0
@@ -887,6 +989,9 @@ func _put_on_team(p: ServerPlayer, team: int) -> void:
 	for g in grenades:
 		if g.owner == p.pid:
 			g.dud = true
+	for z in probe.zones:
+		if z.owner == p.pid:
+			z.dud = true
 	_send_roster(p)
 
 
@@ -1060,6 +1165,9 @@ func _on_hello(peer: int, r: StreamPeerBuffer) -> void:
 	w.put_u8(drops.size())
 	for d in drops:
 		d.write(w, tick)
+	w.put_u8(probe.zones.size())
+	for z in probe.zones:
+		z.write(w)
 	var gone := map.broken_panes()
 	w.put_u16(gone.size())
 	for i in gone:
@@ -1185,6 +1293,8 @@ func _set_loadout(p: ServerPlayer, lo: PackedInt32Array) -> void:
 	p.want_primary_mods = WeaponDB.clean_mods(lo[0], lo[1]) if p.want_primary >= 0 else 0
 	p.want_sidearm = lo[2] if WeaponDB.sidearms.has(lo[2]) else -1
 	p.want_sidearm_mods = WeaponDB.clean_mods(lo[2], lo[3]) if p.want_sidearm >= 0 else 0
+	p.want_melee = lo[4] if WeaponDB.melees.has(lo[4]) else -1
+	p.want_nade = lo[5] if WeaponDB.grenades.has(lo[5]) else -1
 
 
 func _on_input(p: ServerPlayer, r: StreamPeerBuffer, size: int) -> void:

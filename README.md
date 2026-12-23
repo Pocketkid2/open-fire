@@ -7,9 +7,9 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.25, first playable.** Team deathmatch on nine maps, with 24 guns
-and their attachments, a knife, grenades, bots, ledges and windows to vault, and
-glass that breaks.
+Status: **0.26, first playable.** Team deathmatch on nine maps, with 24 guns
+and their attachments, six melee weapons, six kinds of grenade, bots, ledges and
+windows to vault, and glass that breaks.
 
 | Map | `--map` | What it is | Size |
 | --- | --- | --- | --- |
@@ -93,7 +93,8 @@ godot --path . --import
 godot --path . -- --quickplay --bots=16 --skill=0.8
 ```
 
-`--team=orange` or `blue`, `--primary="Wasp SMG"`, `--sidearm="Pocket Nine"` and
+`--team=orange` or `blue`, `--primary="Wasp SMG"`, `--sidearm="Pocket Nine"`,
+`--melee="Hatchet"`, `--grenade="Smoke Grenade"` and
 `--attach="Reflex Sight,Suppressor"` choose what the menus also let you choose.
 `--time=night` sets the time of day (dawn, morning, noon, evening, night or an
 hour like `21:30`), and `--day-minutes=20` lets the days go by.
@@ -114,10 +115,10 @@ adds ambient occlusion and smoother edges. Everything there applies at once.
 | Climb | Hold Space in the air against a ledge up to 2 m above your feet |
 | Fire / aim | Left / right mouse |
 | Reload | R. A round left in the chamber is kept |
-| Primary / sidearm / knife / grenade | 1 / 2 / 3 / 4, or the scroll wheel for the first three |
-| Quick knife | F, without putting your gun away |
+| Primary / sidearm / melee / grenade | 1 / 2 / 3 / 4, or the scroll wheel for the first three |
+| Quick melee | F, without putting your gun away |
 | Spot | Q. Enemies in view near the crosshair, once every 1.25 seconds |
-| Grenade | Hold G, or the left mouse button with one in hand (4): the pin comes out. Let go to throw. The 2.6 second fuse runs from the pin on, in your hand too. Two per life |
+| Grenade | Hold G, or the left mouse button with one in hand (4): the pin comes out. Let go to throw. The fuse runs from the pin on, in your hand too |
 | Swap gun | E, by a gun on the ground. They lie there for 30 seconds |
 | Ammo | Walk over a fallen player or their gun |
 | Spawn | Space, or the button in the menu |
@@ -139,8 +140,8 @@ adds ambient occlusion and smoother edges. Everything there applies at once.
   the mark shows the time it has left. They are told. Bots never spot anyone.
 - **Windows** break when shot, blasted or gone through, and are put back for
   the next round. The bullet that breaks one goes on a tenth slower.
-- **Grenades** hurt you as much as the enemy, but never your team, and not
-  through walls. Shot with the pin out, you drop it. **The knife** does more than double damage from behind.
+- **Grenades** do to you what they do to the enemy, but nothing to your team, and
+  nothing through walls. Shot with the pin out, you drop it.
 
 A kill scores one for the team and 100 points for you. An assist is worth the
 health you took, and an enemy you spotted 10 when somebody else kills them, but
@@ -151,7 +152,7 @@ not when they fall or blow themselves up. On top of a kill's 100:
 | Longshot | A bullet that flew 75 / 100 / 125 / 150 m | 25 / 50 / 75 / 100 |
 | Snipe | 200 m or more, instead of the longshot | 200 |
 | Headshot | The last hit was to the head | 50 |
-| Melee | The knife, wherever it lands | 50 |
+| Melee | Any melee weapon, wherever it lands | 50 |
 | Collateral | Each kill after the first with the same shot | 100 |
 
 ### Guns
@@ -233,6 +234,31 @@ Condor with a plain barrel. For the slower rifles they are at 87, 176, 264 and
 353 m (Goshawk), 76, 153, 231 and 308 m (Harrier), and 61, 125, 189 and 253 m
 (Merlin).
 
+### Melee weapons and grenades
+
+One of each goes with you, chosen on the Loadout page. Every melee weapon kills
+from behind in one blow.
+
+| Melee | Hits from the front | Swings a minute | Reach | Good for |
+| --- | --- | --- | --- | --- |
+| Field Knife | 2 | 105 | 2.3 m | A bit of everything |
+| Hatchet | 2 | 75 | 2.4 m | Finishing anyone who has lost a quarter of their health |
+| Hook Knife | 3 | 165 | 2.1 m | Running: 17% faster with it out |
+| Lump Hammer | 1 | 46 | 2.3 m | One blow, if you can wait a third of a second for it |
+| Machete | 2 | 88 | 2.95 m | Reach |
+| Trench Spike | 3 | 125 | 2.2 m | The quickest F, gun in hand |
+
+| Grenade | Carried | Fuse | What it does |
+| --- | --- | --- | --- |
+| Frag | 2 | 2.6 s | Bounces. Kills up close, wounds out to 7 m |
+| Impact | 2 | on contact, or 4 s | A smaller blast, 4.8 m |
+| Sticky Charge | 2 | 3.0 s | Holds on to walls, ceilings and enemies. 6.2 m |
+| Flash | 3 | 1.6 s | Blinds for up to 3.6 s: longest up close and looking at it. The Game page has a black flash instead of a white one |
+| Smoke | 3 | 1.4 s | 15 seconds of cloud that nobody can see, spot or be spotted through, bots included. Puts out fires |
+| Fire | 1 | on contact, or 4 s | 7 seconds of burning floor, 28 damage a second |
+
+If somebody you blinded is killed by a team mate meanwhile, you get an assist.
+
 ## Host a server
 
 ```sh
@@ -260,7 +286,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.25.0-2791a05f`: the version, then a fingerprint of the scripts,
+it starts (`0.26.0-2791a05f`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message naming both. To fix it, run `git pull` and
 `godot --headless --path . --import` on both machines.

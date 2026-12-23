@@ -265,7 +265,7 @@ func _weapon_pose(weapon: int, mods: int, opts: Dictionary) -> void:
 		st.slot = 1 if sidearm else PlayerState.SLOT_MELEE
 	st.throw_left = opts.get("throw", 0.0)
 	if opts.has("stab"):
-		st.stab_left = WeaponSim.STAB_TIME * (1.0 - float(opts["stab"]))
+		st.stab_left = WeaponDB.get_def(st.melee).quick * (1.0 - float(opts["stab"]))
 	st.equip_left = 0.0
 	st.aim_t = opts.get("aim", 0.0)
 	st.sprint_t = opts.get("sprint", 0.0)
@@ -404,7 +404,7 @@ func _held_sheet() -> void:
 				m.apply(1.0 / 60.0, at + Vector3(0.0, 0.0, -1.15 + 1.15 * k), Vector3.ZERO, yaw, 0.0, ALIVE, 0.0, true)
 			# The last weapon's sheet doubles as the throw and swing check.
 			if WeaponDB.get_def(id).is_melee() and k == 0:
-				m.swing()
+				m.swing(WeaponDB.get_def(id))
 				for step in 5:
 					m.apply(1.0 / 60.0, at + Vector3(0.0, 0.0, -1.15 + 1.15 * k), Vector3.ZERO, yaw, 0.0, ALIVE, 0.0, true)
 			if WeaponDB.get_def(id).is_melee() and k == 1:

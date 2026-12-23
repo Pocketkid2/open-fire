@@ -26,6 +26,8 @@ var remainder := Vector3.ZERO
 var normal := Vector3.UP
 ## Which way the surface faces that the last depth_behind() came out of.
 var exit_normal := Vector3.UP
+## The smoke and fire there is right now. Nobody sees through smoke.
+var zones: Array[Zone] = []
 
 var _hulls: Array[RID] = []
 var _params := PhysicsTestMotionParameters3D.new()
@@ -103,9 +105,15 @@ func line_clear(from: Vector3, to: Vector3) -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(_ray).is_empty()
 
 
+## Whether one point can be seen from another: nothing solid between them, and no
+## smoke. A bullet minds only the first.
+func view_clear(from: Vector3, to: Vector3) -> bool:
+	return line_clear(from, to) and not Zone.hidden(zones, from, to)
+
+
 ## Whether somebody standing there can be seen from `eye`: their chest or their head.
 func sees(eye: Vector3, feet: Vector3, crouch_t: float, yaw: float, tilt: float) -> bool:
-	return line_clear(eye, Hitbox.chest(feet, crouch_t, yaw, tilt)) or line_clear(eye, feet + Vector3(0.0, Hitbox.head_y(crouch_t), 0.0))
+	return view_clear(eye, Hitbox.chest(feet, crouch_t, yaw, tilt)) or view_clear(eye, feet + Vector3(0.0, Hitbox.head_y(crouch_t), 0.0))
 
 
 ## How many metres of solid lie behind the point where ray() met something, going

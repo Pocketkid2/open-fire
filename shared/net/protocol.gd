@@ -28,7 +28,7 @@ const S_ROUND := 27 ## u8 phase, u8 winner (255 = draw), u16 seconds
 const S_LOADOUT := 28 ## u8 pid, loadout: what that player spawned with
 const S_LOOT := 29 ## loose rounds picked up: u16 drop, u16 rounds left x2, u8 pid, u16 rounds taken x2
 const S_GRENADE := 30 ## a grenade leaving a hand (Grenade.write)
-const S_EXPLODE := 31 ## u16 grenade, v3 where
+const S_EXPLODE := 31 ## u16 grenade, then what goes off (Zone.write_blast)
 const S_AWARD := 32 ## to the player who earned it: u8 reason, u16 points, u8 pid it was about, distance
 const S_SWAP := 33 ## a gun exchanged with one on the ground: u8 pid, loadout they now carry, the drop as it now is
 const S_DROP_GONE := 34 ## u16 drop: cleared away before its time
@@ -38,6 +38,8 @@ const S_VOTES := 37 ## votes for the next map: u8 your own (NO_VOTE = none), u8 
 const S_MAP := 38 ## the match moves to another map: string name, u8 seconds until the round starts there, DayClock
 const S_SPOTTED := 39 ## who is spotted right now: u8 whether you are, u8 n, n x (u8 pid of an enemy who is, u8 how long for: MARK_HELD or half the ticks left)
 const S_POINT := 40 ## u8 pid: they pressed the key to spot, so their arm goes up
+const S_STUCK := 41 ## u16 grenade, u8 pid it stuck to (255 = it falls off), v3 where on them, or where it falls from
+const S_DAZZLED := 42 ## to whoever a flash blinded: u8 for how long, in fiftieths of a second
 
 ## Why points were given (S_AWARD).
 const AWARD_KILL := 0
@@ -154,24 +156,28 @@ static func roster_entry(w: StreamPeerBuffer, pid: int, team: int, is_bot: bool,
 	w.put_u16(mini(score, 65535))
 	w.put_u16(kills)
 	w.put_u16(deaths)
-	put_loadout(w, st.wpn_a, st.mods_a, st.wpn_b, st.mods_b)
+	put_loadout(w, st.loadout())
 
 
-## Two weapons and their attachments: u8 primary, u32 mods, u8 sidearm, u32 mods.
-static func put_loadout(w: StreamPeerBuffer, primary: int, primary_mods: int, sidearm: int, sidearm_mods: int) -> void:
-	w.put_u8(primary)
-	w.put_u32(primary_mods)
-	w.put_u8(sidearm)
-	w.put_u32(sidearm_mods)
+const LOADOUT_SIZE := 12
 
 
-const LOADOUT_SIZE := 10
+## `lo` is [primary, its attachments, sidearm, its attachments, melee, grenade].
+static func put_loadout(w: StreamPeerBuffer, lo: PackedInt32Array) -> void:
+	w.put_u8(lo[0])
+	w.put_u32(lo[1])
+	w.put_u8(lo[2])
+	w.put_u32(lo[3])
+	w.put_u8(lo[4])
+	w.put_u8(lo[5])
 
 
-## Returns [primary, primary mods, sidearm, sidearm mods].
 static func get_loadout(r: StreamPeerBuffer) -> PackedInt32Array:
-	var primary := r.get_u8()
-	var primary_mods := r.get_u32()
-	var sidearm := r.get_u8()
-	var sidearm_mods := r.get_u32()
-	return PackedInt32Array([primary, primary_mods, sidearm, sidearm_mods])
+	var lo := PackedInt32Array()
+	lo.append(r.get_u8())
+	lo.append(r.get_u32())
+	lo.append(r.get_u8())
+	lo.append(r.get_u32())
+	lo.append(r.get_u8())
+	lo.append(r.get_u8())
+	return lo

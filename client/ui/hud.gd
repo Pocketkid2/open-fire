@@ -600,7 +600,7 @@ func feed(killer: ClientPlayer, victim: ClientPlayer, weapon_id: int, headshot: 
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_END
 	if killer != null and killer.pid == victim.pid:
-		row.add_child(UiKit.label("own grenade", 13, UiKit.MUTED))
+		row.add_child(UiKit.label("own " + WeaponDB.get_def(weapon_id).display_name.to_lower(), 13, UiKit.MUTED))
 	elif killer != null:
 		row.add_child(UiKit.label(killer.label(), 15, NetConfig.TEAM_COLORS[killer.team].lightened(0.25)))
 		var def := WeaponDB.get_def(weapon_id)
@@ -644,7 +644,7 @@ func update(delta: float) -> void:
 	_ammo.add_theme_color_override("font_color", UiKit.DANGER if st.ammo() <= def.mag_size / 4 and not melee else UiKit.TEXT)
 	_reserve.text = "" if melee or frag else "/ %d" % st.reserve()
 	_weapon.text = def.display_name.to_upper() + (" · " + def.ammo.display_name.to_upper() if def.ammo != null else "")
-	_grenades.text = "[G · 4]  GRENADES  %d" % st.grenades
+	_grenades.text = "[G · 4]  %s  %d" % [WeaponDB.get_def(st.nade).display_name.to_upper(), st.grenades]
 	_grenades.modulate.a = 1.0 if st.grenades > 0 else 0.45
 	if st.reload_left > 0.0:
 		_status.text = "RELOADING"
@@ -827,6 +827,15 @@ class Overlay:
 			draw_circle(c, 2.6, faint)
 			draw_polyline(PackedVector2Array([c, c + Vector2(6, 4), c + Vector2(12, 0)]), faint, 1.7, true)
 
+		# In smoke there is only smoke, and after a flash nothing at all for a while.
+		var all := Rect2(Vector2.ZERO, size)
+		var smoke := client.in_smoke()
+		if smoke > 0.01:
+			draw_rect(all, Color(ZoneLook.daylight(client.map) * 0.82, smoke * 0.97))
+		var blind := client.blinded()
+		if blind > 0.0:
+			draw_rect(all, Color(Color.BLACK if Settings.dark_flash else Color.WHITE, blind))
+
 		# Hurt vignette: stronger the lower your health, with a pulse on each hit.
 		var low := 1.0 - clampf(st.health / 60.0, 0.0, 1.0)
 		var edge := clampf(low * 0.42 + flash, 0.0, 0.75) if st.alive else 0.0
@@ -863,7 +872,7 @@ class Overlay:
 			for entry: Array in client.grenades.values():
 				var g: Grenade = entry[0]
 				var d := g.pos.distance_to(cam.global_position)
-				if d > 12.0:
+				if d > 12.0 or WeaponDB.get_def(g.weapon).effect == WeaponDef.EFFECT_SMOKE:
 					continue
 				var at: Vector2
 				var local := cam.global_transform.affine_inverse() * g.pos
@@ -885,7 +894,7 @@ class Overlay:
 		# Through a scope: black outside the lens, fine cross-hairs inside it.
 		var scope: float = client.view.viewmodel.scope_t if client.view else 0.0
 		if scope > 0.01:
-			_draw_scope(c, scope, st.def().sight, client.view.camera.fov)
+			draw_scope(self, scope, st.def().sight, client.view.camera.fov)
 
 		# Crosshair: the gap is the real bullet spread at this moment.
 		var def := st.def()
@@ -935,8 +944,11 @@ class Overlay:
 				draw_line(c + n * (9.0 + grow) * hit_size, c + n * (19.0 + grow) * hit_size, col, 2.5)
 
 
-	## The view through a scope: everything outside a round lens is black.
-	func _draw_scope(c: Vector2, strength: float, sight: AttachmentDef, fov: float) -> void:
+	## The view through a scope over the whole of `on`: everything outside a round
+	## lens is black. The loadout screen shows it as well.
+	static func draw_scope(on: Control, strength: float, sight: AttachmentDef, fov: float, thin := 1.0) -> void:
+		var size := on.size
+		var c := size * 0.5
 		var r := minf(size.x, size.y) * 0.46
 		var far := size.length()
 		var black := Color(0, 0, 0, strength)
@@ -944,20 +956,20 @@ class Overlay:
 		for i in SEGS:
 			var d0 := Vector2.from_angle(TAU * i / SEGS)
 			var d1 := Vector2.from_angle(TAU * (i + 1) / SEGS)
-			draw_colored_polygon(PackedVector2Array([c + d0 * r, c + d1 * r, c + d1 * far, c + d0 * far]), black)
-		draw_arc(c, r, 0.0, TAU, 64, Color(0, 0, 0, strength), 5.0, true)
+			on.draw_colored_polygon(PackedVector2Array([c + d0 * r, c + d1 * r, c + d1 * far, c + d0 * far]), black)
+		on.draw_arc(c, r, 0.0, TAU, 64, Color(0, 0, 0, strength), 5.0 * thin, true)
 		var line := Color(0, 0, 0, 0.85 * strength)
-		var gap := 7.0
+		var gap := 7.0 * thin
 		for dir: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
-			draw_line(c + dir * gap, c + dir * r * 0.32, line, 1.5)
-			draw_line(c + dir * r * 0.32, c + dir * r, line, 4.0)
+			on.draw_line(c + dir * gap, c + dir * r * 0.32, line, 1.5 * thin)
+			on.draw_line(c + dir * r * 0.32, c + dir * r, line, 4.0 * thin)
 		# Where a bullet will have dropped to, at the view's zoom of this moment.
 		var per_tangent := size.y * 0.5 / tan(deg_to_rad(fov) * 0.5)
 		for mark in sight.drop_marks() if sight != null else PackedVector2Array():
 			var at := c + Vector2(0.0, mark.x * per_tangent)
 			var half := Vector2(mark.y * r * 0.5, 0.0)
-			draw_line(at - half, at + half, line, 1.5, true)
-		draw_circle(c, 0.9, Color(1.0, 0.1, 0.06, strength), true, -1.0, true)
+			on.draw_line(at - half, at + half, line, 1.5 * thin, true)
+		on.draw_circle(c, 0.9 * thin, Color(1.0, 0.1, 0.06, strength), true, -1.0, true)
 
 
 ## Health as a bar with the number in it. The number is dark where the bar is

@@ -25,8 +25,9 @@ static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, pi
 	st.snap_floats()
 
 
-## Reset a state for a fresh life.
-static func spawn(st: PlayerState, pos: Vector3, yaw: float, primary: int, sidearm: int, primary_mods := 0, sidearm_mods := 0) -> void:
+## Reset a state for a fresh life. Without a melee weapon or a grenade given it
+## is the first of either.
+static func spawn(st: PlayerState, pos: Vector3, yaw: float, primary: int, sidearm: int, primary_mods := 0, sidearm_mods := 0, melee := -1, nade := -1) -> void:
 	var count := st.spawn_count
 	st.copy_from(PlayerState.new())
 	st.spawn_count = (count + 1) & 0xFF
@@ -39,6 +40,8 @@ static func spawn(st: PlayerState, pos: Vector3, yaw: float, primary: int, sidea
 	st.wpn_b = sidearm
 	st.mods_a = primary_mods
 	st.mods_b = sidearm_mods
+	st.melee = melee if melee >= 0 else WeaponDB.melee_id
+	st.nade = nade if nade >= 0 else WeaponDB.grenade_id
 	var a := WeaponDB.get_def(primary, primary_mods)
 	var b := WeaponDB.get_def(sidearm, sidearm_mods)
 	st.ammo_a = a.mag_size
@@ -46,6 +49,5 @@ static func spawn(st: PlayerState, pos: Vector3, yaw: float, primary: int, sidea
 	st.ammo_b = b.mag_size
 	st.reserve_b = b.reserve
 	st.equip_left = a.equip_time
-	if WeaponDB.grenade_id >= 0:
-		st.grenades = WeaponDB.get_def(WeaponDB.grenade_id).reserve
+	st.grenades = WeaponDB.get_def(st.nade).reserve
 	st.snap_floats()

@@ -183,6 +183,14 @@ func think(tick: int) -> InputCmd:
 	if _target != null and not _target.state.alive:
 		_target = null
 		_lost_ticks = 0
+	if tick < me.dazzled_until:
+		# Blinded: down, and wait for it to pass.
+		_target = null
+		cmd.buttons = InputCmd.CROUCH
+		cmd.yaw = _yaw
+		cmd.pitch = _pitch
+		cmd.quantize()
+		return cmd
 	var in_view := _target != null and _lost_ticks == 0
 	if (tick + me.pid) % (GLANCE_EVERY if in_view else LOOK_EVERY) == 0:
 		_look_around(tick, eye)
@@ -338,6 +346,11 @@ func think(tick: int) -> InputCmd:
 		move = Vector2(_unstick_dir, 1.0)
 		if (tick & 15) == 0:
 			buttons |= InputCmd.JUMP
+	# In a fire: out of it, before anything else.
+	var away := _out_of_fire(st)
+	if away != Vector2.ZERO:
+		move = away
+		buttons &= ~(InputCmd.CROUCH | InputCmd.AIM)
 
 	# Turn like a hand on a mouse: fast when far off, easing in, with a speed cap.
 	var max_step := deg_to_rad(lerpf(220.0, 520.0, skill)) * DT * turn_scale
@@ -354,6 +367,27 @@ func think(tick: int) -> InputCmd:
 	cmd.pitch = _pitch
 	cmd.quantize()
 	return cmd
+
+
+## Which way to step to get out of a fire that burns this bot, or zero.
+func _out_of_fire(st: PlayerState) -> Vector2:
+	if server == null:
+		return Vector2.ZERO
+	for z in server.probe.zones:
+		if z.smoke or z.dud or (z.team == me.team and z.owner != me.pid) or not z.burns(st.pos):
+			continue
+		var out := Vector3(st.pos.x - z.pos.x, 0.0, st.pos.z - z.pos.z)
+		if out.length() < 0.2:
+			out = Vector3(sin(_yaw), 0.0, cos(_yaw))
+		out = out.normalized()
+		# Straight away from the middle, or as near to that as the walls allow.
+		var chest := st.pos + Vector3(0.0, 1.0, 0.0)
+		for turn: float in [0.0, 0.9, -0.9, 1.8, -1.8, PI]:
+			var dir := out.rotated(Vector3.UP, turn)
+			if server.probe.line_clear(chest, chest + dir * 1.2):
+				var here := dir.rotated(Vector3.UP, -_yaw)
+				return Vector2(here.x, -here.z)
+	return Vector2.ZERO
 
 
 ## Whether the trigger is down this tick, given that the sights are on the

@@ -246,6 +246,14 @@ func set_hour(to: float) -> void:
 			(l[3] as StandardMaterial3D).albedo_color = Color(0.34, 0.34, 0.33).lerp(lamp.light_color.lerp(Color.WHITE, 0.55), lit)
 
 
+## The colour of something pale out in the open right now, for what is drawn
+## without lights: smoke.
+func glow() -> Color:
+	var around := env.ambient_light_color.lerp(Color(0.92, 0.95, 1.0), env.ambient_light_sky_contribution) if _sky != null else env.ambient_light_color
+	var sum := sun.light_color * sun.light_energy * 0.62 + around * env.ambient_light_energy * 1.05
+	return Color(clampf(sum.r, 0.07, 1.0), clampf(sum.g, 0.08, 1.0), clampf(sum.b, 0.1, 1.0))
+
+
 ## One of SHADOWS_*. High is how the maps were made to look.
 func set_shadows(level: int) -> void:
 	sun.shadow_enabled = level > SHADOWS_OFF

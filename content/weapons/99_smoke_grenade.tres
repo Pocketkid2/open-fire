@@ -1,0 +1,31 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Smoke Grenade"
+slot_type = 3
+weapon_class = 8
+summary = "A thick cloud nobody can see through, bots included. It puts out fires."
+ammo_type = ""
+automatic = false
+mag_size = 0
+chambered = false
+reserve = 3
+equip_time = 0.35
+damage_near = 0.0
+damage_far = 0.0
+range_near = 0.0
+range_far = 5.2
+head_mult = 1.0
+legs_mult = 1.0
+fuse = 1.4
+throw_speed = 17.0
+effect = 2
+contact = 0
+lasts = 15.0
+casing = 3
+color_body = Color(0.42, 0.47, 0.44, 1)
+color_accent = Color(0.86, 0.87, 0.85, 1)
+attach_slots = 0

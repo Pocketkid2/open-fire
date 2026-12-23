@@ -29,6 +29,8 @@ var want_primary := -1
 var want_primary_mods := 0
 var want_sidearm := -1
 var want_sidearm_mods := 0
+var want_melee := -1
+var want_nade := -1
 var respawn_tick := 0
 ## People go in when they ask to, the first time as after any death, or by
 ## themselves if they want that. Bots always do.
@@ -38,6 +40,9 @@ var entered := false ## has been in the field since joining
 var next_switch_tick := 0 ## when they may change sides again
 var map_vote := -1 ## the map they want next, as a place in MapDB.ballot()
 var protect_until := 0
+## Blinded by a flash until then, and by whom.
+var dazzled_until := 0
+var dazzled_by := -1
 var last_damage_tick := -100000
 var starved_ticks := 0
 

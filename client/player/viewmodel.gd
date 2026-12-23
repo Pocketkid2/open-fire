@@ -73,9 +73,11 @@ var _last_reload_p := 0.0
 var _rng := RandomNumberGenerator.new()
 var _melee := false
 var _swing_t := 0.0
+var _last_cooldown := 0.0
 var _frag := false # a grenade is what is in hand
 var _throw_arm: Node3D
 var _throw_grenade: Node3D
+var _nade: WeaponDef # which kind that is
 var _throw_side := 0.0 # -1: the left hand throws, 1: the right
 var _pin: Node3D # in the grenade
 var _pin_arm: Node3D # the other hand, with the pin it has pulled
@@ -85,6 +87,7 @@ var _busy := 0.0 # 0..1: how far the hands have gone over to a grenade
 var _timer := 0.0
 var _timer_age := 0.0
 var _stab_arm: Node3D
+var _stab_def: WeaponDef # what is in that hand
 var _vault_arm: Node3D
 var _vault := 0.0
 var _point_arm: Node3D
@@ -144,7 +147,7 @@ func _build_arms() -> void:
 	_right_arm = Node3D.new()
 	_right_arm.position = RIGHT_REST
 	_right_arm.rotation = RIGHT_TURN
-	_arm_mesh(_right_arm, cloth, 0.75, _melee)
+	_arm_mesh(_right_arm, cloth, 1.0 if _melee else 0.75, _melee)
 	gun.add_child(_right_arm)
 	if _melee:
 		_left_arm = null # the other hand stays out of it
@@ -222,7 +225,7 @@ func on_shot(aim_t: float, share := 1.0) -> void:
 	if def == null:
 		return
 	if _melee:
-		_swing_t = SWING_TIME
+		_swing_t = SWING_TIME # it lands now
 		return
 	var ads := lerpf(1.0, 0.55, aim_t) * share
 	var w := TAU * _kick_pos.frequency
@@ -371,13 +374,38 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 		# Held low to the right, point up and in; a swing cuts across the view.
 		pos += Vector3(0.05, -0.02, 0.06)
 		rot += Vector3(deg_to_rad(16.0), deg_to_rad(20.0), deg_to_rad(-12.0)) * (1.0 - sprint)
+		var chops := def.blade >= WeaponDef.BLADE_HATCHET
+		if chops:
+			# Heavy at the far end, so that is up.
+			rot += Vector3(deg_to_rad(38.0), 0.0, 0.0) * (1.0 - sprint)
+		# Something that takes a moment to land is drawn back first.
+		if def.windup > 0.0 and st.cooldown > _last_cooldown + 0.05:
+			_swing_t = SWING_TIME + def.windup
+		_last_cooldown = st.cooldown
+		_right_arm.rotation = RIGHT_TURN
 		if _swing_t > 0.0:
 			_swing_t = maxf(_swing_t - delta, 0.0)
-			var u := 1.0 - _swing_t / SWING_TIME
+			var back := smoothstep(0.0, 1.0, 1.0 - (_swing_t - SWING_TIME) / def.windup) if _swing_t > SWING_TIME else 0.0
+			var u := clampf(1.0 - _swing_t / SWING_TIME, 0.0, 1.0)
 			var out := sin(u * PI)
-			var across := smoothstep(0.05, 0.6, u) * out
-			pos += Vector3(-0.3 * across + 0.05 * out, 0.05 * out, -0.2 * out)
-			rot += Vector3(-0.3 * out, 1.15 * across, 0.9 * across)
+			if def.windup > 0.0 and _swing_t <= SWING_TIME:
+				back = 1.0 - smoothstep(0.0, 0.3, u)
+			if chops:
+				# Up over the shoulder and down through the middle of the view.
+				var down := smoothstep(0.0, 0.35, u) * (1.0 - smoothstep(0.55, 1.0, u))
+				pos += Vector3(0.0, 0.15, 0.06) * back + Vector3(-0.17, -0.02, -0.24) * down
+				rot += Vector3(0.7, 0.1, -0.1) * back + Vector3(-1.2, 0.1, 0.12) * down
+			elif def.blade == WeaponDef.BLADE_SPIKE:
+				# Straight in and straight out again.
+				var thrust := smoothstep(0.0, 0.25, u) * (1.0 - smoothstep(0.4, 1.0, u))
+				pos += Vector3(-0.17, 0.05, -0.3) * thrust
+				rot += Vector3(-0.2, -0.28, 0.25) * thrust
+			else:
+				var across := smoothstep(0.05, 0.6, u) * out
+				pos += Vector3(0.09, 0.03, 0.06) * back + Vector3(-0.3 * across + 0.05 * out, 0.05 * out, -0.2 * out)
+				rot += Vector3(0.0, -0.45, -0.2) * back + Vector3(-0.3 * out, 1.15 * across, 0.9 * across)
+				# Most of that is the wrist, or the elbow would come into view.
+				_right_arm.rotation.y -= 0.8 * across
 
 	# A grenade from behind the gun: that goes down while both hands are on it.
 	if not _frag:
@@ -386,13 +414,14 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 
 	# A quick swing: the gun goes aside in one hand while the other has the knife.
 	if st.stab_left > 0.0:
-		var u := 1.0 - st.stab_left / WeaponSim.STAB_TIME
+		var blade := WeaponDB.get_def(st.melee)
+		var u := 1.0 - st.stab_left / blade.quick
 		var aside := smoothstep(0.0, 0.12, u) * (1.0 - smoothstep(0.5, 1.0, u))
 		pos += Vector3(0.07, -0.1, 0.04) * aside
 		rot += Vector3(-0.12, -0.32, -0.4) * aside
 		if _left_arm != null:
 			_left_arm.visible = u > 0.7
-		_pose_stab(u)
+		_pose_stab(blade, blade.quick - st.stab_left)
 	elif _stab_arm != null:
 		_stab_arm.visible = false
 
@@ -479,12 +508,16 @@ func _pose_point(u: float, away: float) -> void:
 	_point_arm.visible = true
 
 
-## The knife in the left hand, held as the right one holds it when it is drawn.
-## The cut has landed by the time it is seen, so it starts on the way across
-## from the left, and drops out of view. `u` runs 0 to 1.
-func _pose_stab(u: float) -> void:
-	if _stab_arm == null:
-		_stab_arm = GunBuilder.build(WeaponDB.get_def(WeaponDB.melee_id))
+## The melee weapon in the left hand, held as the right one holds it when it is
+## drawn. A knife's cut has landed by the time it is seen, so it starts on the
+## way across from the left, and drops out of view; what takes longer to land is
+## seen going up first. `t` is the seconds since the key was pressed.
+func _pose_stab(blade: WeaponDef, t: float) -> void:
+	if _stab_arm == null or _stab_def != blade:
+		if _stab_arm != null:
+			_stab_arm.queue_free()
+		_stab_def = blade
+		_stab_arm = GunBuilder.build(blade)
 		var arm := Node3D.new()
 		arm.position = RIGHT_REST
 		arm.rotation = RIGHT_TURN * Vector3(1.0, -1.0, 1.0)
@@ -492,9 +525,22 @@ func _pose_stab(u: float) -> void:
 		_stab_arm.add_child(arm)
 		get_parent().add_child(_stab_arm)
 		_no_shadows(_stab_arm)
-	_stab_arm.visible = u < 0.7
-	_stab_arm.position = ReloadMotion.track(u, [0.0, Vector3(-0.27, -0.2, -0.5), 0.2, Vector3(0.05, -0.12, -0.64), 0.32, Vector3(0.08, -0.15, -0.6), 0.7, Vector3(-0.16, -0.6, -0.35)])
-	_stab_arm.rotation = ReloadMotion.track(u, [0.0, Vector3(0.2, 0.25, 0.1), 0.2, Vector3(0.14, -0.72, -0.3), 0.32, Vector3(0.14, -0.8, -0.3), 0.7, Vector3(0.3, -0.5, -0.2)])
+	var chops := blade.blade >= WeaponDef.BLADE_HATCHET
+	var ready := Vector3(-0.2, -0.05, -0.5) if chops else Vector3(-0.27, -0.2, -0.5)
+	var ready_turn := Vector3(1.25, -0.1, 0.1) if chops else Vector3(0.2, 0.25, 0.1)
+	_stab_arm.visible = t < blade.windup + 0.49
+	if t < blade.windup:
+		var up := smoothstep(0.0, 0.8, t / blade.windup)
+		_stab_arm.position = Vector3(-0.28, -0.6, -0.38).lerp(ready, up)
+		_stab_arm.rotation = Vector3(0.7, 0.0, 0.0).lerp(ready_turn, up)
+		return
+	t -= blade.windup
+	if chops:
+		_stab_arm.position = ReloadMotion.track(t, [0.0, ready, 0.12, Vector3(-0.03, -0.13, -0.66), 0.22, Vector3(-0.02, -0.17, -0.62), 0.49, Vector3(-0.16, -0.62, -0.35)])
+		_stab_arm.rotation = ReloadMotion.track(t, [0.0, ready_turn, 0.12, Vector3(0.02, -0.12, -0.1), 0.22, Vector3(-0.08, -0.12, -0.1), 0.49, Vector3(0.1, -0.3, 0.0)])
+		return
+	_stab_arm.position = ReloadMotion.track(t, [0.0, ready, 0.14, Vector3(0.05, -0.12, -0.64), 0.224, Vector3(0.08, -0.15, -0.6), 0.49, Vector3(-0.16, -0.6, -0.35)])
+	_stab_arm.rotation = ReloadMotion.track(t, [0.0, ready_turn, 0.14, Vector3(0.14, -0.72, -0.3), 0.224, Vector3(0.14, -0.8, -0.3), 0.49, Vector3(0.3, -0.5, -0.2)])
 
 
 ## The hand planted on a ledge: it comes in from the left, takes the weight,
@@ -521,9 +567,13 @@ const PIN_TURN := Vector3(0.5, 1.25, 0.0)
 const PIN_HOLD := Vector3(-0.075, 0.045, -0.088)
 
 
-func _build_grenade() -> void:
+func _build_grenade(nade: WeaponDef) -> void:
+	for old: Node3D in [_throw_arm, _pin_arm]:
+		if old != null:
+			old.queue_free()
+	_nade = nade
+	_throw_side = 0.0
 	var cloth := CharacterModel.sleeve_material()
-	var nade := WeaponDB.get_def(WeaponDB.grenade_id)
 	_throw_arm = Node3D.new()
 	_arm_mesh(_throw_arm, cloth, 0.8)
 	_throw_grenade = GunBuilder.grenade(nade, true)
@@ -545,8 +595,8 @@ func _build_grenade() -> void:
 ## other hand takes the pin by its ring, pulls it out and leaves with it, which
 ## nobody but its owner sees. `off` and `tilt` move all of it.
 func _pose_grenade(st: PlayerState, delta: float, off: Vector3, tilt: Vector3) -> void:
-	if _throw_arm == null:
-		_build_grenade()
+	if _nade == null or _nade.id != st.nade:
+		_build_grenade(WeaponDB.get_def(st.nade))
 	var side := 1.0 if _frag else -1.0
 	if side != _throw_side:
 		_throw_side = side

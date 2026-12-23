@@ -15,8 +15,8 @@ const F_PRONE := 256 ## set together with F_CROUCHED; others see it in crouch_t
 
 const MAX_HEALTH := 100
 
-## `slot` 2 is the melee weapon, which everyone carries and which has no ammunition,
-## and 3 a grenade, for as long as there are any.
+## `slot` 2 is the melee weapon, which has no ammunition, and 3 a grenade, for as
+## long as there are any.
 const SLOT_MELEE := 2
 const SLOT_GRENADE := 3
 
@@ -56,6 +56,8 @@ var wpn_b := 0
 ## Attachments on each weapon, packed as WeaponDB describes.
 var mods_a := 0
 var mods_b := 0
+var melee := WeaponDB.melee_id
+var nade := WeaponDB.grenade_id ## the kind of grenade; `grenades` is how many
 var slot := 0
 var ammo_a := 0
 var ammo_b := 0
@@ -98,8 +100,8 @@ func weapon_id() -> int:
 		1:
 			return wpn_b
 		SLOT_GRENADE:
-			return WeaponDB.grenade_id
-	return WeaponDB.melee_id
+			return nade
+	return melee
 
 
 func weapon_mods() -> int:
@@ -119,8 +121,8 @@ func def() -> WeaponDef:
 		1:
 			return WeaponDB.get_def(wpn_b, mods_b)
 		SLOT_GRENADE:
-			return WeaponDB.get_def(WeaponDB.grenade_id)
-	return WeaponDB.get_def(WeaponDB.melee_id)
+			return WeaponDB.get_def(nade)
+	return WeaponDB.get_def(melee)
 
 
 ## Rounds in the weapon in hand. A melee weapon is always "loaded".
@@ -176,6 +178,11 @@ func hull() -> int:
 ## Busy with a grenade, from reaching for the pin to the end of the throw.
 func throwing() -> bool:
 	return pin_left > 0.0 or cook > 0 or throw_left > 0.0
+
+
+## What they carry, as Protocol.put_loadout() sends it.
+func loadout() -> PackedInt32Array:
+	return PackedInt32Array([wpn_a, mods_a, wpn_b, mods_b, melee, nade])
 
 
 ## In the middle of a throw or a quick swing: the hands can do nothing else.
@@ -238,6 +245,8 @@ func copy_from(o: PlayerState) -> void:
 	wpn_b = o.wpn_b
 	mods_a = o.mods_a
 	mods_b = o.mods_b
+	melee = o.melee
+	nade = o.nade
 	slot = o.slot
 	ammo_a = o.ammo_a
 	ammo_b = o.ammo_b
@@ -334,6 +343,8 @@ func write(w: StreamPeerBuffer) -> void:
 	w.put_u8(wpn_b)
 	w.put_u32(mods_a)
 	w.put_u32(mods_b)
+	w.put_u8(melee)
+	w.put_u8(nade)
 	w.put_u8(slot)
 	w.put_u8(ammo_a)
 	w.put_u8(ammo_b)
@@ -385,6 +396,8 @@ func read(r: StreamPeerBuffer) -> void:
 	wpn_b = r.get_u8()
 	mods_a = r.get_u32()
 	mods_b = r.get_u32()
+	melee = r.get_u8()
+	nade = r.get_u8()
 	slot = r.get_u8()
 	ammo_a = r.get_u8()
 	ammo_b = r.get_u8()
@@ -426,6 +439,8 @@ func mispredicted(server: PlayerState) -> bool:
 	if absf(equip_left - server.equip_left) > 0.004 or absf(mantle_left - server.mantle_left) > 0.004:
 		return true
 	if wpn_a != server.wpn_a or wpn_b != server.wpn_b or mods_a != server.mods_a or mods_b != server.mods_b:
+		return true
+	if melee != server.melee or nade != server.nade:
 		return true
 	if grenades != server.grenades or absf(throw_left - server.throw_left) > 0.004:
 		return true

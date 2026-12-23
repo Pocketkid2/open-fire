@@ -1,0 +1,52 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Trench Spike"
+slot_type = 2
+weapon_class = 7
+summary = "Takes three from the front. The quickest strike with a gun in the other hand."
+ammo_type = ""
+automatic = true
+rpm = 125.0
+mag_size = 0
+chambered = false
+reserve = 0
+reload_time = 0.0
+equip_time = 0.2
+damage_near = 44.0
+damage_far = 44.0
+range_near = 3.0
+range_far = 3.0
+head_mult = 1.0
+legs_mult = 1.0
+muzzle_velocity = 240.0
+bullet_gravity = 0.0
+reach = 2.2
+back_mult = 2.4
+windup = 0.0
+quick = 0.45
+spread_hip = 0.0
+spread_ads = 0.0
+spread_move = 0.0
+spread_air = 0.0
+ads_time = 0.2
+ads_fov = 80.0
+ads_move_mult = 1.0
+move_mult = 1.12
+recoil_pitch = 0.0
+recoil_yaw = 0.0
+kick_back = 0.0
+kick_up = 0.0
+body_size = Vector3(0.024, 0.03, 0.115)
+barrel_length = 0.22
+barrel_radius = 0.0
+stock_length = 0.0
+mag_dims = Vector3(0, 0, 0)
+blade = 2
+color_body = Color(0.22, 0.2, 0.17, 1)
+color_accent = Color(0.5, 0.52, 0.55, 1)
+wooden = false
+attach_slots = 0

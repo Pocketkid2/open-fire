@@ -23,6 +23,8 @@ var wpn_a := 0
 var mods_a := 0
 var wpn_b := 0
 var mods_b := 0
+var melee := 0
+var nade := 0
 ## Set when the server announces this player's death, until the body has been
 ## dropped: where the shot came from, what fired it, and what they left behind.
 var death_from := Vector3.INF
@@ -159,6 +161,8 @@ func set_loadout(lo: PackedInt32Array) -> void:
 	mods_a = lo[1]
 	wpn_b = lo[2]
 	mods_b = lo[3]
+	melee = lo[4]
+	nade = lo[5]
 
 
 ## Attachments on whichever of this player's weapons has the id `weapon_id`.

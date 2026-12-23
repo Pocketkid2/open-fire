@@ -49,6 +49,7 @@ var _own := {} # and those that came from the player's own
 var _pool2d: Array[AudioStreamPlayer] = []
 var _pool3d: Array[AudioStreamPlayer3D] = []
 var _pool_long: Array[AudioStreamPlayer3D] = []
+var _loops: Array[AudioStreamPlayer3D] = []
 var _i2 := 0
 var _i3 := 0
 var _i_long := 0
@@ -100,7 +101,7 @@ func _voice3d(reach: float) -> AudioStreamPlayer3D:
 func _exit_tree() -> void:
 	for p in _pool2d:
 		p.stop()
-	for p in _pool3d + _pool_long:
+	for p in _pool3d + _pool_long + _loops:
 		p.stop()
 
 
@@ -138,6 +139,20 @@ func _start_at(p: AudioStreamPlayer3D, sound: String, pos: Vector3, volume_db: f
 	p.pitch_scale = pitch
 	p.global_position = pos
 	p.play()
+
+
+## A sound that goes on for as long as `node` is there, from where it stands.
+func loop_on(node: Node3D, sound: String, volume_db: float) -> void:
+	if not _enabled or not _streams.has(sound):
+		return
+	var p := _voice3d(60.0)
+	p.reparent(node, false)
+	p.position = Vector3.ZERO
+	_loops.append(p)
+	p.tree_exiting.connect(func() -> void: _loops.erase(p))
+	p.stream = _take(sound)
+	p.volume_db = volume_db
+	p.play(_rng.randf())
 
 
 ## A grenade going off at `pos`, heard from wherever the camera is.
@@ -299,9 +314,15 @@ func _load_files() -> void:
 
 
 ## Synthesize `sound` unless a recording already provides it.
+## Made once and kept for every match after the first.
+static var _made := {}
+
 func _synth(sound: String, make: Callable) -> void:
-	if not _streams.has(sound):
-		_streams[sound] = [make.call()]
+	if _streams.has(sound):
+		return
+	if not _made.has(sound):
+		_made[sound] = make.call()
+	_streams[sound] = [_made[sound]]
 
 
 # ---------------------------------------------------------------- synthesis
@@ -383,7 +404,15 @@ func _build() -> void:
 		[K, 0.13, 0.5, 2200.0, 7500.0, 0.009, 0.15]]))
 	# A grenade's iron body on the ground.
 	_synth("bounce", func() -> AudioStream: return _mech(0.16, [[K, 0.0, 0.9, 1100.0, 6500.0, 0.016, 0.7]]))
+	# A sticky one taking hold.
+	_synth("stick", func() -> AudioStream: return _mech(0.14, [
+		[K, 0.0, 0.7, 500.0, 2600.0, 0.008, 1.0], [S, 0.01, 0.07, 0.25, 1500.0, 700.0, 0.0]]))
 	_synth("explosion", _explosion)
+	_synth("flashbang", func() -> AudioStream: return _gunshot(1.35, 0.9, 0.7, false))
+	_synth("ringing", _ringing)
+	_synth("smoke", func() -> AudioStream: return _mech(1.5, [
+		[K, 0.0, 0.7, 900.0, 5000.0, 0.01, 0.6], [S, 0.02, 1.4, 0.5, 3600.0, 1700.0, 0.0]]))
+	_synth("fire", _fire)
 	_synth("glass", _glass)
 	# Loose rounds going into a pouch.
 	_synth("ammo", func() -> AudioStream: return _mech(0.3, [
@@ -523,6 +552,42 @@ func _explosion() -> AudioStreamWAV:
 	for i in n:
 		out[i] = tanh(out[i] * 2.4) * 0.92
 	return _wav(out)
+
+
+## Ears after a flash: two high notes close together that take their time to go.
+func _ringing() -> AudioStreamWAV:
+	var n := int(2.6 * RATE)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		out[i] = (sin(TAU * 3150.0 * t) + 0.6 * sin(TAU * 3177.0 * t)) * minf(t * 30.0, 1.0) * exp(-t * 1.5) * minf((n - i) / (0.1 * RATE), 1.0) * 0.3
+	return _wav(out)
+
+
+## Something burning: a low roar that comes and goes, and crackling. It repeats.
+func _fire() -> AudioStreamWAV:
+	var n := int(2.0 * RATE)
+	var over := int(0.2 * RATE) # of the end is laid over the start, so the seam is not heard
+	var raw := PackedFloat32Array()
+	raw.resize(n + over)
+	var lp := 0.0
+	var lp2 := 0.0
+	for i in n + over:
+		var t := float(i) / RATE
+		lp += (_rng.randf() * 2.0 - 1.0 - lp) * 0.09
+		lp2 += (lp - lp2) * 0.09
+		raw[i] = lp2 * (2.6 + 0.8 * sin(TAU * 1.5 * t))
+	for c in 34:
+		_knock(raw, _rng.randf() * 2.0, _rng.randf_range(0.04, 0.22), 1300.0, 6500.0, 0.003, 0.1)
+	var out := raw.slice(0, n)
+	for i in over:
+		var u := float(i) / over
+		out[i] = raw[i] * sqrt(u) + raw[n + i] * sqrt(1.0 - u)
+	var wav := _wav(out)
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_end = n
+	return wav
 
 
 ## A window coming down: the crack as it goes, then hundreds of pieces ringing

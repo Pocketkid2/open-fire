@@ -5,8 +5,7 @@ extends Resource
 ## in content/weapons/ with no code changes.
 
 @export var display_name := "Weapon"
-## Primary and sidearm are chosen in the loadout. Everyone also carries the
-## first Melee weapon and the first Grenade found in content/weapons/.
+## A loadout has one of each.
 @export_enum("Primary", "Sidearm", "Melee", "Grenade") var slot_type := 0
 @export_enum("Assault rifle", "SMG", "Marksman rifle", "Sniper rifle", "Shotgun", "Machine gun", "Pistol", "Melee", "Grenade") var weapon_class := 0
 ## What to call it where that says too little: "Revolver" and not "Pistol".
@@ -66,6 +65,12 @@ extends Resource
 @export var reach := 0.0
 ## Damage multiplier for a melee hit from behind.
 @export var back_mult := 1.0
+## Seconds from starting a swing to its landing. 0 lands it at once. `rpm` is
+## how often one can be started.
+@export var windup := 0.0
+## Seconds a quick swing takes, with a gun in the other hand, until that gun
+## can be used again. A little longer than between swings with it drawn.
+@export var quick := 0.7
 
 @export_group("Thrown")
 ## Grenades only. Seconds from the pin coming out to going off, and how hard it
@@ -74,6 +79,16 @@ extends Resource
 ## are carried.
 @export var fuse := 2.6
 @export var throw_speed := 17.0
+## What going off does. A flash blinds whoever looks at it, in full within
+## range_near and not at all from range_far on. Smoke and fire fill a circle of
+## range_far metres (see Zone); in a fire damage_near is dealt every
+## Zone.BURN_EVERY ticks.
+@export_enum("Blast", "Flash", "Smoke", "Fire") var effect := 0
+## What it does when it meets something: a wall, a floor or an enemy.
+@export_enum("Bounces off", "Goes off", "Sticks") var contact := 0
+## Seconds the smoke or the fire is there, or that somebody looking straight at
+## a flash sees nothing.
+@export var lasts := 0.0
 
 @export_group("Accuracy")
 ## Cone half-angles in degrees.
@@ -128,6 +143,10 @@ extends Resource
 ## Grip, stock and handguard. Left see-through they are a darker shade of the body.
 @export var color_furniture := Color(0, 0, 0, 0)
 @export var wooden := false
+## Melee weapons: what kind it is, which is also how it is swung.
+@export_enum("Knife", "Hook", "Spike", "Machete", "Hatchet", "Hammer") var blade := 0
+## Grenades: the shape of the body.
+@export_enum("Round", "Egg", "Puck", "Can") var casing := 0
 
 @export_group("Sound")
 ## Which recorded gunshots to use, if any exist: "rifle" plays the takes of
@@ -165,6 +184,23 @@ const MAG_DRUM := 3
 const MAG_CYLINDER := 4
 const MAG_BREAK := 5
 const MAG_BELT := 6
+const EFFECT_BLAST := 0
+const EFFECT_FLASH := 1
+const EFFECT_SMOKE := 2
+const EFFECT_FIRE := 3
+const CONTACT_BOUNCES := 0
+const CONTACT_GOES_OFF := 1
+const CONTACT_STICKS := 2
+const BLADE_KNIFE := 0
+const BLADE_HOOK := 1
+const BLADE_SPIKE := 2
+const BLADE_MACHETE := 3
+const BLADE_HATCHET := 4
+const BLADE_HAMMER := 5
+const CASING_ROUND := 0
+const CASING_EGG := 1
+const CASING_PUCK := 2
+const CASING_CAN := 3
 
 ## Assigned by WeaponDB at load.
 var id := 0
@@ -200,6 +236,11 @@ func is_melee() -> bool:
 
 func is_grenade() -> bool:
 	return slot_type == SLOT_GRENADE
+
+
+## Goes off with a bang that can hurt somebody.
+func is_explosive() -> bool:
+	return is_grenade() and effect == EFFECT_BLAST
 
 
 func fuse_ticks() -> int:

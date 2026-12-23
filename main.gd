@@ -24,6 +24,7 @@ extends Node
 ##     --name=Player
 ##     --team=orange          the side to ask for (orange or blue)
 ##     --primary="Wasp SMG" --sidearm="Pocket Nine" --attach="Reflex Sight,Suppressor"
+##     --melee="Hatchet" --grenade="Smoke Grenade"
 ##   --sounds=/path/to/folder use the sound files in it instead of the game's own
 ##                            of the same names (several folders: a,b)
 ##   --build-id               print this copy's build id and quit (a server only
@@ -344,6 +345,7 @@ func _connect_to(host: String, port: int, message: String) -> void:
 
 ## The saved loadout, unless the command line names something else:
 ##   --primary="Wasp SMG" --sidearm="Pocket Nine" --attach="Reflex Sight,Suppressor"
+##   --melee="Hatchet" --grenade="Smoke Grenade"
 func _wanted_loadout() -> PackedInt32Array:
 	var lo := Settings.loadout()
 	var primary := WeaponDB.find(CmdArgs.get_string("primary"))
@@ -354,6 +356,12 @@ func _wanted_loadout() -> PackedInt32Array:
 	if WeaponDB.sidearms.has(sidearm):
 		lo[2] = sidearm
 		lo[3] = Settings.mods_for(sidearm)
+	var melee := WeaponDB.find(CmdArgs.get_string("melee"))
+	if WeaponDB.melees.has(melee):
+		lo[4] = melee
+	var grenade := WeaponDB.find(CmdArgs.get_string("grenade"))
+	if WeaponDB.grenades.has(grenade):
+		lo[5] = grenade
 	if CmdArgs.has("attach"):
 		for slot_i in [0, 2]:
 			var mods := 0

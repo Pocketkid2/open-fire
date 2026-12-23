@@ -15,6 +15,7 @@ static var crouch_toggle := false ## a press of crouch goes down and the next on
 static var prone_toggle := true
 static var auto_respawn := false ## come back by yourself after a death, or wait to be told
 static var stats_bar := false ## frame rate, timings and network numbers along the top
+static var dark_flash := false ## go black when blinded, not white
 static var shadows := DayLight.SHADOWS_HIGH ## places in Graphics.SHADOW_LEVELS and so on
 static var occlusion := 0
 static var smoothing := 1
@@ -24,6 +25,8 @@ static var vsync := true
 static var last_address := "127.0.0.1"
 static var primary := "" ## display name of the preferred primary weapon
 static var sidearm := ""
+static var melee := ""
+static var grenade := ""
 ## Attachments chosen for each weapon: weapon name -> [sight, barrel, grip] names.
 static var attachments := {}
 static var team := -1 ## the side to ask for when joining; -1 is whichever needs a player
@@ -46,6 +49,8 @@ static func load_settings() -> void:
 	player_name = cfg.get_value("player", "name", player_name)
 	primary = cfg.get_value("player", "primary", primary)
 	sidearm = cfg.get_value("player", "sidearm", sidearm)
+	melee = str(cfg.get_value("player", "melee", melee))
+	grenade = str(cfg.get_value("player", "grenade", grenade))
 	var saved: Variant = cfg.get_value("player", "attachments", {})
 	if saved is Dictionary:
 		attachments = saved
@@ -58,6 +63,7 @@ static func load_settings() -> void:
 	view_bob = clampf(cfg.get_value("video", "view_bob", view_bob), 0.0, 2.0)
 	auto_respawn = bool(cfg.get_value("player", "auto_respawn", auto_respawn))
 	stats_bar = bool(cfg.get_value("video", "stats_bar", stats_bar))
+	dark_flash = bool(cfg.get_value("video", "dark_flash", dark_flash))
 	shadows = clampi(cfg.get_value("video", "shadows", shadows), 0, Graphics.SHADOW_LEVELS.size() - 1)
 	occlusion = clampi(cfg.get_value("video", "occlusion", occlusion), 0, Graphics.OCCLUSION_LEVELS.size() - 1)
 	smoothing = clampi(cfg.get_value("video", "smoothing", smoothing), 0, Graphics.SMOOTHING_LEVELS.size() - 1)
@@ -86,6 +92,8 @@ static func save_settings() -> void:
 	cfg.set_value("player", "name", player_name)
 	cfg.set_value("player", "primary", primary)
 	cfg.set_value("player", "sidearm", sidearm)
+	cfg.set_value("player", "melee", melee)
+	cfg.set_value("player", "grenade", grenade)
 	cfg.set_value("player", "attachments", attachments)
 	cfg.set_value("player", "team", team)
 	cfg.set_value("player", "auto_respawn", auto_respawn)
@@ -96,6 +104,7 @@ static func save_settings() -> void:
 	cfg.set_value("audio", "volume", volume)
 	cfg.set_value("video", "view_bob", view_bob)
 	cfg.set_value("video", "stats_bar", stats_bar)
+	cfg.set_value("video", "dark_flash", dark_flash)
 	cfg.set_value("video", "shadows", shadows)
 	cfg.set_value("video", "occlusion", occlusion)
 	cfg.set_value("video", "smoothing", smoothing)
@@ -136,15 +145,17 @@ static func set_mods(weapon_id: int, mods: int) -> void:
 	attachments[WeaponDB.get_def(weapon_id).display_name] = names
 
 
-## The saved loadout as the server wants it: [primary, mods, sidearm, mods].
+## The saved loadout as the server wants it (Protocol.put_loadout).
 static func loadout() -> PackedInt32Array:
-	var p := WeaponDB.find(primary)
-	if not WeaponDB.primaries.has(p):
-		p = WeaponDB.primaries[0]
-	var s := WeaponDB.find(sidearm)
-	if not WeaponDB.sidearms.has(s):
-		s = WeaponDB.sidearms[0]
-	return PackedInt32Array([p, mods_for(p), s, mods_for(s)])
+	var p := _known(primary, WeaponDB.primaries)
+	var s := _known(sidearm, WeaponDB.sidearms)
+	return PackedInt32Array([p, mods_for(p), s, mods_for(s), _known(melee, WeaponDB.melees), _known(grenade, WeaponDB.grenades)])
+
+
+## The weapon called that, or the first there is if none of `among` is.
+static func _known(weapon_name: String, among: Array[int]) -> int:
+	var id := WeaponDB.find(weapon_name)
+	return id if among.has(id) else among[0]
 
 
 static func apply_volume() -> void:

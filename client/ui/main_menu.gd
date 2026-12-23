@@ -8,7 +8,7 @@ signal quit_game
 ## Another time of day was picked for quick play.
 signal time_picked
 
-const OPTIONS_WIDTH := 720.0
+const OPTIONS_WIDTH := 800.0
 
 var options: OptionsTabs
 var _status: Label
@@ -36,7 +36,7 @@ func _ready() -> void:
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.add_child(col)
-	_panel(0.0, 40.0, 440.0).add_child(scroll)
+	_panel(0.0, 20.0, 424.0).add_child(scroll)
 
 	col.add_child(UiKit.label("OPEN FIRE", 36))
 	col.add_child(UiKit.label("Open-source movement shooter · build %s" % BuildInfo.id(), 13, UiKit.ACCENT))
@@ -92,7 +92,7 @@ func _ready() -> void:
 
 	# On the right, guns and settings.
 	options = OptionsTabs.new()
-	_panel(1.0, -40.0 - OPTIONS_WIDTH, OPTIONS_WIDTH).add_child(options)
+	_panel(1.0, -20.0 - OPTIONS_WIDTH, OPTIONS_WIDTH).add_child(options)
 
 
 ## A panel from top to bottom, `x` from the side `anchor` stands for.

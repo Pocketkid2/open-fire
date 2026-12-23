@@ -1,0 +1,31 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Flash Grenade"
+slot_type = 3
+weapon_class = 8
+summary = "Blinds anyone looking its way, you included. Look away before it goes off."
+ammo_type = ""
+automatic = false
+mag_size = 0
+chambered = false
+reserve = 3
+equip_time = 0.35
+damage_near = 0.0
+damage_far = 0.0
+range_near = 6.0
+range_far = 26.0
+head_mult = 1.0
+legs_mult = 1.0
+fuse = 1.6
+throw_speed = 19.0
+effect = 1
+contact = 0
+lasts = 3.6
+casing = 3
+color_body = Color(0.32, 0.35, 0.38, 1)
+color_accent = Color(0.88, 0.89, 0.9, 1)
+attach_slots = 0

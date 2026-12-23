@@ -1,27 +1,35 @@
 class_name LoadoutPanel
 extends VBoxContainer
-## Choose a primary, a sidearm and the attachments on each: every gun on the
-## left, by kind, and what there is to know about the chosen one on the right.
-## Used on the title screen and in the pause menu. Every choice is saved to
-## Settings straight away; `changed` carries the whole loadout whenever one is
-## made.
+## Choose a primary, a sidearm, the attachments on each, a melee weapon and a
+## kind of grenade: all there are on the left, and what there is to know about
+## the chosen one on the right. Used on the title screen and in the pause menu.
+## Every choice is saved to Settings straight away; `changed` carries the whole
+## loadout whenever one is made.
 
 signal changed(loadout: PackedInt32Array)
 
+## The four tabs, which are also the places in `_weapon`.
+const SLOTS: Array[String] = ["Primary", "Sidearm", "Melee", "Grenade"]
+const MELEE := 2
+const GRENADE := 3
 const STAT_NAMES: Array[String] = ["Damage", "Fire rate", "Range", "Penetration", "Hip accuracy", "Recoil control", "Aim speed", "Mobility"]
 const FACT_NAMES: Array[String] = ["Fire", "Rounds a minute", "Magazine", "Spare rounds", "Ammunition", "Damage", "Reload", "Bullet speed"]
+const MELEE_STATS: Array[String] = ["Damage", "From behind", "Swing speed", "Reach", "Quick swing", "Mobility"]
+const MELEE_FACTS: Array[String] = ["Hits to kill", "Damage", "From behind", "Reach", "Swings a minute", "Lands after", "Quick swing", "Running with it"]
+const GRENADE_FACTS: Array[String] = ["You carry", "Fuse", "When it lands", "Thrown at", "Effect", "Strength", "Reaches", "Lasts"]
 ## How a gun fires is written beside its name in one of these colours.
 const FIRE_COLORS := {
 	"AUTO": Color(1.0, 0.64, 0.3), "BURST": Color(0.98, 0.86, 0.42), "SEMI": Color(0.55, 0.8, 1.0),
 	"BOLT": Color(0.8, 0.81, 0.84), "PUMP": Color(0.8, 0.81, 0.84),
 }
+const PLAIN_TAG := Color(0.8, 0.81, 0.84)
 const BETTER := Color(0.45, 0.9, 0.52)
 const WORSE := Color(1.0, 0.47, 0.42)
 const LIST_WIDTH := 212.0
-const HEIGHT := 556.0
+const HEIGHT := 540.0
 
-var _slot := 0 # 0 primary, 1 sidearm: the one being edited
-var _weapon: Array[int] = [0, 0]
+var _slot := 0 # in SLOTS: the one being edited
+var _weapon: Array[int] = [0, 0, 0, 0]
 var _tabs: Array[Button] = []
 var _list: VBoxContainer
 var _list_scroll: ScrollContainer
@@ -31,7 +39,9 @@ var _chip: Label
 var _class: Label
 var _summary: Label
 var _preview: GunPreview
+var _fact_names: Array[Label] = []
 var _facts: Array[Label] = []
+var _bar_names: Array[Label] = []
 var _bars: Array[StatBar] = []
 var _pickers: Array[OptionButton] = []
 var _picker_rows: Array[Control] = []
@@ -42,12 +52,12 @@ var _choices: Array = [[], [], [], [], []] # per slot, the AttachmentDefs listed
 func _ready() -> void:
 	add_theme_constant_override("separation", 8)
 	var lo := Settings.loadout()
-	_weapon = [lo[0], lo[2]]
+	_weapon = [lo[0], lo[2], lo[4], lo[5]]
 
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 8)
 	add_child(tabs)
-	for i in 2:
+	for i in SLOTS.size():
 		var b := UiKit.button("", func() -> void: _show_slot(i), 0.0)
 		b.toggle_mode = true
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -114,7 +124,9 @@ func _build_gun(side: VBoxContainer) -> void:
 		var lines := VBoxContainer.new()
 		lines.add_theme_constant_override("separation", -2)
 		tile.add_child(lines)
-		lines.add_child(UiKit.label(n, 11, UiKit.MUTED))
+		var what := UiKit.label(n, 11, UiKit.MUTED)
+		lines.add_child(what)
+		_fact_names.append(what)
 		var value := UiKit.label("", 15)
 		value.clip_text = true
 		lines.add_child(value)
@@ -127,7 +139,9 @@ func _build_gun(side: VBoxContainer) -> void:
 	stats.add_theme_constant_override("v_separation", 0)
 	side.add_child(stats)
 	for n in STAT_NAMES:
-		stats.add_child(UiKit.label(n, 12, UiKit.MUTED))
+		var what := UiKit.label(n, 12, UiKit.MUTED)
+		stats.add_child(what)
+		_bar_names.append(what)
 		var bar := StatBar.new()
 		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		stats.add_child(bar)
@@ -162,7 +176,7 @@ func _build_gun(side: VBoxContainer) -> void:
 
 ## The loadout as chosen right now.
 func loadout() -> PackedInt32Array:
-	return PackedInt32Array([_weapon[0], Settings.mods_for(_weapon[0]), _weapon[1], Settings.mods_for(_weapon[1])])
+	return PackedInt32Array([_weapon[0], Settings.mods_for(_weapon[0]), _weapon[1], Settings.mods_for(_weapon[1]), _weapon[MELEE], _weapon[GRENADE]])
 
 
 func _show_slot(slot: int) -> void:
@@ -171,9 +185,12 @@ func _show_slot(slot: int) -> void:
 		_list.remove_child(child)
 		child.queue_free()
 	_weapon_buttons.clear()
-	for group: Array in WeaponDB.by_category(WeaponDB.primaries if slot == 0 else WeaponDB.sidearms):
+	var groups: Array = [["Melee weapons", WeaponDB.melees]] if slot == MELEE else [["Grenades", WeaponDB.grenades]]
+	if slot < MELEE:
+		groups = WeaponDB.by_category(WeaponDB.primaries if slot == 0 else WeaponDB.sidearms)
+	for group: Array in groups:
 		var heading := UiKit.label(str(group[0]).to_upper(), 11, UiKit.ACCENT)
-		heading.custom_minimum_size.y = 20
+		heading.custom_minimum_size.y = 19
 		heading.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 		_list.add_child(heading)
 		for id: int in group[1]:
@@ -182,23 +199,38 @@ func _show_slot(slot: int) -> void:
 	_refresh()
 
 
-## A gun in the list: its name, and how it fires.
+## The word beside a weapon's name: how a gun fires, how many hits something
+## takes to kill, how many grenades there are.
+static func tag(def: WeaponDef) -> String:
+	if def.is_melee():
+		var hits := ceili(PlayerState.MAX_HEALTH / def.damage_near)
+		return "%d HIT%s" % [hits, "S" if hits > 1 else ""]
+	return "× %d" % def.reserve if def.is_grenade() else def.fire_mode()
+
+
+static func tag_text(def: WeaponDef) -> String:
+	if def.is_melee():
+		return "What it takes to kill somebody in good health from the front. From behind one is always enough."
+	return "How many you carry." if def.is_grenade() else def.fire_mode_text()
+
+
+## A weapon in the list: its name, and that word.
 func _row(id: int) -> Button:
 	var def := WeaponDB.get_def(id)
 	var b := UiKit.button(def.display_name, func() -> void: _choose(id), 0.0)
 	b.toggle_mode = true
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.custom_minimum_size.y = 21
+	b.custom_minimum_size.y = 20
 	b.add_theme_font_size_override("font_size", 13)
 	b.clip_text = true
-	b.tooltip_text = def.fire_mode_text()
+	b.tooltip_text = tag_text(def)
 	UiKit.compact(b)
 	for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 		var look: StyleBoxFlat = b.get_theme_stylebox(state)
 		look.content_margin_top = 1
 		look.content_margin_bottom = 1
 	b.set_meta("weapon", id)
-	var chip := UiKit.chip(def.fire_mode(), FIRE_COLORS[def.fire_mode()])
+	var chip := UiKit.chip(tag(def), FIRE_COLORS.get(tag(def), PLAIN_TAG))
 	chip.custom_minimum_size.x = 44
 	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var seat := HBoxContainer.new()
@@ -214,11 +246,7 @@ func _row(id: int) -> Button:
 
 func _choose(id: int) -> void:
 	_weapon[_slot] = id
-	var chosen := WeaponDB.get_def(id).display_name
-	if _slot == 0:
-		Settings.primary = chosen
-	else:
-		Settings.sidearm = chosen
+	(Settings as GDScript).set([&"primary", &"sidearm", &"melee", &"grenade"][_slot], WeaponDB.get_def(id).display_name)
 	_refresh()
 	changed.emit(loadout())
 
@@ -232,8 +260,8 @@ func _pick(slot: int, item: int) -> void:
 
 
 func _refresh() -> void:
-	for i in 2:
-		_tabs[i].text = "%s:  %s" % ["Primary" if i == 0 else "Sidearm", WeaponDB.get_def(_weapon[i]).display_name]
+	for i in SLOTS.size():
+		_tabs[i].text = "%s\n%s" % [SLOTS[i].to_upper(), WeaponDB.get_def(_weapon[i]).display_name]
 		_tabs[i].set_pressed_no_signal(i == _slot)
 	var id := _weapon[_slot]
 	for b in _weapon_buttons:
@@ -242,21 +270,29 @@ func _refresh() -> void:
 	var base := WeaponDB.get_def(id)
 	var def := WeaponDB.get_def(id, mods)
 	_name.text = base.display_name
-	_chip.text = base.fire_mode()
-	_chip.tooltip_text = base.fire_mode_text()
-	_chip.add_theme_color_override("font_color", FIRE_COLORS[base.fire_mode()])
+	_chip.text = tag(base)
+	_chip.tooltip_text = tag_text(base)
+	_chip.add_theme_color_override("font_color", FIRE_COLORS.get(tag(base), PLAIN_TAG))
 	_class.text = base.class_name_text()
 	_summary.text = base.summary
 	_preview.show_def(def)
 	var facts := facts_of(def)
 	var change := _changes(base, def)
+	var fact_names := fact_names_of(def)
 	for i in _facts.size():
+		_fact_names[i].text = fact_names[i]
 		_facts[i].text = facts[i]
+		_facts[i].tooltip_text = facts[i]
 		_facts[i].add_theme_color_override("font_color", UiKit.TEXT if absf(change[i]) < 0.005 else (BETTER if change[i] > 0.0 else WORSE))
 	var was := stats_of(base)
 	var now := stats_of(def)
+	var stat_names := MELEE_STATS if def.is_melee() else STAT_NAMES
 	for i in _bars.size():
-		_bars[i].set_values(was[i], now[i])
+		_bars[i].visible = i < now.size()
+		_bar_names[i].visible = i < now.size()
+		if i < now.size():
+			_bar_names[i].text = stat_names[i]
+			_bars[i].set_values(was[i], now[i])
 
 	var notes: PackedStringArray = []
 	for slot in AttachmentDef.SLOT_COUNT:
@@ -276,8 +312,33 @@ func _refresh() -> void:
 	_note.text = "\n".join(notes)
 
 
-## The plain facts about `def`, in the order of FACT_NAMES.
+static func fact_names_of(def: WeaponDef) -> Array[String]:
+	if def.is_melee():
+		return MELEE_FACTS
+	return GRENADE_FACTS if def.is_grenade() else FACT_NAMES
+
+
+## The plain facts about `def`, in the order of fact_names_of().
 static func facts_of(def: WeaponDef) -> PackedStringArray:
+	if def.is_melee():
+		return PackedStringArray([str(ceili(PlayerState.MAX_HEALTH / def.damage_near)), str(roundi(def.damage_near)), str(roundi(def.damage_near * def.back_mult)),
+				"%.1f m" % def.reach, str(roundi(def.rpm)), "%.2f s" % def.windup if def.windup > 0.0 else "At once", "%.2f s" % def.quick,
+				"%d%% faster" % roundi(def.move_mult * 100.0 - 100.0) if def.move_mult > 1.0 else "No faster"])
+	if def.is_grenade():
+		var strength := "%d damage" % roundi(def.damage_near)
+		var lasts := "%.0f s" % def.lasts
+		match def.effect:
+			WeaponDef.EFFECT_BLAST:
+				lasts = "—"
+			WeaponDef.EFFECT_FLASH:
+				strength = "Blinds"
+				lasts = "Up to %.1f s" % def.lasts
+			WeaponDef.EFFECT_SMOKE:
+				strength = "Harmless"
+			WeaponDef.EFFECT_FIRE:
+				strength = "%d a second" % roundi(def.damage_near * NetConfig.TICK_RATE / Zone.BURN_EVERY)
+		return PackedStringArray([str(def.reserve), "%.1f s" % def.fuse, ["Bounces", "Goes off", "Sticks"][def.contact], "%d m/s" % roundi(def.throw_speed),
+				["Blast", "Flash", "Smoke", "Fire"][def.effect], strength, "%.1f m" % def.range_far, lasts])
 	var fire: String = {"AUTO": "Automatic", "SEMI": "Semi-auto", "BURST": "Burst of %d" % def.burst, "BOLT": "Bolt action", "PUMP": "Pump action"}[def.fire_mode()]
 	var damage := "%d to %d" % [roundi(def.damage_near), roundi(def.damage_far)]
 	if def.pellets > 1:
@@ -288,13 +349,27 @@ static func facts_of(def: WeaponDef) -> PackedStringArray:
 
 ## How much better or worse each of those is than on the bare gun, as a share.
 static func _changes(base: WeaponDef, def: WeaponDef) -> Array[float]:
+	if base == def:
+		return [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 	var hit := def.damage_near * def.pellets / (base.damage_near * base.pellets) - 1.0
 	return [0.0, def.rpm / base.rpm - 1.0, float(def.mag_size) / base.mag_size - 1.0, 0.0, 0.0, hit,
 			1.0 - def.reload_time / base.reload_time, def.muzzle_velocity / base.muzzle_velocity - 1.0]
 
 
-## Numbers from 0 to 1 for the bars, in the order of STAT_NAMES.
+## Numbers from 0 to 1 for the bars, in the order of STAT_NAMES or MELEE_STATS.
+## Grenades have no bars.
 static func stats_of(def: WeaponDef) -> Array[float]:
+	if def.is_grenade():
+		return []
+	if def.is_melee():
+		return [
+			clampf(def.damage_near / 100.0, 0.0, 1.0),
+			clampf(def.damage_near * def.back_mult / 130.0, 0.0, 1.0),
+			clampf(def.rpm / 180.0, 0.0, 1.0),
+			clampf((def.reach - 1.6) / 1.5, 0.0, 1.0),
+			clampf(1.0 - (def.quick - 0.3) / 1.1, 0.0, 1.0),
+			clampf((def.move_mult - 0.8) / 0.4, 0.0, 1.0),
+		]
 	return [
 		clampf(def.damage_near * def.pellets / 100.0, 0.0, 1.0),
 		clampf(def.sustained_rpm() / 1000.0, 0.0, 1.0),

@@ -59,7 +59,7 @@ var port := NetConfig.DEFAULT_PORT
 var player_name := "Player"
 ## Weapons and attachments asked for: [primary, mods, sidearm, mods]. A weapon
 ## of 255 lets the server choose.
-var loadout := PackedInt32Array([255, 0, 255, 0])
+var loadout := PackedInt32Array([255, 0, 255, 0, 255, 255])
 ## The side asked for on joining: 0, 1 or Protocol.ANY_TEAM.
 var wish_team := Protocol.ANY_TEAM
 var use_autopilot := false
@@ -208,6 +208,11 @@ var _snaps_heard := PackedInt32Array() # ticks of the snapshots of the last few 
 var _corpses: Array[Ragdoll] = []
 var _loot_timer := 0.0
 var _blast_pos := Vector3.INF
+## Seconds until a flash has worn off altogether, and how long it was to begin
+## with. The last DAZZLE_FADE of it is spent coming back.
+const DAZZLE_FADE := 1.3
+var dazzle_left := 0.0
+var dazzle_total := 0.0
 var _blast_usec := 0
 
 
@@ -265,7 +270,7 @@ func _on_connected() -> void:
 	w.put_u16(NetConfig.PROTOCOL_VERSION)
 	w.put_utf8_string(BuildInfo.id())
 	w.put_utf8_string(player_name)
-	Protocol.put_loadout(w, loadout[0], loadout[1], loadout[2], loadout[3])
+	Protocol.put_loadout(w, loadout)
 	w.put_u8(wish_team)
 	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
 	transport.flush()
@@ -833,6 +838,12 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 		Protocol.S_EXPLODE:
 			if in_game:
 				_on_explode(r)
+		Protocol.S_STUCK:
+			if in_game:
+				_on_stuck(r)
+		Protocol.S_DAZZLED:
+			if in_game:
+				_on_dazzled(r)
 
 
 func _on_welcome(r: StreamPeerBuffer) -> void:
@@ -874,6 +885,9 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 	for i in r.get_u8():
 		var drop := AmmoDrop.read(r, tick)
 		drops[drop.id] = drop
+	var burning: Array[Zone] = []
+	for i in r.get_u8():
+		burning.append(Zone.read(r))
 	# Windows broken before we got here.
 	for i in r.get_u16():
 		map.break_pane(r.get_u16())
@@ -899,6 +913,7 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 			hud.note("%s was full, so you are on %s" % [NetConfig.TEAM_NAMES[wish_team], NetConfig.TEAM_NAMES[my_team]], 5.0)
 		_prewarm()
 	in_game = true
+	_find_zones(burning)
 	# Pick a side, a gun and a map first; the button there puts us in.
 	if hud and not use_autopilot:
 		_set_paused(not auto_respawn())
@@ -936,6 +951,7 @@ func _on_map(to: String, seconds: int) -> void:
 	_new_fx()
 	map_name = to
 	remove_child(map)
+	probe.zones.clear()
 	map.free()
 	map = MapDB.instantiate(map_name)
 	map.for_bots = false
@@ -979,9 +995,10 @@ func _prewarm() -> void:
 		model.position.x = team * 1.4 - 0.7
 		model.set_weapon(0 if team == 0 else WeaponDB.melee_id)
 		model.flash()
-	var pineapple := GunBuilder.grenade(WeaponDB.get_def(WeaponDB.grenade_id))
-	pineapple.position.y = 2.3
-	rig.add_child(pineapple)
+	for i in WeaponDB.grenades.size():
+		var nade := GunBuilder.grenade(WeaponDB.get_def(WeaponDB.grenades[i]))
+		nade.position = Vector3(i * 0.2 - 0.5, 2.3, 0.0)
+		rig.add_child(nade)
 	var glow := MeshInstance3D.new()
 	var glow_mesh := BoxMesh.new()
 	glow_mesh.size = Vector3(0.1, 0.1, 0.1)
@@ -1171,7 +1188,7 @@ func _on_shot(r: StreamPeerBuffer) -> void:
 	var def := WeaponDB.get_def(weapon, p.mods_for(weapon))
 	if def.is_melee():
 		if p.model and p.model.visible:
-			p.model.swing()
+			p.model.swing(def)
 		sfx.play_at("swing", origin, -4.0, randf_range(0.92, 1.08))
 		return
 	if p.model and p.model.visible:
@@ -1229,7 +1246,7 @@ func _on_death(r: StreamPeerBuffer) -> void:
 	if victim == null:
 		return
 	var from := Vector3.INF
-	if weapon == WeaponDB.grenade_id and _blast_pos.is_finite() and Time.get_ticks_usec() - _blast_usec < 1000000:
+	if WeaponDB.get_def(weapon).is_explosive() and _blast_pos.is_finite() and Time.get_ticks_usec() - _blast_usec < 1000000:
 		# Thrown away from the blast, not from whoever threw the grenade.
 		from = _blast_pos + Vector3(0.0, -0.4, 0.0)
 	elif killer != null and killer_id != victim_id:
@@ -1253,7 +1270,7 @@ func _on_death(r: StreamPeerBuffer) -> void:
 	if victim_id == my_pid:
 		killed_by = killer.label() if killer else ""
 		if killer_id == my_pid:
-			killed_by = "your own grenade"
+			killed_by = "your own " + WeaponDB.get_def(weapon).display_name.to_lower()
 		killer_pid = killer_id if killer != null and killer_id != my_pid else -1
 		killed_with = weapon
 		killed_headshot = headshot
@@ -1290,6 +1307,7 @@ func _on_round(r: StreamPeerBuffer) -> void:
 		_forget_drop(id)
 	for id: int in grenades.keys():
 		_forget_grenade(id)
+	probe.zones.clear()
 	if new_phase == Protocol.PHASE_INTERMISSION:
 		sfx.play("round", -4.0)
 		if hud:
@@ -1310,7 +1328,7 @@ func _on_round(r: StreamPeerBuffer) -> void:
 func choose_loadout(lo: PackedInt32Array) -> void:
 	loadout = lo
 	var w := Protocol.writer(Protocol.C_LOADOUT)
-	Protocol.put_loadout(w, lo[0], lo[1], lo[2], lo[3])
+	Protocol.put_loadout(w, lo)
 	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
 
 
@@ -1348,12 +1366,21 @@ func _on_grenade(r: StreamPeerBuffer) -> void:
 
 ## Move every grenade one tick, the same way the server does.
 func _step_grenades() -> void:
+	Zone.step(probe.zones)
+	dazzle_left = maxf(dazzle_left - DT, 0.0) if state.alive else 0.0
 	for id: int in grenades.keys():
 		var entry: Array = grenades[id]
 		var g: Grenade = entry[0]
 		entry[2] = g.pos
+		var carrier: ClientPlayer = players.get(g.host)
+		if carrier != null and g.host != my_pid:
+			g.ride(carrier.pos, carrier.yaw)
+		elif carrier != null:
+			g.ride(state.pos, state.yaw)
 		g.step(probe, DT)
-		if g.bounced > 1.2:
+		if g.resting and g.bounced > 0.0 and g.fuse > 0 and WeaponDB.get_def(g.weapon).contact == WeaponDef.CONTACT_STICKS:
+			sfx.play_at("stick", g.pos, -2.0, randf_range(0.95, 1.05))
+		elif g.bounced > 1.2:
 			sfx.play_at("bounce", g.pos, clampf(-16.0 + g.bounced * 1.3, -16.0, -3.0), randf_range(0.9, 1.1))
 		# The server's word is what sets it off; this is only for one it never mentioned again.
 		if g.fuse < -2 * TICK_RATE:
@@ -1369,18 +1396,100 @@ func _forget_grenade(id: int) -> void:
 
 func _on_explode(r: StreamPeerBuffer) -> void:
 	_note("on_explode")
-	var id := r.get_u16()
+	_forget_grenade(r.get_u16())
+	var weapon := r.get_u8()
+	var owner_pid := r.get_u8()
+	var team := r.get_u8()
 	var pos := Protocol.get_v3(r)
-	_forget_grenade(id)
-	_blast_pos = pos
-	_blast_usec = Time.get_ticks_usec()
+	var def := WeaponDB.get_def(weapon)
 	stat_blasts += 1
-	fx.explosion(pos)
-	sfx.play_blast(pos, 8.0, randf_range(0.94, 1.06))
-	if view and state.alive:
-		var d := state.eye_pos().distance_to(pos)
-		if d < 16.0:
-			view.shake(1.0 - d / 16.0)
+	match def.effect:
+		WeaponDef.EFFECT_BLAST:
+			var size := def.range_far / 7.0
+			_blast_pos = pos
+			_blast_usec = Time.get_ticks_usec()
+			fx.explosion(pos, size)
+			sfx.play_blast(pos, 8.0, randf_range(0.94, 1.06) / sqrt(size))
+			if view and state.alive:
+				var d := state.eye_pos().distance_to(pos)
+				if d < 16.0 * size:
+					view.shake((1.0 - d / (16.0 * size)) * size)
+		WeaponDef.EFFECT_FLASH:
+			fx.flash(pos)
+			sfx.play_long_at("flashbang", pos, 5.0, randf_range(0.96, 1.04))
+		_:
+			_add_zone(Zone.left_by(weapon, pos, probe, owner_pid, team))
+			if def.effect == WeaponDef.EFFECT_SMOKE:
+				sfx.play_long_at("smoke", pos, -2.0, randf_range(0.95, 1.05))
+			else:
+				fx.explosion(pos, 0.55)
+				sfx.play_long_at("glass", pos, -4.0, 1.25)
+
+
+## Smoke or fire, from now on or, for whoever joins late, for a while already.
+func _add_zone(z: Zone) -> void:
+	Zone.add(probe.zones, z)
+	fx.zone(z)
+
+
+## What was burning or smoking before we got here. The map only answers where its
+## walls are once the physics has seen it.
+func _find_zones(found: Array[Zone]) -> void:
+	if found.is_empty():
+		return
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	if _closed:
+		return
+	for z in found:
+		z.fill(probe)
+		if not z.over():
+			_add_zone(z)
+
+
+## Something sticky has taken hold of somebody, or lost them.
+func _on_stuck(r: StreamPeerBuffer) -> void:
+	var entry: Array = grenades.get(r.get_u16(), [])
+	var pid := r.get_u8()
+	var at := Protocol.get_v3(r)
+	if entry.is_empty():
+		return
+	var g: Grenade = entry[0]
+	if pid == Protocol.NO_PLAYER:
+		g.fall_from(at)
+	else:
+		g.host = pid
+		g.hold = at
+		g.resting = true
+		if pid == my_pid and hud:
+			hud.note("%s on you" % WeaponDB.get_def(g.weapon).display_name)
+		sfx.play_at("stick", g.pos, 0.0)
+	if entry[1] != null:
+		# On our own chest it would only be in the way.
+		entry[1].visible = pid != my_pid
+
+
+## A flash went off in front of us: how long for is the server's word.
+func _on_dazzled(r: StreamPeerBuffer) -> void:
+	var seconds := r.get_u8() / 50.0
+	if seconds > dazzle_left:
+		dazzle_left = seconds
+		dazzle_total = seconds
+		sfx.play("ringing", -13.0 + 2.0 * minf(seconds, 3.0))
+
+
+## How much of the screen a flash has taken, 0 to 1.
+func blinded() -> float:
+	return clampf(dazzle_left / minf(maxf(dazzle_total, 0.01), DAZZLE_FADE), 0.0, 1.0) if state.alive else 0.0
+
+
+## How thick the smoke around the camera is, 0 to 1.
+func in_smoke() -> float:
+	var thick := 0.0
+	if view:
+		for z in probe.zones:
+			thick = maxf(thick, z.around(view.camera.global_position, Engine.get_physics_interpolation_fraction()))
+	return thick
 
 
 # ------------------------------------------------------------------ bodies and loot
@@ -1398,7 +1507,7 @@ func _drop_body(model: CharacterModel, vel: Vector3, from: Vector3, weapon: int,
 			var hit := WeaponDB.get_def(weapon)
 			var force := clampf(hit.damage_near * (1.0 + 0.2 * (hit.pellets - 1)) / 24.0, 1.0, 4.0)
 			# A blast lifts as well as shoves.
-			var lift := 0.9 if weapon == WeaponDB.grenade_id else 0.2
+			var lift := 0.9 if hit.is_explosive() else 0.2
 			push = away.normalized() * force + Vector3(0.0, force * lift, 0.0)
 	var rag := Ragdoll.new()
 	add_child(rag)

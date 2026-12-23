@@ -63,7 +63,7 @@ static func build(def: WeaponDef, plain := false) -> Node3D:
 		if custom != null:
 			return custom
 	if def.is_melee():
-		return _knife(def)
+		return _blade(def)
 	if def.slot_type == WeaponDef.SLOT_GRENADE:
 		return grenade(def, true)
 	_plain = plain
@@ -1147,64 +1147,194 @@ static func _dot(m: GunMesh, at: Vector3) -> void:
 
 # ---------------------------------------------------------------- knife and grenade
 
-## A knife: handle where a pistol's grip would be, blade pointing forward.
-static func _knife(def: WeaponDef) -> Node3D:
-	var knife := Node3D.new()
-	knife.name = "Gun"
+## A melee weapon: handle where a pistol's grip would be, pointing forward. With
+## a hatchet or a hammer the end that does the work is the one facing down.
+static func _blade(def: WeaponDef) -> Node3D:
+	var tool := Node3D.new()
+	tool.name = "Gun"
 	var handle_mat := _mat(def.color_body, 0.8)
 	var steel := _mat(def.color_accent, 0.3)
 	var h := def.body_size
-	var y := -0.03
-	_box(knife, "Handle", Vector3(0.0, y, 0.02), h, handle_mat)
-	_box(knife, "Pommel", Vector3(0.0, y, 0.02 + h.z * 0.5 + 0.006), Vector3(h.x * 1.15, h.y * 1.1, 0.012), steel)
-	var front := 0.02 - h.z * 0.5
-	_box(knife, "Guard", Vector3(0.0, y, front - 0.005), Vector3(h.x * 1.2, h.y * 1.9, 0.01), steel)
-	var blade := def.barrel_length
-	# A straight blade that runs along the handle's own line and narrows evenly
-	# from both edges to a point on that line.
-	var flat := blade * 0.76
-	_box(knife, "Blade", Vector3(0.0, y, front - 0.01 - flat * 0.5), Vector3(0.0045, 0.03, flat), steel)
-	var point := PrismMesh.new()
-	point.size = Vector3(0.03, blade - flat, 0.0045)
-	var tip := MeshInstance3D.new()
-	tip.name = "Tip"
-	tip.mesh = point
-	tip.material_override = steel
-	# The prism's point is up its own Y; turn that to face forwards.
-	tip.transform = Transform3D(Basis(Vector3.UP, Vector3.FORWARD, Vector3.LEFT), Vector3(0.0, y, front - 0.01 - flat - (blade - flat) * 0.5))
-	knife.add_child(tip)
+	var length := def.barrel_length
+	var hafted := def.blade >= WeaponDef.BLADE_HATCHET
+	# A hatchet is held near the end of its handle, a knife in the middle.
+	var middle := Vector3(0.0, HANDLE_Y, 0.08 - h.z * 0.5 if hafted else 0.02)
+	_box(tool, "Handle", middle, h, handle_mat)
+	_box(tool, "Pommel", middle + Vector3(0.0, 0.0, h.z * 0.5 + 0.006), Vector3(h.x * 1.15, h.y * 1.1, 0.012), handle_mat if hafted else steel)
+	var front := middle + Vector3(0.0, 0.0, -h.z * 0.5)
+	var tip := front + Vector3(0.0, 0.0, -0.01 - length)
+	match def.blade:
+		WeaponDef.BLADE_HOOK:
+			# A claw: short pieces, each turned further up than the last.
+			var at := front
+			var up := 0.1
+			for i in 4:
+				var dir := Vector3(0.0, sin(up), -cos(up))
+				var piece := length / 4.0
+				var node := _point(tool, at + dir * piece * 0.5, dir, Vector3(0.0045, 0.03 - i * 0.004, piece * 1.12), steel) if i == 3 \
+						else _box(tool, "Blade", at + dir * piece * 0.5, Vector3(0.0045, 0.03 - i * 0.004, piece * 1.12), steel)
+				if i < 3:
+					node.rotation.x = up
+				at += dir * piece
+				up += 0.42
+			tip = at
+			var ring := MeshInstance3D.new()
+			var hoop := TorusMesh.new()
+			hoop.inner_radius = 0.011
+			hoop.outer_radius = 0.018
+			hoop.rings = 12
+			hoop.ring_segments = 6
+			ring.mesh = hoop
+			ring.material_override = steel
+			ring.position = middle + Vector3(0.0, 0.0, h.z * 0.5 + 0.024)
+			ring.rotation.z = PI * 0.5
+			tool.add_child(ring)
+		WeaponDef.BLADE_SPIKE:
+			# Three-sided, with a bar in front of the knuckles.
+			var spike := CylinderMesh.new()
+			spike.bottom_radius = 0.0095
+			spike.top_radius = 0.0008
+			spike.height = length
+			spike.radial_segments = 3
+			spike.rings = 0
+			var node := MeshInstance3D.new()
+			node.name = "Spike"
+			node.mesh = spike
+			node.material_override = steel
+			node.transform = Transform3D(FORWARD_UP, front + Vector3(0.0, 0.0, -0.01 - length * 0.5))
+			tool.add_child(node)
+			_box(tool, "Guard", front + Vector3(0.0, -0.012, -0.006), Vector3(0.012, 0.062, 0.012), steel)
+			_box(tool, "Knuckles", middle + Vector3(0.0, -0.048, 0.0), Vector3(0.012, 0.01, h.z + 0.016), steel)
+			_box(tool, "Heel", middle + Vector3(0.0, -0.024, h.z * 0.5), Vector3(0.012, 0.05, 0.012), steel)
+		WeaponDef.BLADE_MACHETE:
+			# Straight along the back, wider towards the end, cut off at a slant.
+			var root := length * 0.55
+			_box(tool, "Blade", front + Vector3(0.0, -0.002, -root * 0.5), Vector3(0.004, 0.038, root), steel)
+			var wide := length * 0.36
+			_box(tool, "Belly", front + Vector3(0.0, -0.007, -root - wide * 0.5 + 0.002), Vector3(0.004, 0.048, wide), steel)
+			var end := length - root - wide
+			_point(tool, front + Vector3(0.0, -0.007, -root - wide - end * 0.5), Vector3.FORWARD, Vector3(0.004, 0.048, end), steel, 1.0)
+			_box(tool, "Edge", front + Vector3(0.0, -0.031, -root - wide * 0.5), Vector3(0.0025, 0.004, wide), _mat(def.color_accent.lightened(0.4), 0.2))
+		WeaponDef.BLADE_HATCHET:
+			var head := front + Vector3(0.0, 0.0, 0.022)
+			_box(tool, "Head", head, Vector3(0.03, 0.05, 0.05), steel)
+			_box(tool, "Cheek", head + Vector3(0.0, -0.045, 0.0), Vector3(0.014, 0.05, 0.06), steel)
+			_box(tool, "Blade", head + Vector3(0.0, -0.085, 0.0), Vector3(0.006, 0.034, 0.09), _mat(def.color_accent.lightened(0.3), 0.2))
+			_box(tool, "Poll", head + Vector3(0.0, 0.034, 0.0), Vector3(0.034, 0.024, 0.04), steel)
+			tip = head + Vector3(0.0, -0.1, 0.0)
+		WeaponDef.BLADE_HAMMER:
+			var head := front + Vector3(0.0, 0.0, 0.03)
+			_box(tool, "Head", head, Vector3(0.058, length, 0.058), steel)
+			for side: float in [-1.0, 1.0]:
+				_box(tool, "Face", head + Vector3(0.0, side * (length * 0.5 + 0.004), 0.0), Vector3(0.048, 0.01, 0.048), _mat(def.color_accent.lightened(0.25), 0.25))
+			tip = head + Vector3(0.0, -length * 0.5, 0.0)
+		_:
+			# A straight blade that runs along the handle's own line and narrows
+			# evenly from both edges to a point on that line.
+			_box(tool, "Guard", front + Vector3(0.0, 0.0, -0.005), Vector3(h.x * 1.2, h.y * 1.9, 0.01), steel)
+			var flat := length * 0.76
+			_box(tool, "Blade", front + Vector3(0.0, 0.0, -0.01 - flat * 0.5), Vector3(0.0045, 0.03, flat), steel)
+			_point(tool, front + Vector3(0.0, 0.0, -0.01 - flat - (length - flat) * 0.5), Vector3.FORWARD, Vector3(0.0045, 0.03, length - flat), steel)
 	var muzzle := Marker3D.new()
 	muzzle.name = "Muzzle"
-	muzzle.position = Vector3(0.0, y, front - 0.01 - blade)
-	knife.add_child(muzzle)
-	knife.set_meta("sight_height", 0.0)
-	return knife
+	muzzle.position = tip
+	tool.add_child(muzzle)
+	tool.set_meta("sight_height", 0.0)
+	return tool
 
 
-## A hand grenade, about fist sized, centred on its middle.
+const HANDLE_Y := -0.03 ## a melee weapon's handle runs this far below the grip point
+const FORWARD_UP := Basis(Vector3.UP, Vector3.FORWARD, Vector3.LEFT) ## turns a mesh's own Y forwards
+
+
+## The end of a blade, narrowing to a point along `dir`. `size` is how thick it
+## is, how tall and how long; `lean` puts the point in the middle (0.5) or on its
+## upper edge (1).
+static func _point(parent: Node3D, at: Vector3, dir: Vector3, size: Vector3, mat: Material, lean := 0.5) -> MeshInstance3D:
+	var mesh := PrismMesh.new()
+	mesh.size = Vector3(size.y, size.z, size.x)
+	mesh.left_to_right = lean
+	var mi := MeshInstance3D.new()
+	mi.name = "Tip"
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.transform = Transform3D(Basis(Vector3.RIGHT, asin(clampf(dir.y, -1.0, 1.0))) * FORWARD_UP, at)
+	parent.add_child(mi)
+	return mi
+
+
+## A hand grenade, about fist sized, centred on its middle. They are all lit the
+## same way, so the fuze, the lever and the pin sit in the same place on each.
 static func grenade(def: WeaponDef, pinned := false) -> Node3D:
 	var g := Node3D.new()
 	g.name = "Grenade"
-	var body_mat := _mat(def.color_body, 0.75)
+	var paint := _mat(def.color_body, 0.75)
+	var dark := _mat(def.color_body.darkened(0.3), 0.8)
 	var metal := _mat(def.color_accent, 0.4)
-	var body := MeshInstance3D.new()
-	var mesh := SphereMesh.new()
-	mesh.radius = 0.045
-	mesh.height = 0.105
-	mesh.radial_segments = 10
-	mesh.rings = 5
-	body.mesh = mesh
-	body.material_override = body_mat
-	g.add_child(body)
-	_box(g, "Band", Vector3.ZERO, Vector3(0.094, 0.012, 0.094), _mat(def.color_body.darkened(0.3), 0.8))
+	match def.casing:
+		WeaponDef.CASING_EGG:
+			_round(g, 0.041, 0.112, 12, 7, paint)
+			_disc(g, 0.0, 0.0425, 0.016, metal)
+		WeaponDef.CASING_PUCK:
+			_disc(g, -0.012, 0.054, 0.05, paint)
+			_disc(g, -0.012, 0.0565, 0.018, dark)
+			_box(g, "Neck", Vector3(0.0, 0.025, 0.0), Vector3(0.034, 0.04, 0.034), dark)
+			for i in 3:
+				var lamp := _box(g, "Lamp", Basis(Vector3.UP, TAU * i / 3.0) * Vector3(0.0, 0.014, 0.037), Vector3(0.012, 0.005, 0.012), _mat(Color(1.0, 0.2, 0.12), 0.3))
+				lamp.rotation.y = TAU * i / 3.0
+		WeaponDef.CASING_CAN:
+			_disc(g, -0.008, 0.034, 0.105, paint)
+			_disc(g, -0.056, 0.036, 0.008, dark)
+			_disc(g, 0.04, 0.036, 0.008, dark)
+			if def.effect == WeaponDef.EFFECT_FLASH:
+				# Holes all round, for the light to get out by.
+				for i in 6:
+					var hole := _box(g, "Hole", Basis(Vector3.UP, TAU * i / 6.0) * Vector3(0.0, -0.008, 0.0325), Vector3(0.012, 0.06, 0.006), _mat(Color(0.07, 0.075, 0.08), 0.9))
+					hole.rotation.y = TAU * i / 6.0
+			else:
+				_disc(g, 0.012, 0.0355, 0.02, metal)
+		_:
+			_round(g, 0.045, 0.105, 10, 5, paint)
+			_box(g, "Band", Vector3.ZERO, Vector3(0.094, 0.012, 0.094), dark)
 	_box(g, "Fuze", Vector3(0.0, 0.058, 0.0), Vector3(0.026, 0.03, 0.026), metal)
 	var lever := _box(g, "Lever", Vector3(0.027, 0.03, 0.0), Vector3(0.008, 0.075, 0.018), metal)
 	lever.rotation.z = deg_to_rad(-22.0)
+	if def.casing >= WeaponDef.CASING_PUCK:
+		# Down the side of something this shape it stands straight.
+		lever.position = Vector3(0.026 if def.casing == WeaponDef.CASING_PUCK else 0.041, 0.034, 0.0)
+		lever.rotation.z = 0.0
 	if pinned:
 		var pin := grenade_pin(def)
 		pin.position = PIN_AT
 		g.add_child(pin)
 	return g
+
+
+static func _round(parent: Node3D, radius: float, height: float, sides: int, rings: int, mat: Material) -> void:
+	var mesh := SphereMesh.new()
+	mesh.radius = radius
+	mesh.height = height
+	mesh.radial_segments = sides
+	mesh.rings = rings
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	parent.add_child(mi)
+
+
+## A flat round piece `height` tall with its middle at `y`.
+static func _disc(parent: Node3D, y: float, radius: float, height: float, mat: Material) -> void:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = height
+	mesh.radial_segments = 12
+	mesh.rings = 0
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position.y = y
+	parent.add_child(mi)
 
 
 ## The pin of a grenade, with the ring to pull it by. It comes out towards -x.

@@ -31,7 +31,9 @@ const CATEGORIES: Array = [
 static var defs: Array[WeaponDef] = []
 static var primaries: Array[int] = []
 static var sidearms: Array[int] = []
-## The melee weapon and the grenade everybody carries, or -1 if there is none.
+static var melees: Array[int] = []
+static var grenades: Array[int] = []
+## The melee weapon and the grenade of whoever has not chosen: the first of each.
 static var melee_id := -1
 static var grenade_id := -1
 ## Per slot, the attachments for it. Entry 0 is null: nothing fitted.
@@ -69,13 +71,14 @@ static func load_all() -> void:
 			1:
 				sidearms.append(def.id)
 			WeaponDef.SLOT_MELEE:
-				if melee_id < 0:
-					melee_id = def.id
+				melees.append(def.id)
 			WeaponDef.SLOT_GRENADE:
-				if grenade_id < 0:
-					grenade_id = def.id
-	if primaries.is_empty() or sidearms.is_empty():
-		push_error("WeaponDB: need at least one primary and one sidearm")
+				grenades.append(def.id)
+	if primaries.is_empty() or sidearms.is_empty() or melees.is_empty() or grenades.is_empty():
+		push_error("WeaponDB: need at least one weapon of every kind")
+		return
+	melee_id = melees[0]
+	grenade_id = grenades[0]
 
 
 static func _resource_names(path: String) -> Array[String]:

@@ -138,13 +138,14 @@ perfectly and fires; every shot should land):
 (`tools/test.sh` on an Apple M4, 15 seconds per row. Ping here includes the
 simulated lag both ways plus tick and snapshot timing.)
 
-### Knife and grenades
+### Melee and grenades
 
-A knife swing is a very short-lived bullet: it flies 2.3 m and is tested as a
-small bundle of rays instead of one, with the same rewind, so it lands on what
-was in front of you on your screen. From behind it does more. With a gun in
-hand the same swing is one key, and a timer in the player's state
-(`stab_left`) keeps the hands busy until it is over.
+A swing is a very short-lived bullet: it flies as far as the weapon reaches and
+is tested as a small bundle of rays instead of one, with the same rewind, so it
+lands on what was in front of you on your screen. From behind it does more. With
+a gun in hand the same swing is one key, and a timer in the player's state
+(`stab_left`) keeps the hands busy until it is over. Heavy ones land a moment
+after the key (`WeaponDef.windup`), which both sides count in the same ticks.
 
 The pin and the fuse of a grenade in the hand are part of the predicted state
 too (`pin_left`, `cook`), so your own hands never wait for the server. Nothing
@@ -154,6 +155,15 @@ the moment it leaves the hand, with what is left of its fuse
 decides where it goes off and whom it hurts (distance, and whether anything
 solid is in the way). Clients are told about the throw and run the same code
 to draw the flight, then show the blast where the server says it happened.
+One that sticks to somebody is a place on that person (`Grenade.hold`), sent once
+(`S_STUCK`); each client then moves it with the player it draws.
+
+Smoke and fire are patches fitted to the map with a few dozen rays
+(`shared/sim/zone.gd`). Only the kind, the place and, for whoever joins late, the
+age are sent; every client works out the same patches. So the smoke you see is
+the smoke the server hides people in, from spotting and from bots. Whom a flash
+blinds, and for how long, is for the server to say (`S_DAZZLED`).
+
 The same goes for ammunition left by fallen players: the server keeps the
 piles and decides who took what.
 
@@ -200,7 +210,7 @@ longer hurt anyone. The answer goes back with the reason if it was refused.
 
 The server remembers who took how much of each player's health and forgets
 it again as that health comes back. When a player dies the killer gets 100
-points, plus whatever the kill earned for distance, a headshot, the knife
+points, plus whatever the kill earned for distance, a headshot, a melee weapon
 or being the second with one shot (`GameServer.kill_bonuses`), and everyone else who still has a share gets an
 assist worth that share (`GameServer._kill`). Whoever spotted the victim gets
 10, unless the kill was theirs or nobody's, as with a fall or the victim's own
@@ -247,7 +257,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.25.0-3fa91c07`: the project version followed by a fingerprint of every
+`0.26.0-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu.
@@ -262,15 +272,16 @@ starts. Exported builds have no script sources to fingerprint, so run
 Every packet starts with a type byte (`shared/net/protocol.gd`).
 
 - **Hello** (client to server, once): protocol number, build id, name, chosen
-  weapons and attachments (the attachments of one weapon are 32 bits, four for
+  weapons, attachments and grenade (the attachments of one weapon are 32 bits, four for
   each of the five slots and the rest unused), the team they would like.
 - **Input** (client to server, unreliable, 60/s): newest command number, a
   count, then that many 17-byte commands.
 - **Snapshot** (server to client, unreliable, 30/s): tick, last command
-  processed, round phase, scores, time left, your own full state (144 bytes),
+  processed, round phase, scores, time left, your own full state (153 bytes),
   then 29 bytes for each other player.
 - **Events** (reliable): shots, hits, hurt, deaths (with the ammunition left
-  behind), ammunition taken, grenades thrown and going off, points awarded,
+  behind), ammunition taken, grenades thrown, sticking
+  and going off, being blinded, points awarded,
   windows breaking, who is spotted, loadouts, joins, leaves, team changes, scores, round
   changes.
 

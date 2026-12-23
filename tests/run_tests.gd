@@ -47,7 +47,11 @@ func _run() -> void:
 	_test_ammo_drops()
 	_test_melee()
 	_test_quick_knife()
+	_test_melee_kinds()
 	_test_grenades()
+	_test_grenade_kinds()
+	_test_zones()
+	_test_grenade_effects()
 	_test_tracers()
 	_test_bot_trigger()
 	_test_bot_shotgun_range()
@@ -670,8 +674,12 @@ func _test_loadout_page() -> void:
 	var long: Array[String] = []
 	var wide: Array[String] = []
 	var listed := 0
+	var cut: Array[String] = []
 	for slot in 2:
 		panel._show_slot(slot)
+		await process_frame
+		if panel._list.get_combined_minimum_size().y > LoadoutPanel.HEIGHT:
+			cut.append("%.0f of %.0f" % [panel._list.get_combined_minimum_size().y, LoadoutPanel.HEIGHT])
 		listed += panel._weapon_buttons.size()
 		for b in panel._weapon_buttons.duplicate():
 			panel._choose(b.get_meta("weapon"))
@@ -685,6 +693,7 @@ func _test_loadout_page() -> void:
 				if value.get_theme_font("font").get_string_size(value.text, HORIZONTAL_ALIGNMENT_LEFT, -1, value.get_theme_font_size("font_size")).x > value.size.x + 0.5:
 					wide.append("%s: %s" % [name, value.text])
 	check(listed == WeaponDB.primaries.size() + WeaponDB.sidearms.size(), "all %d guns are on the page" % listed)
+	check(cut.is_empty(), "and the list needs no scrolling %s" % [cut])
 	check(long.is_empty(), "with everything fitted each still fits it without scrolling %s" % [long])
 	check(wide.is_empty(), "and no fact is cut off %s" % [wide])
 	view.queue_free()
@@ -1260,6 +1269,66 @@ func _test_quick_knife() -> void:
 	check(shots.size() == 2, "but one gun may still be on its way up when the key is pressed")
 
 
+## What is different about each melee weapon, and that none of them is simply better.
+func _test_melee_kinds() -> void:
+	print("melee weapons")
+	check(WeaponDB.melees.size() >= 6 and WeaponDB.melees[0] == WeaponDB.melee_id, "there are %d to choose from, and the field knife is what one has without choosing" % WeaponDB.melees.size())
+	var best := {}
+	for id in WeaponDB.melees:
+		var def := WeaponDB.get_def(id)
+		var n := def.display_name
+		var st := make_state(Vector3(-46, 0, 0))
+		st.melee = id
+		run(st, 1, 0, 0, InputCmd.SLOT_C)
+		run(st, 40)
+		check(st.weapon_id() == id and st.def() == def, "%s: the third slot is that" % n)
+		# One press: when it lands.
+		var shots: Array = []
+		run(st, 1, 0, 0, InputCmd.FIRE, shots)
+		var ticks := 0
+		while shots.is_empty() and ticks < 60:
+			run(st, 1, 0, 0, 0, shots)
+			ticks += 1
+		run(st, 100, 0, 0, 0, shots)
+		check(shots.size() == 1 and shots[0].weapon == id and absf(ticks * DT - def.windup) <= DT * 1.5, "%s: one press, one blow, after %.2f s" % [n, ticks * DT])
+		shots.clear()
+		run(st, 300, 0, 0, InputCmd.FIRE, shots)
+		check(absf(shots.size() - def.rpm / 12.0) <= 1.01, "%s: held down for five seconds it lands %d" % [n, shots.size()])
+		# With a gun in the other hand.
+		st = make_state(Vector3(-46, 0, 0))
+		st.melee = id
+		shots.clear()
+		run(st, 1, 0, 0, InputCmd.MELEE, shots)
+		var busy := 1
+		while st.hands_full() and busy < 200:
+			run(st, 1, 0, 0, InputCmd.MELEE | InputCmd.FIRE if busy % 2 == 0 and busy < 20 else 0, shots)
+			busy += 1
+		check(shots.filter(func(ev: ShotEvent) -> bool: return ev.weapon == id).size() == 1 and st.slot == 0 and absf(busy * DT - def.quick) < 0.04, "%s: quickly, one blow, and the gun is back after %.2f s" % [n, busy * DT])
+		check(def.quick >= def.shot_interval() - 0.12 or def.quick >= 0.44, "%s: that is no way to strike much faster" % n)
+		check(def.damage_near * def.back_mult >= PlayerState.MAX_HEALTH, "%s: kills outright from behind" % n)
+		var kill_time := (ceili(PlayerState.MAX_HEALTH / def.damage_near) - 1) * def.shot_interval() + def.windup
+		check(kill_time >= 0.3 and kill_time <= 1.0, "%s: from the front it takes %.2f s" % [n, kill_time])
+		for what: Array in [["speed", def.move_mult], ["reach", def.reach], ["kill", -kill_time], ["quick", -def.quick], ["blow", def.damage_near]]:
+			if not best.has(what[0]) or what[1] > best[what[0]][0]:
+				best[what[0]] = [what[1], n]
+	var winners := {}
+	for what: String in best:
+		winners[best[what][1]] = true
+	check(winners.size() >= 4, "each is best at something else (%s)" % ", ".join(winners.keys()))
+
+	# A heavy one can be called off by putting it away, and never lands twice.
+	var hammer := WeaponDB.find("Lump Hammer")
+	var st := make_state(Vector3(-46, 0, 0))
+	st.melee = hammer
+	run(st, 1, 0, 0, InputCmd.SLOT_C)
+	run(st, 40)
+	var shots: Array = []
+	run(st, 8, 0, 0, InputCmd.FIRE, shots)
+	run(st, 1, 0, 0, InputCmd.SLOT_A, shots)
+	run(st, 100, 0, 0, 0, shots)
+	check(shots.is_empty() and st.slot == 0, "changing weapons before a hammer lands calls the blow off")
+
+
 func _test_grenades() -> void:
 	print("grenades")
 	check(WeaponDB.grenade_id >= 0, "there is a grenade")
@@ -1397,6 +1466,270 @@ func _test_grenades() -> void:
 	check(Grenade.blast_damage(def, def.range_far) == 0.0 and Grenade.blast_damage(def, def.range_far + 5.0) == 0.0, "and does nothing beyond %.1f m" % def.range_far)
 	var mid := Grenade.blast_damage(def, 4.0)
 	check(mid > 20.0 and mid < PlayerState.MAX_HEALTH, "in between it wounds (%.0f at 4 m)" % mid)
+
+
+func _thrown(kind: String, from: Vector3, dir: Vector3) -> Grenade:
+	var ev := ShotEvent.new()
+	ev.origin = from
+	ev.dir = dir.normalized()
+	ev.weapon = WeaponDB.find(kind)
+	ev.throw = true
+	return Grenade.thrown(ev, Vector3.ZERO, _probe, 1, 0, 0)
+
+
+func _test_grenade_kinds() -> void:
+	print("kinds of grenade")
+	check(WeaponDB.grenades.size() >= 6 and WeaponDB.grenades[0] == WeaponDB.grenade_id, "there are %d to choose from, and the frag is what one has without choosing" % WeaponDB.grenades.size())
+	for id in WeaponDB.grenades:
+		var def := WeaponDB.get_def(id)
+		var st := PlayerState.new()
+		PlayerSim.spawn(st, Vector3(-46, 0, 0), 0.0, WeaponDB.primaries[0], WeaponDB.sidearms[0], 0, 0, -1, id)
+		st.equip_left = 0.0
+		var events: Array = []
+		run(st, 1, 0, 0, InputCmd.GRENADE, events)
+		run(st, 40, 0, 0, 0, events)
+		check(st.grenades == def.reserve - 1 and events.size() == 1 and events[0].weapon == id and events[0].throw, "%s: %d carried, and the key throws one" % [def.display_name, def.reserve])
+		check((def.effect == WeaponDef.EFFECT_BLAST) == (def.lasts == 0.0) and def.range_far > def.range_near - 0.001, "%s: its numbers fit what it does" % def.display_name)
+
+	var g := _thrown("Impact Grenade", Vector3(-46, 1.6, 0), Vector3(1, 0, 0))
+	var ticks := 0
+	while g.fuse > 0 and ticks < 400:
+		g.step(_probe, DT)
+		ticks += 1
+	check(ticks < 80 and g.pos.y < 0.2 and g.pos.x > -44.0, "an impact grenade goes off where it first comes down (after %.2f s, %.1f m off)" % [ticks * DT, g.pos.x + 46.0])
+	g = _thrown("Sticky Charge", Vector3(-49.0, 1.6, 0), Vector3(-1, 0, 0))
+	for i in 60:
+		g.step(_probe, DT)
+	var at := g.pos
+	for i in 60:
+		g.step(_probe, DT)
+	check(g.resting and g.pos == at and at.y > 1.2 and g.fuse > 0, "a sticky charge stays on the wall it hits (%.1f m up)" % at.y)
+
+	var flash := WeaponDB.get_def(WeaponDB.find("Flash Grenade"))
+	var eye := Vector3(0, 1.6, 0)
+	var ahead := Vector3(0, 1.6, -5.0)
+	var full := Grenade.dazzle(flash, ahead, eye, 0.0, 0.0)
+	var away := Grenade.dazzle(flash, ahead, eye, PI, 0.0)
+	var aside := Grenade.dazzle(flash, ahead, eye, PI * 0.5, 0.0)
+	var far := Grenade.dazzle(flash, Vector3(0, 1.6, -18.0), eye, 0.0, 0.0)
+	check(near(full, flash.lasts, 0.01), "looking at a flash close by costs %.1f s" % full)
+	check(away < full * 0.25 and aside < full * 0.5 and aside > away, "looking away helps: %.1f s to the side, %.1f s with the back to it" % [aside, away])
+	check(far < full * 0.6 and Grenade.dazzle(flash, Vector3(0, 1.6, -30.0), eye, 0.0, 0.0) == 0.0, "so does distance (%.1f s at 18 m, nothing at 30)" % far)
+
+
+## Smoke and fire: where they are, how long for, and what they do.
+func _test_zones() -> void:
+	print("smoke and fire")
+	var smoke_id := WeaponDB.find("Smoke Grenade")
+	var fire_id := WeaponDB.find("Fire Grenade")
+	check(Zone.left_by(WeaponDB.grenade_id, Vector3.ZERO, _probe, 0, 0) == null, "a frag leaves nothing behind")
+	var at := Vector3(-38, 0.1, 2)
+	var z := Zone.left_by(smoke_id, at, _probe, 0, 0)
+	var zones: Array[Zone] = [z]
+	var from := Vector3(-45, 1.6, 2)
+	var to := Vector3(-31, 1.6, 2)
+	check(not Zone.hidden(zones, from, to), "smoke is not there at once")
+	z.age = 90
+	check(z.fullness() == 1.0 and Zone.hidden(zones, from, to) and Zone.hidden(zones, to, from), "a moment later nobody sees through it, either way")
+	check(not Zone.hidden(zones, from + Vector3(0, 0, 9), to + Vector3(0, 0, 9)) and not Zone.hidden(zones, from, from + Vector3(-3, 0, 0)), "past it and in front of it they do")
+	check(z.around(at + Vector3(0, 1.5, 0)) == 1.0 and z.around(from) == 0.0, "in the middle of it there is nothing else to see")
+	# Every way through the middle, at eye height.
+	var open := 0
+	for i in 72:
+		var out := Vector3(cos(TAU * i / 72.0), 0.0, sin(TAU * i / 72.0)) * 8.0
+		for y: float in [0.6, 1.1, 1.6]:
+			var mid := Vector3(at.x, y, at.z)
+			open += 0 if Zone.hidden(zones, mid - out, mid + out) else 1
+	check(open == 0, "it has no holes (%d of 216 ways through)" % open)
+	var life := roundi(WeaponDB.get_def(smoke_id).lasts * 60.0)
+	z.age = life - 1
+	check(not z.over() and not Zone.hidden(zones, from, to), "it thins out at the end")
+	Zone.step(zones)
+	check(zones.is_empty(), "and is gone after %.0f s" % (life / 60.0))
+
+	# It stops at walls.
+	var wall := _probe.ray(Vector3(-46, 1.5, 0), Vector3(-60, 1.5, 0))
+	z = Zone.left_by(smoke_id, wall.position + Vector3(0.6, -1.4, 0), _probe, 0, 0)
+	var through := 0
+	for spot in z.spots:
+		through += 1 if spot.x < wall.position.x else 0
+	check(through == 0 and z.spots.size() > 20, "no smoke gets through a wall")
+	var again := Zone.left_by(smoke_id, wall.position + Vector3(0.6, -1.4, 0), _probe, 0, 0)
+	check(again.spots == z.spots, "worked out twice, it is in the same places")
+
+	# Fire.
+	var f := Zone.left_by(fire_id, at, _probe, 0, 0)
+	f.age = 90
+	check(f.burns(Vector3(-38, 0, 2)) and f.burns(Vector3(-35.6, 0, 2)) and not f.burns(Vector3(-33.6, 0, 2)), "a fire burns whoever stands in it, up to about %.1f m out" % WeaponDB.get_def(fire_id).range_far)
+	check(not f.burns(Vector3(-38, 1.6, 2)), "but not somebody jumping over it")
+	var high := Zone.left_by(fire_id, Vector3(-38, 3.0, 2), _probe, 0, 0)
+	check(high.spots.size() == f.spots.size() and near(high.spots[0].y, 0.0, 0.02), "one that bursts in the air falls to the floor")
+	zones = []
+	Zone.add(zones, f)
+	z = Zone.left_by(smoke_id, at + Vector3(1.5, 0, 0), _probe, 0, 0)
+	Zone.add(zones, z)
+	for i in 120:
+		Zone.step(zones)
+	check(zones == [z], "smoke puts a fire out")
+	var w := StreamPeerBuffer.new()
+	z.write(w)
+	w.seek(0)
+	var late := Zone.read(w)
+	late.fill(_probe)
+	check(late.age == z.age and late.spots == z.spots and late.smoke, "whoever joins later has the same smoke")
+	for i in 40:
+		Zone.add(zones, Zone.left_by(fire_id, at + Vector3(i * 0.1, 0, 20), _probe, 0, 0))
+	check(zones.size() == Zone.MAX, "there are never more than %d at once" % Zone.MAX)
+
+
+## What the server does with each kind of grenade.
+func _test_grenade_effects() -> void:
+	print("what grenades do")
+	var srv := GameServer.new()
+	srv.port = 27937
+	srv.bot_mode = "still"
+	root.add_child(srv)
+	srv.set_physics_process(false)
+	srv.bot_mode = ""
+	var a := srv._add_player("Ann", true, 0)
+	var b := srv._add_player("Bob", true, 0)
+	var mate := srv._add_player("Cat", true, 0)
+	a.team = 0
+	mate.team = 0
+	b.team = 1
+	const EAST := -PI * 0.5
+	var put := func(p: ServerPlayer, pos: Vector3, yaw: float) -> void:
+		PlayerSim.spawn(p.state, pos, yaw, WeaponDB.primaries[0], WeaponDB.sidearms[0])
+		p.state.equip_left = 0.0
+		p.protect_until = 0
+		p.dazzled_until = 0
+		p.hurt_by.clear()
+		p.record(srv.tick)
+	var throw := func(kind: String, from: Vector3, dir: Vector3, ticks := 1) -> Grenade:
+		var ev := ShotEvent.new()
+		ev.origin = from
+		ev.dir = dir.normalized()
+		ev.weapon = WeaponDB.find(kind)
+		ev.throw = true
+		srv._throw(a, ev)
+		var g: Grenade = srv.grenades[-1]
+		for i in ticks:
+			srv.tick += 1
+			srv._step_grenades()
+		return g
+	var burn := func(ticks: int) -> void:
+		for i in ticks:
+			srv.tick += 1
+			srv._step_zones()
+
+	# --- goes off on whoever it hits
+	put.call(a, Vector3(-46, 0, 0), EAST)
+	put.call(b, Vector3(-40, 0, 0), -EAST)
+	put.call(mate, Vector3(-43, 0, 0), EAST)
+	var g: Grenade = throw.call("Impact Grenade", Vector3(-46, 1.6, 0), Vector3(1, -0.1, 0), 60)
+	check(srv.grenades.is_empty() and not b.state.alive and absf(g.pos.x + 40.0) < 0.6, "an impact grenade goes off on the enemy it hits (x=%.2f)" % g.pos.x)
+	check(mate.state.health == PlayerState.MAX_HEALTH, "and flies past a team mate")
+
+	# --- sticks to whoever it hits
+	put.call(b, Vector3(-40, 0, 0), -EAST)
+	g = throw.call("Sticky Charge", Vector3(-46, 1.6, 0), Vector3(1, -0.1, 0), 40)
+	check(g.host == b.pid and g.fuse > 0 and b.state.alive, "a sticky charge takes hold of an enemy")
+	var hold := g.pos - b.state.pos
+	b.state.pos += Vector3(3, 0, 5)
+	b.state.yaw += PI
+	srv._step_grenades()
+	var now := g.pos - b.state.pos
+	check(near(now.x, -hold.x, 0.01) and near(now.y, hold.y, 0.01) and near(now.z, -hold.z, 0.01), "goes where they go, and turns as they turn")
+	b.state.alive = false
+	srv._step_grenades()
+	for i in 40:
+		srv._step_grenades()
+	check(g.host == -1 and g.pos.y < 0.2, "and falls off when they fall")
+	srv.grenades.clear()
+	put.call(b, Vector3(-40, 0, 0), -EAST)
+	throw.call("Sticky Charge", Vector3(-46, 1.6, 0), Vector3(1, -0.1, 0), 200)
+	check(not b.state.alive and a.kills == 2, "left alone it kills, and that is credited")
+
+	# --- flash
+	put.call(a, Vector3(-46, 0, 0), EAST)
+	put.call(b, Vector3(-36, 0, 2), -EAST)
+	put.call(mate, Vector3(-37, 0, 2), -EAST)
+	var flash := func(at: Vector3) -> void:
+		var f := Grenade.new()
+		f.owner = a.pid
+		f.team = a.team
+		f.weapon = WeaponDB.find("Flash Grenade")
+		f.pos = at
+		f.fuse = 1
+		f.resting = true
+		srv.grenades.append(f)
+		srv.tick += 1
+		srv._step_grenades()
+	flash.call(Vector3(-41, 0.1, 2))
+	var blind := (b.dazzled_until - srv.tick) * DT
+	check(blind > 2.5 and b.state.health == PlayerState.MAX_HEALTH, "a flash blinds an enemy looking at it for %.1f s and does no harm" % blind)
+	check(mate.dazzled_until == 0 and a.dazzled_until > srv.tick, "not a team mate, but whoever threw it")
+	b.last_cmd = null
+	var cmd := b.brain.think(srv.tick)
+	check(cmd.buttons == InputCmd.CROUCH and cmd.move_x == 0 and cmd.move_y == 0, "a blinded bot ducks and waits")
+	a.score = 0
+	mate.score = 0
+	srv._kill(b, mate, WeaponDB.primaries[0], false)
+	check(a.score == GameServer.ASSIST_MIN and mate.score == 100, "blinding somebody a team mate then kills is an assist (%d)" % a.score)
+	put.call(b, Vector3(-36, 0, 2), -EAST)
+	b.dazzled_by = -1
+	flash.call(Vector3(-41, 0.1, 2) + Vector3(0, -3, 0))
+	check(b.dazzled_until == 0, "nothing gets through the floor")
+
+	# --- smoke
+	var sees := func() -> bool:
+		return srv.probe.sees(a.state.eye_pos(), b.state.pos, 0.0, 0.0, 0.0)
+	put.call(a, Vector3(-46, 0, 2), EAST)
+	put.call(b, Vector3(-36, 0, 2), -EAST)
+	var before: bool = sees.call()
+	throw.call("Smoke Grenade", Vector3(-41, 0.3, 2), Vector3(0, -1, 0), 120)
+	burn.call(60)
+	check(before and not sees.call() and srv.probe.zones.size() == 1, "smoke hides an enemy")
+	srv.spotting.spot(a, 0.0)
+	check(not srv.spotting.has(b.pid), "who cannot be spotted through it")
+	check(srv.probe.line_clear(a.state.eye_pos(), b.state.eye_pos()), "bullets go through")
+	check(b.state.health == PlayerState.MAX_HEALTH, "and it hurts nobody")
+	burn.call(1000)
+	check(sees.call() and srv.probe.zones.is_empty(), "until it is gone")
+
+	# --- fire
+	put.call(b, Vector3(-38, 0, 2), EAST)
+	put.call(mate, Vector3(-39, 0, 2), EAST)
+	put.call(a, Vector3(-37, 0, 2), EAST)
+	a.kills = 0
+	throw.call("Fire Grenade", Vector3(-38, 0.6, 3.0), Vector3(0, -1, 0), 20)
+	check(srv.probe.zones.size() == 1 and not srv.probe.zones[0].smoke, "a fire grenade bursts at once")
+	burn.call(120)
+	check(b.state.health < 90 and b.state.alive and mate.state.health == PlayerState.MAX_HEALTH, "two seconds in the fire cost an enemy %d, a team mate nothing" % (PlayerState.MAX_HEALTH - b.state.health))
+	check(a.state.health == b.state.health, "and whoever lit it as much as the enemy")
+	put.call(a, Vector3(-46, 0, 2), EAST)
+	burn.call(200)
+	check(not b.state.alive and a.kills == 1, "it kills in the end, and the kill is credited")
+	put.call(b, Vector3(-39, 0, 1.5), EAST)
+	b.brain.on_spawn()
+	b.brain._yaw = EAST
+	cmd = b.brain.think(srv.tick)
+	var step := Vector3(cmd.move_x, 0, -cmd.move_y).rotated(Vector3.UP, cmd.yaw).normalized()
+	check(step.dot((b.state.pos - srv.probe.zones[0].pos).slide(Vector3.UP).normalized()) > 0.6, "a bot steps out of the fire")
+	put.call(b, Vector3(-38, 0, 2), EAST)
+	srv._put_on_team(a, 1)
+	burn.call(60)
+	check(b.state.health == PlayerState.MAX_HEALTH, "once they have changed sides their fire hurts nobody")
+
+	# --- choosing
+	srv._set_loadout(a, PackedInt32Array([WeaponDB.primaries[1], 0, WeaponDB.sidearms[1], 0, WeaponDB.melees[2], WeaponDB.grenades[3]]))
+	a.is_bot = false
+	srv._spawn(a)
+	check(a.state.melee == WeaponDB.melees[2] and a.state.nade == WeaponDB.grenades[3] and a.state.grenades == WeaponDB.get_def(WeaponDB.grenades[3]).reserve, "the server hands out what was chosen")
+	srv._set_loadout(a, PackedInt32Array([WeaponDB.primaries[1], 0, WeaponDB.sidearms[1], 0, WeaponDB.primaries[0], 200]))
+	srv._spawn(a)
+	check(a.state.melee == WeaponDB.melee_id and a.state.nade == WeaponDB.grenade_id, "and the ordinary ones to whoever asks for nonsense")
+	srv.queue_free()
 
 
 ## Voting on the next map: how votes are counted, what the server does with the
@@ -2366,7 +2699,7 @@ func _test_server_rules() -> void:
 		w.put_u16(protocol)
 		w.put_utf8_string(build)
 		w.put_utf8_string("Guest")
-		Protocol.put_loadout(w, WeaponDB.primaries[0], 0, WeaponDB.sidearms[0], 0)
+		Protocol.put_loadout(w, make_state(Vector3.ZERO).loadout())
 		var r := Protocol.reader(w.data_array)
 		r.get_u8()
 		srv._on_hello(peer, r)
@@ -2399,7 +2732,7 @@ func _test_teams() -> void:
 		w.put_u16(NetConfig.PROTOCOL_VERSION)
 		w.put_utf8_string(BuildInfo.id())
 		w.put_utf8_string("Guest")
-		Protocol.put_loadout(w, WeaponDB.primaries[0], 0, WeaponDB.sidearms[0], 0)
+		Protocol.put_loadout(w, make_state(Vector3.ZERO).loadout())
 		w.put_u8(team)
 		var r := Protocol.reader(w.data_array)
 		r.get_u8()
@@ -3444,8 +3777,8 @@ func _test_serialization() -> void:
 	Protocol.put_entity(w, 7, st)
 	check(w.data_array.size() == 29, "another player takes %d bytes" % w.data_array.size())
 	w = StreamPeerBuffer.new()
-	var picked := PackedInt32Array([3, WeaponDB.pack(6, 4, 3, 1, 3), 21, WeaponDB.pack(1, 1, 0, 0, 2)])
-	Protocol.put_loadout(w, picked[0], picked[1], picked[2], picked[3])
+	var picked := PackedInt32Array([3, WeaponDB.pack(6, 4, 3, 1, 3), 21, WeaponDB.pack(1, 1, 0, 0, 2), WeaponDB.melees[3], WeaponDB.grenades[4]])
+	Protocol.put_loadout(w, picked)
 	r = StreamPeerBuffer.new()
 	r.data_array = w.data_array
 	check(w.data_array.size() == Protocol.LOADOUT_SIZE and Protocol.get_loadout(r) == picked, "a loadout round-trips in %d bytes" % Protocol.LOADOUT_SIZE)

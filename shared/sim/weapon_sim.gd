@@ -11,9 +11,6 @@ const PIN_TIME := 0.3
 ## hand when this much of it is left.
 const THROW_TIME := 0.42
 const THROW_RELEASE := 0.3
-## A quick swing of the knife lands at once. The gun is back up this long after,
-## a little longer than between swings with the knife drawn.
-const STAB_TIME := 0.7
 
 
 static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Array) -> void:
@@ -26,9 +23,9 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 		want_slot = 0
 	elif pressed & InputCmd.SLOT_B:
 		want_slot = 1
-	elif pressed & InputCmd.SLOT_C and WeaponDB.melee_id >= 0:
+	elif pressed & InputCmd.SLOT_C:
 		want_slot = PlayerState.SLOT_MELEE
-	elif pressed & InputCmd.SLOT_D and WeaponDB.grenade_id >= 0 and st.grenades > 0:
+	elif pressed & InputCmd.SLOT_D and st.grenades > 0:
 		want_slot = PlayerState.SLOT_GRENADE
 	if want_slot >= 0 and want_slot != st.slot and not st.hands_full():
 		draw(st, want_slot)
@@ -40,13 +37,18 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 	_step_grenade(st, cmd, pressed, dt, shots)
 	def = st.def()
 
-	# --- swing the knife with a gun in the other hand
+	# --- a quick swing with a gun in the other hand
+	var blade := WeaponDB.get_def(st.melee)
+	var before := st.stab_left
 	st.stab_left = maxf(st.stab_left - dt, 0.0)
 	var just_swung := st.equip_left > 0.0 and st.cooldown > 0.0
-	if (pressed & InputCmd.MELEE) != 0 and not def.is_melee() and WeaponDB.melee_id >= 0 and not st.hands_full() and not mantling and not just_swung:
-		st.stab_left = STAB_TIME
+	var lands := blade.windup > 0.0 and _passes(before, st.stab_left, blade.quick - blade.windup)
+	if (pressed & InputCmd.MELEE) != 0 and not def.is_melee() and not st.hands_full() and not mantling and not just_swung:
+		st.stab_left = blade.quick
 		st.reload_left = 0.0
-		_fire(st, WeaponDB.get_def(WeaponDB.melee_id), 0.0, 0.0, pid, shots)
+		lands = blade.windup <= 0.0
+	if lands:
+		_fire(st, blade, 0.0, 0.0, pid, shots)
 
 	var ready := st.equip_left <= 0.0 and not mantling and not st.hands_full()
 
@@ -68,7 +70,10 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 	st.aim_t = move_toward(st.aim_t, 1.0 if want_aim else 0.0, dt / def.ads_time)
 
 	# --- fire
+	before = st.cooldown
 	st.cooldown -= dt
+	if def.windup > 0.0 and ready and _passes(before, st.cooldown, def.shot_interval() - def.windup):
+		_fire(st, def, 0.0, 0.0, pid, shots)
 	var trigger := (cmd.buttons & InputCmd.FIRE) != 0 if def.automatic else (pressed & InputCmd.FIRE) != 0
 	if def.is_melee() and (pressed & InputCmd.MELEE) != 0:
 		trigger = true
@@ -88,10 +93,15 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 			st.burst_left = (st.burst_left if st.burst_left > 0 else def.burst) - 1
 			if st.burst_left == 0:
 				st.cooldown += def.burst_delay
-
-		_fire(st, def, deg_to_rad(spread_degrees(st, def)), sub_t, pid, shots)
+		if def.windup <= 0.0:
+			_fire(st, def, deg_to_rad(spread_degrees(st, def)), sub_t, pid, shots)
 	if st.cooldown < 0.0:
 		st.cooldown = 0.0
+
+
+## Whether a timer running down from `before` to `now` goes past `mark`.
+static func _passes(before: float, now: float, mark: float) -> bool:
+	return before > mark and now <= mark
 
 
 ## Grenades. The key, or fire with one in hand, pulls the pin. From then on the
@@ -118,7 +128,7 @@ static func _step_grenade(st: PlayerState, cmd: InputCmd, pressed: int, dt: floa
 	elif st.pin_left > 0.0:
 		st.pin_left = maxf(st.pin_left - dt, 0.0)
 		if st.pin_left <= 0.0:
-			st.cook = WeaponDB.get_def(WeaponDB.grenade_id).fuse_ticks()
+			st.cook = WeaponDB.get_def(st.nade).fuse_ticks()
 	elif st.grenades > 0 and st.equip_left <= 0.0 and st.stab_left <= 0.0 and st.mantle_left <= 0.0:
 		if pressed & InputCmd.GRENADE != 0 or (drawn and fire and not st.held_over):
 			st.pin_left = PIN_TIME
@@ -139,7 +149,7 @@ static func fumble(st: PlayerState) -> ShotEvent:
 	var ev := ShotEvent.new()
 	ev.origin = st.eye_pos()
 	ev.dir = Vector3.ZERO
-	ev.weapon = WeaponDB.grenade_id
+	ev.weapon = st.nade
 	ev.throw = true
 	ev.fuse = st.cook
 	st.cook = 0
