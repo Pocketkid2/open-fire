@@ -64,7 +64,8 @@ source file and time of each cut.
 Which real firearm each gun's shots were recorded from, as the library names
 them. The guns in the game are fictional and are not models of these. Each has a
 recording of its own (two are of one shotgun, near and further away), and none
-is played faster or slower than it was made:
+is made to sound like something else by playing it faster or slower. (Each shot
+does vary by up to 4%, so that repeats do not sound alike.)
 
 | Gun | Sound set | Recording |
 | --- | --- | --- |
