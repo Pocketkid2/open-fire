@@ -39,7 +39,13 @@ const RING := 4 ## AttachmentDef.shape of a sight that replaces the iron ones
 const BIPOD := 3 ## and of what goes under the barrel without being held
 const BIPOD_STANDS := 0.17 ## metres its legs reach down before they slide out
 const DOT := Color(1.0, 0.1, 0.06)
-const DOT_SIZE := 0.0022 ## metres across, a good half metre from the eye
+const DOT_SIZE := 0.0018 ## metres across, a little under half a metre from the eye
+const OPTIC_SIZE := 1.1 ## optics are fitted this much larger than life
+const OPTIC_Z := -0.045 ## where the middle of one goes on a gun with a stock
+const EYEPIECE_Z := 0.07 ## and how far back the end of a scope comes
+## How far behind its middle the mount of each optic reaches, by shape. A
+## scope's goes by its length.
+const OPTIC_FEET := {0: 0.036, 1: 0.0525, 3: 0.015, 5: 0.015, 6: 0.0375}
 const HOLE := GunMesh.HOLE
 const SHELL_RED := Color(0.62, 0.12, 0.09)
 
@@ -293,7 +299,7 @@ static func _long_gun(def: WeaponDef) -> Dictionary:
 	var under := 0.0
 	if guard > 0.0:
 		under = barrel_y - minf(h * 0.24, w * 0.44) + 0.002 if def.guard_style == 2 else h * 0.24
-	return {"shape": m, "parts": parts, "sights_on": sights_on, "guard": guard, "front": front, "barrel_y": barrel_y, "under": under,
+	return {"shape": m, "parts": parts, "sights_on": sights_on, "rail_back": rail_back, "guard": guard, "front": front, "barrel_y": barrel_y, "under": under,
 			"support": Vector3(-0.012, h * 0.1, front - len * 0.22)}
 
 
@@ -608,7 +614,7 @@ static func _pump_gun(def: WeaponDef) -> Dictionary:
 	var pump_at := Vector3(0.0, tube_y, front - len * 0.36)
 	var shell := GunMesh.new(_plain)
 	_shell(shell, Vector3(0.0, 0.0, 0.029), Vector3(0.0, 0.0, -0.029), 0.0098, _shell_color(def))
-	return {"shape": m, "sights_on": ".", "guard": 0.0, "front": front, "barrel_y": barrel_y, "under": 0.0,
+	return {"shape": m, "sights_on": ".", "rail_back": 0.032, "guard": 0.0, "front": front, "barrel_y": barrel_y, "under": 0.0,
 			"support": pump_at + Vector3(-0.01, -0.028, 0.0),
 			"parts": [{"name": "Pump", "mesh": pump.commit(), "at": pump_at},
 				{"name": "Mag", "mesh": shell.commit(), "at": Vector3(0.0, 0.012, front * 0.62), "shown": false}]}
@@ -695,7 +701,7 @@ static func _break_action(def: WeaponDef) -> Dictionary:
 	var shells := GunMesh.new(_plain)
 	for at in bores:
 		_shell(shells, Vector3(at, 0.0, 0.002), Vector3(at, 0.0, -0.056), r * 0.84, _shell_color(def))
-	return {"shape": m, "sights_on": ".", "guard": 0.0, "front": front, "barrel_y": barrel_y, "under": 0.0, "bores": bores, "muzzle_on": "Barrels",
+	return {"shape": m, "sights_on": ".", "rail_back": -0.008 if long else 0.032, "guard": 0.0, "front": front, "barrel_y": barrel_y, "under": 0.0, "bores": bores, "muzzle_on": "Barrels",
 			"support": Vector3(-0.008, -0.004, front - len * (0.24 if long else 0.34)),
 			"parts": [{"name": "Barrels", "mesh": b.commit(), "at": hinge},
 				{"name": "Mag", "mesh": shells.commit(), "at": Vector3(0.0, barrel_y, breech - 0.003)}]}
@@ -752,7 +758,7 @@ static func _pistol(def: WeaponDef) -> Dictionary:
 	var mag := GunMesh.new(_plain)
 	# Slim enough to go up inside the grip.
 	_box_mag(mag, Vector3(minf(def.mag_dims.x, w * 0.62), def.mag_dims.y, def.mag_dims.z * 0.86), 0.0, dark, def.color_accent)
-	return {"shape": m, "sights_on": "Slide", "guard": 0.0, "front": front, "barrel_y": barrel_y, "slide_travel": 0.03,
+	return {"shape": m, "sights_on": "Slide", "rail_back": 0.07, "guard": 0.0, "front": front, "barrel_y": barrel_y, "slide_travel": 0.03,
 			"support": Vector3(-0.03, -0.07, 0.03),
 			"parts": [{"name": "Slide", "mesh": s.commit(), "at": Vector3.ZERO},
 				{"name": "Mag", "mesh": mag.commit(), "at": Vector3(0.0, 0.004, 0.036), "turned": Vector3(deg_to_rad(-11.0), 0.0, 0.0)}]}
@@ -810,7 +816,7 @@ static func _revolver(def: WeaponDef) -> Dictionary:
 		rounds.rod(c + Vector3(0.0, 0.0, half + 0.0016), c + Vector3(0.0, 0.0, half - 0.03), 0.0056, 8)
 		rounds.paint(COPPER, GunMesh.BRASS)
 		rounds.rod(c + Vector3(0.0, 0.0, -half + 0.012), c + Vector3(0.0, 0.0, -half - 0.0006), 0.0045, 8, 0.003)
-	return {"shape": m, "sights_on": ".", "guard": 0.0, "front": front, "barrel_y": barrel_y,
+	return {"shape": m, "sights_on": ".", "rail_back": 0.032, "guard": 0.0, "front": front, "barrel_y": barrel_y,
 			"support": Vector3(-0.03, -0.07, 0.03),
 			"parts": [{"name": "Mag", "mesh": cyl.commit(), "at": at, "rounds": rounds.commit()}]}
 
@@ -839,7 +845,9 @@ static func _fittings(def: WeaponDef, body: Dictionary) -> Dictionary:
 	var sight_y := h + 0.018
 	var ring := def.sight != null and def.sight.shape == RING
 	if def.sight != null and not ring:
-		sight_y = _optic(top, def, front, dark)
+		var optic := GunMesh.new(_plain)
+		sight_y = h + _optic(optic, def, dark) * OPTIC_SIZE
+		top.add(optic.scaled(OPTIC_SIZE).moved(Vector3(0.0, h, _optic_z(def, body.rail_back))))
 	else:
 		# On a machine gun the back sight lifts with the cover, the front one is on the barrel.
 		_irons(top, ahead if hinged or def.mag_kind() == WeaponDef.MAG_BELT else top, def, front, guard, sight_y, dark, ring)
@@ -938,8 +946,8 @@ static func _irons(m: GunMesh, ahead: GunMesh, def: WeaponDef, front: float, gua
 
 ## The rear ring of a ring sight, on a foot.
 static func _ring(m: GunMesh, y: float, z: float) -> void:
-	m.rod(Vector3(0.0, y, z + 0.004), Vector3(0.0, y, z - 0.004), 0.0152, 20, 0.0152, 0.0125)
-	m.box(Vector3(0.0, y - 0.0168, z), Vector3(0.012, 0.007, 0.01), 0.001)
+	m.rod(Vector3(0.0, y, z + 0.0044), Vector3(0.0, y, z - 0.0044), 0.0167, 20, 0.0167, 0.01375)
+	m.box(Vector3(0.0, y - 0.0182, z), Vector3(0.0132, 0.006, 0.011), 0.001)
 
 
 ## Suppressor, compensator, brake or choke on the end of the barrel. Returns
@@ -992,58 +1000,72 @@ static func _muzzle_device(m: GunMesh, def: WeaponDef, at: Vector3, dark: Color)
 	return at.z
 
 
-## An optic on top of the receiver. Returns the height of its sight line.
-static func _optic(m: GunMesh, def: WeaponDef, front: float, dark: Color) -> float:
-	var h := def.body_size.y
+## Where along the gun the middle of an optic goes. Over the trigger, so that it
+## is close to the eye, and on a pistol as far back as it fits. A scope is moved
+## forward until its eyepiece is clear of the face. The mount stays on the rail.
+static func _optic_z(def: WeaponDef, rail_back: float) -> float:
+	var att := def.sight
+	var foot: float = OPTIC_FEET.get(att.shape, att.length * 0.3 + 0.012)
+	var z := rail_back - foot * OPTIC_SIZE
+	if def.stock_length > 0.0:
+		z = minf(z, OPTIC_Z)
+	if not OPTIC_FEET.has(att.shape):
+		z = minf(z, EYEPIECE_Z - (att.length * 0.5 + 0.034) * OPTIC_SIZE)
+	return z
+
+
+## An optic at life size, the middle of its mount standing on the origin.
+## Returns the height of its sight line.
+static func _optic(m: GunMesh, def: WeaponDef, dark: Color) -> float:
 	var att := def.sight
 	var long_gun := def.stock_length > 0.0
-	var oz := front * 0.45 if long_gun else front * 0.05
 	var body := Color(0.1, 0.1, 0.105)
 	match att.shape:
 		0: # reflex: one small hoop on a low base
 			var w := 0.03 if long_gun else 0.024
 			var tall := 0.026 if long_gun else 0.02
 			var t := 0.0042
-			var oy := h + 0.012 + tall * 0.5
+			var oy := 0.012 + tall * 0.5
 			m.paint(body, GunMesh.METAL)
-			m.side([Vector2(oz + 0.036, h), Vector2(oz + 0.034, h + 0.008), Vector2(oz + 0.006, h + 0.011), Vector2(oz - 0.014, h + 0.011), Vector2(oz - 0.016, h)], w * 0.86, 0.002)
-			_window(m, Vector3(0.0, oy, oz - 0.008), w, tall, t, 0.009)
+			m.side([Vector2(0.036, 0.0), Vector2(0.034, 0.008), Vector2(0.006, 0.011), Vector2(-0.014, 0.011), Vector2(-0.016, 0.0)], w * 0.86, 0.002)
+			_window(m, Vector3(0.0, oy, -0.008), w, tall, t, 0.009)
 			for x: float in [-1.0, 1.0]:
-				m.side([Vector2(oz - 0.004, oy - tall * 0.5), Vector2(oz - 0.004, oy + tall * 0.3), Vector2(oz + 0.016, oy - tall * 0.5)], t, 0.0, x * w * 0.5)
-			_dot(m, Vector3(0.0, oy, oz - 0.008))
+				m.side([Vector2(-0.004, oy - tall * 0.5), Vector2(-0.004, oy + tall * 0.3), Vector2(0.016, oy - tall * 0.5)], t, 0.0, x * w * 0.5)
+			_dot(m, Vector3(0.0, oy, -0.008))
 			return oy
 		1: # holo: a boxed window behind a hood
-			var oy := h + 0.045
+			var oy := 0.045
 			m.paint(body, GunMesh.METAL)
-			m.box(Vector3(0.0, h + 0.009, oz), Vector3(0.04, 0.02, 0.105), 0.004)
-			_window(m, Vector3(0.0, oy, oz - 0.03), 0.05, 0.05, 0.006, 0.05)
+			m.box(Vector3(0.0, 0.009, 0.0), Vector3(0.04, 0.02, 0.105), 0.004)
+			_window(m, Vector3(0.0, oy, -0.03), 0.05, 0.05, 0.006, 0.05)
 			for x: float in [-1.0, 1.0]:
-				m.side([Vector2(oz - 0.006, oy - 0.026), Vector2(oz - 0.006, oy + 0.014), Vector2(oz + 0.045, oy - 0.02), Vector2(oz + 0.045, oy - 0.026)], 0.006, 0.0, x * 0.025)
+				m.side([Vector2(-0.006, oy - 0.026), Vector2(-0.006, oy + 0.014), Vector2(0.045, oy - 0.02), Vector2(0.045, oy - 0.026)], 0.006, 0.0, x * 0.025)
 			m.paint(dark.lightened(0.2), GunMesh.STEEL)
-			m.rod(Vector3(0.018, h + 0.01, oz + 0.03), Vector3(0.026, h + 0.01, oz + 0.03), 0.006, 10)
-			_dot(m, Vector3(0.0, oy, oz - 0.054))
+			m.rod(Vector3(0.018, 0.01, 0.03), Vector3(0.026, 0.01, 0.03), 0.006, 10)
+			_dot(m, Vector3(0.0, oy, -0.054))
 			return oy
-		3: # micro dot: a short round window low on the gun
-			var r := 0.0165 if long_gun else 0.0135
-			var oy := h + 0.006 + r
+		3: # micro dot: a low window with six sides, wider than it is tall
+			var w := 0.04 if long_gun else 0.033
+			var tall := w * 0.72
+			var oy := 0.006 + tall * 0.5
 			m.paint(body, GunMesh.METAL)
-			m.box(Vector3(0.0, h + 0.004, oz), Vector3(r * 1.5, 0.01, 0.03), 0.002)
-			m.rod(Vector3(0.0, oy, oz + 0.012), Vector3(0.0, oy, oz - 0.012), r, 20, r, r * 0.86)
+			m.box(Vector3(0.0, 0.004, 0.0), Vector3(w * 0.62, 0.01, 0.03), 0.002)
+			_hexagon(m, Vector3(0.0, oy, 0.0), w, tall, 0.0028, 0.022)
 			m.paint(dark.lightened(0.2), GunMesh.STEEL)
-			m.rod(Vector3(r * 0.9, oy, oz), Vector3(r + 0.005, oy, oz), 0.005, 10)
-			_dot(m, Vector3(0.0, oy, oz - 0.012))
+			m.rod(Vector3(w * 0.3, 0.0045, 0.0), Vector3(w * 0.31 + 0.003, 0.0045, 0.0), 0.0035, 10)
+			_dot(m, Vector3(0.0, oy, -0.011))
 			return oy
 		5: # tube: a wide short tube in a clamp, a cap on top and one at the side
 			var r := 0.0225
-			var oy := h + 0.012 + r
-			var z := oz + 0.03
+			var oy := 0.012 + r
+			var z := 0.0
 			m.paint(body, GunMesh.METAL)
 			m.rod(Vector3(0.0, oy, z + 0.036), Vector3(0.0, oy, z - 0.036), r, 22, r, r * 0.88)
 			for s: float in [-1.0, 1.0]:
 				m.rod(Vector3(0.0, oy, z + s * 0.036), Vector3(0.0, oy, z + s * 0.028), r * 1.08, 22, r * 1.08, r * 0.88)
 			m.paint(dark, GunMesh.STEEL)
 			m.rod(Vector3(0.0, oy, z + 0.008), Vector3(0.0, oy, z - 0.008), r * 1.12, 20, r * 1.12, r * 0.98)
-			m.box(Vector3(0.0, h + 0.006, z), Vector3(0.03, 0.018, 0.03), 0.003)
+			m.box(Vector3(0.0, 0.006, z), Vector3(0.03, 0.018, 0.03), 0.003)
 			m.paint(body.lightened(0.05), GunMesh.METAL)
 			m.rod(Vector3(0.0, oy + r * 0.95, z - 0.018), Vector3(0.0, oy + r + 0.007, z - 0.018), 0.0085, 12)
 			m.rod(Vector3(r * 0.95, oy, z - 0.018), Vector3(r + 0.007, oy, z - 0.018), 0.0085, 12)
@@ -1051,10 +1073,10 @@ static func _optic(m: GunMesh, def: WeaponDef, front: float, dark: Color) -> flo
 			return oy
 		6: # prism: a block with a round eyepiece, and lines as fine as the dot
 			var r := 0.0215
-			var oy := h + 0.015 + r
-			var z := oz + 0.045
+			var oy := 0.015 + r
+			var z := 0.01
 			m.paint(body, GunMesh.METAL)
-			m.box(Vector3(0.0, h + 0.007, z - 0.01), Vector3(0.036, 0.016, 0.075), 0.003)
+			m.box(Vector3(0.0, 0.007, z - 0.01), Vector3(0.036, 0.016, 0.075), 0.003)
 			_window(m, Vector3(0.0, oy, z - 0.02), 0.043, 0.043, 0.005, 0.05)
 			m.rod(Vector3(0.0, oy, z + 0.03), Vector3(0.0, oy, z + 0.002), r * 1.14, 22, r * 1.2, r * 0.94)
 			m.paint(dark.lightened(0.2), GunMesh.STEEL)
@@ -1063,13 +1085,13 @@ static func _optic(m: GunMesh, def: WeaponDef, front: float, dark: Color) -> flo
 			var at := Vector3(0.0, oy, z - 0.04)
 			_dot(m, at)
 			for arm: Vector2 in [Vector2(-1, 0), Vector2(1, 0), Vector2(0, -1)]:
-				m.box(at + Vector3(arm.x, arm.y, 0.0) * 0.0085, Vector3(0.009 if arm.x != 0.0 else 0.0006, 0.009 if arm.y != 0.0 else 0.0006, 0.0004))
+				m.box(at + Vector3(arm.x, arm.y, 0.0) * 0.0085, Vector3(0.009 if arm.x != 0.0 else 0.00046, 0.009 if arm.y != 0.0 else 0.00046, 0.0004))
 			return oy
 		_: # scope: a hollow tube with a wider bell at each end
 			var length := att.length
 			var r := 0.0165
-			var oy := h + 0.014 + r + 0.012
-			var c := Vector3(0.0, oy, oz + 0.02)
+			var oy := 0.014 + r + 0.012
+			var c := Vector3(0.0, oy, 0.0)
 			var fore := c - Vector3(0.0, 0.0, length * 0.5)
 			var aft := c + Vector3(0.0, 0.0, length * 0.5)
 			m.paint(body, GunMesh.METAL)
@@ -1103,10 +1125,23 @@ static func _window(m: GunMesh, c: Vector3, w: float, h: float, t: float, depth:
 	m.box(c + Vector3(w * 0.5, 0.0, 0.0), Vector3(t, h, depth), 0.001)
 
 
+## A flattened hexagon to look through: level along the top and bottom, and
+## coming to a point at either side.
+static func _hexagon(m: GunMesh, c: Vector3, w: float, h: float, t: float, depth: float) -> void:
+	var corners := func(half: Vector2) -> Array:
+		var flat := half.x * 0.56
+		return [Vector2(half.x, 0.0), Vector2(flat, half.y), Vector2(-flat, half.y), Vector2(-half.x, 0.0), Vector2(-flat, -half.y), Vector2(flat, -half.y)]
+	var outer: Array = corners.call(Vector2(w, h) * 0.5)
+	var inner: Array = corners.call(Vector2(w * 0.5 - t * 1.25, h * 0.5 - t))
+	for i in 6:
+		var k := (i + 1) % 6
+		m.along([outer[i], outer[k], inner[k], inner[i]], c.z + depth * 0.5, c.z - depth * 0.5, 0.0005, c.y)
+
+
 ## The lit dot of a sight: red, so that something this small is found on any wall.
 static func _dot(m: GunMesh, at: Vector3) -> void:
 	m.paint(DOT, GunMesh.POLYMER, 1.0)
-	m.rod(at, at - Vector3(0.0, 0.0, 0.0005), DOT_SIZE * 0.5, 8)
+	m.rod(at, at - Vector3(0.0, 0.0, 0.0005), DOT_SIZE / OPTIC_SIZE * 0.5, 8)
 
 
 # ---------------------------------------------------------------- knife and grenade

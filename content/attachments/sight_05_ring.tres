@@ -9,5 +9,6 @@ slot = 0
 summary = "A wide ring over a thin post. The quickest to bring up."
 classes = 63
 ads_time = 0.94
+ads_zoom = 1.06
 needs_stock = true
 shape = 4

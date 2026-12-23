@@ -47,6 +47,9 @@ const STANDARD_NAMES: Array[String] = ["Iron sights", "Standard barrel", "Nothin
 ## Field of view when aiming, in degrees at the default 80 degree view.
 ## 0 keeps the weapon's own.
 @export var ads_fov := 0.0
+## How much more than the weapon itself it magnifies. With both, it is
+## whichever comes out stronger.
+@export var ads_zoom := 1.0
 ## Quieter shot, no muzzle flash, and bots hear it from much closer.
 @export var suppressed := false
 ## Rounds in the magazine, and the time it takes to change it. Magazines only go

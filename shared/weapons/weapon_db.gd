@@ -261,8 +261,10 @@ static func _build(base: WeaponDef, mods: int) -> WeaponDef:
 		d.reload_time *= att.reload
 		d.lying_recoil *= att.lying_recoil
 		d.lying_spread *= att.lying_spread
+		if att.ads_zoom != 1.0:
+			d.ads_fov = rad_to_deg(atan(tan(deg_to_rad(d.ads_fov * 0.5)) / att.ads_zoom)) * 2.0
 		if att.ads_fov > 0.0:
-			d.ads_fov = att.ads_fov
+			d.ads_fov = minf(d.ads_fov, att.ads_fov)
 		if att.suppressed:
 			d.suppressed = true
 		match slot:

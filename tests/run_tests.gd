@@ -3227,6 +3227,8 @@ func _test_sights() -> void:
 	print("sights")
 	var takes := {}
 	var centred := true
+	var near_eye := true
+	var stronger := true
 	var smallest := 99
 	for id: int in WeaponDB.primaries + WeaponDB.sidearms:
 		var gun := WeaponDB.get_def(id)
@@ -3241,11 +3243,26 @@ func _test_sights() -> void:
 			var above: float = model.get_meta("sight_height") - gun.body_size.y
 			centred = centred and above > 0.01 and above < 0.07 and fitted.sight == att
 			model.free()
+			stronger = stronger and tan(deg_to_rad(gun.ads_fov * 0.5)) / tan(deg_to_rad(fitted.ads_fov * 0.5)) > 1.05
+			if att.shape == GunBuilder.RING:
+				continue
+			# Its middle is over the trigger, unless a long tube has to go further
+			# forward to stay out of the eye, and all of the mount is on the rail.
+			var rail_back: float = GunBuilder._body_of(fitted).rail_back
+			var z := GunBuilder._optic_z(fitted, rail_back)
+			var foot: float = GunBuilder.OPTIC_FEET.get(att.shape, att.length * 0.3)
+			near_eye = near_eye and z + foot * GunBuilder.OPTIC_SIZE <= rail_back + 0.0001
+			if att.scope_overlay:
+				near_eye = near_eye and z + att.length * 0.5 * GunBuilder.OPTIC_SIZE < GunBuilder.EYEPIECE_Z
+			else:
+				near_eye = near_eye and z > -0.07 and (z < 0.0 or gun.stock_length <= 0.0)
 		takes[gun.display_name] = names
 		if gun.stock_length > 0.0:
 			smallest = mini(smallest, names.size())
 	check(smallest >= 6, "every gun with a stock has a choice of sights (%d at least)" % smallest)
 	check(centred, "each of them puts the eye just above the gun")
+	check(near_eye, "and stands on the rail over the trigger, close to the eye")
+	check(stronger, "every sight brings things a little closer than the gun does without")
 	check(takes["Nettle Pocket Shotgun"] == PackedStringArray(["Reflex Sight", "Micro Dot"]) and takes["Pocket Nine"] == takes["Nettle Pocket Shotgun"], "what is held in the hand takes only the small ones")
 	check(not takes["Wasp SMG"].has("Ranger Scope") and takes["Wasp SMG"].has("Prism Sight") and takes["Kestrel Carbine"].has("Field Scope") and not takes["Kestrel Carbine"].has("Summit Scope") and takes["Condor Heavy Rifle"].has("Summit Scope"), "and the bigger the scope, the longer the rifle it fits")
 	var zoom := func(n: String) -> float:

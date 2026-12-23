@@ -209,8 +209,8 @@ the hip.
 
 | Sight | Zoom | Fits |
 | --- | --- | --- |
-| Reflex Sight, Micro Dot | none | Every gun |
-| Ring Sight | none | Anything with a stock |
+| Reflex Sight, Micro Dot | barely any | Every gun |
+| Ring Sight | barely any | Anything with a stock |
 | Tube Sight, Holo Sight | a little | Anything with a stock |
 | Prism Sight | 2x | Anything with a stock |
 | Ranger Scope, Field Scope | 3x, 4x | Assault, marksman and sniper rifles, machine guns |
@@ -249,7 +249,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.20.0-5b0216de`: the version, then a fingerprint of the scripts,
+it starts (`0.20.1-5b0216de`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message naming both. To fix it, run `git pull` and
 `godot --headless --path . --import` on both machines.

@@ -11,5 +11,6 @@ classes = 63
 ads_time = 1.12
 spread_hip = 1.05
 ads_fov = 38.5
+ads_zoom = 1.06
 needs_stock = true
 shape = 6

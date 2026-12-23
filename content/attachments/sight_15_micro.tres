@@ -6,6 +6,7 @@
 script = ExtResource("1")
 display_name = "Micro Dot"
 slot = 0
-summary = "A tiny round window that weighs nothing. No zoom."
+summary = "A tiny six-sided window that weighs nothing. Barely any zoom."
 classes = 127
+ads_zoom = 1.06
 shape = 3

@@ -185,6 +185,13 @@ func strip(points: Array, width: float, thick: float) -> void:
 		side([a - way + off, b + way + off, b + way - off, a - way - off], width)
 
 
+## Enlarge everything collected so far about the origin.
+func scaled(by: float) -> GunMesh:
+	for i in _v.size():
+		_v[i] *= by
+	return self
+
+
 ## Shift everything collected so far.
 func moved(by: Vector3) -> GunMesh:
 	for i in _v.size():

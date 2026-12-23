@@ -6,7 +6,8 @@
 script = ExtResource("1")
 display_name = "Reflex Sight"
 slot = 0
-summary = "A clean red dot in an open frame. No zoom."
+summary = "A clean red dot in an open frame. Barely any zoom."
 classes = 127
 ads_time = 1.03
+ads_zoom = 1.06
 shape = 0
