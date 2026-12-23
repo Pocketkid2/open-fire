@@ -105,9 +105,9 @@ func swap_slot(st: PlayerState) -> int:
 
 
 ## Whether `st` may swap for the gun on the ground right now. There is no
-## point swapping for the very same gun, and no hands free mid-throw.
+## point swapping for the very same gun, and no hands free mid-throw or mid-swing.
 func can_swap(st: PlayerState) -> bool:
-	if not st.alive or st.throw_left > 0.0:
+	if not st.alive or st.hands_full():
 		return false
 	var s := swap_slot(st)
 	var mine := st.wpn_a if s == 0 else st.wpn_b
@@ -143,12 +143,7 @@ func swap(st: PlayerState, tick: int) -> void:
 		st.ammo_b = got_mag
 		st.reserve_b = got_spare
 	# The new gun comes up like any weapon being drawn.
-	st.slot = s
-	st.equip_left = st.def().equip_time
-	st.reload_left = 0.0
-	st.cooldown = 0.0
-	st.aim_t = 0.0
-	st.burst_left = 0
+	WeaponSim.draw(st, s)
 	st.snap_floats()
 	pos = st.pos
 	born_tick = tick

@@ -1,8 +1,9 @@
 class_name NameTags
 extends CanvasLayer
-## Names over teammates' heads, so they are never mistaken for targets. Close
-## by a teammate has their name; further away, where letters would come out
-## too small to read, they have a dot instead, and one fades into the other.
+## Names over teammates' heads, so they are never mistaken for targets, and in
+## red over the enemies our side has spotted. Close by it is their name; further
+## away, where letters would come out too small to read, it is a dot instead, and
+## one fades into the other.
 ##
 ## The text is drawn straight onto the screen's own pixels, at a whole number
 ## of pixels high and starting on a whole pixel, whatever size the window is.
@@ -17,6 +18,8 @@ const TEXT_SHARE := 0.0056
 const TEXT_MIN := 9
 const DOT_SHARE := 0.0017
 const DOT_MIN := 1.6
+const MATE := Color.WHITE
+const SPOTTED := Color(1.0, 0.31, 0.24)
 const ABOVE_HEAD := 0.42 ## metres from the middle of the head
 
 var client: GameClient
@@ -61,7 +64,8 @@ func _draw_tags() -> void:
 	var eye := cam.global_position
 	var zoom := tan(deg_to_rad(cam.fov) * 0.5) / tan(deg_to_rad(Settings.fov) * 0.5)
 	for p: ClientPlayer in client.players.values():
-		if p.team != client.my_team or p.pid == client.my_pid or not p.alive or p.model == null or not p.model.visible:
+		var mate := p.team == client.my_team
+		if not (mate or client.spotted.has(p.pid)) or p.pid == client.my_pid or not p.alive or p.model == null or not p.model.visible:
 			continue
 		var head := p.pos + Vector3(0.0, Hitbox.head_y(p.crouch_t) + ABOVE_HEAD, 0.0)
 		if cam.is_position_behind(head):
@@ -69,6 +73,7 @@ func _draw_tags() -> void:
 		var at := to_pixels * cam.unproject_position(head)
 		if at.x < -200.0 or at.y < -50.0 or at.x > screen.x + 200.0 or at.y > screen.y + 50.0:
 			continue
+		var paint := MATE if mate else SPOTTED
 		var show := blend(eye.distance_to(head), zoom)
 		if show.x > 0.01:
 			var text := p.label()
@@ -77,8 +82,8 @@ func _draw_tags() -> void:
 			# Drawn at the font's own pixel size, not the interface's.
 			_canvas.draw_string_outline(font, from, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 3, Color(0, 0, 0, 0.55 * show.x),
 					TextServer.JUSTIFICATION_NONE, TextServer.DIRECTION_AUTO, TextServer.ORIENTATION_HORIZONTAL, 1.0)
-			_canvas.draw_string(font, from, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(1, 1, 1, show.x),
+			_canvas.draw_string(font, from, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(paint, show.x),
 					TextServer.JUSTIFICATION_NONE, TextServer.DIRECTION_AUTO, TextServer.ORIENTATION_HORIZONTAL, 1.0)
 		if show.y > 0.01:
 			_canvas.draw_circle(at, radius + 1.2, Color(0, 0, 0, 0.5 * show.y), true, -1.0, true)
-			_canvas.draw_circle(at, radius, Color(1, 1, 1, show.y), true, -1.0, true)
+			_canvas.draw_circle(at, radius, Color(paint, show.y), true, -1.0, true)

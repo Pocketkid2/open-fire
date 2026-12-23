@@ -7,7 +7,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.20, first playable.** Team deathmatch on five maps, with 24 guns
+Status: **0.21, first playable.** Team deathmatch on five maps, with 24 guns
 and their attachments, a knife, grenades, bots, ledges and windows to vault, and
 glass that breaks.
 
@@ -109,7 +109,9 @@ adds ambient occlusion and smoother edges. Everything there applies at once.
 | Climb | Hold Space in the air against a ledge up to 2 m above your feet |
 | Fire / aim | Left / right mouse |
 | Reload | R. A round left in the chamber is kept |
-| Primary / sidearm / knife | 1 / 2 / 3 |
+| Primary / sidearm / knife | 1 / 2 / 3, or the scroll wheel |
+| Quick knife | F, without putting your gun away |
+| Spot | Q. Enemies in view near the crosshair |
 | Grenade | G. Two per life, with a 2.6 second fuse |
 | Swap gun | E, by a gun on the ground. They lie there for 30 seconds |
 | Ammo | Walk over a fallen player or their gun |
@@ -127,6 +129,8 @@ adds ambient occlusion and smoother edges. Everything there applies at once.
   applies from the next spawn.
 - **The next map** is voted on in the Esc menu, all through the round. A tie is
   settled at random, and bots have no vote.
+- **Spotting** an enemy marks them in red for your whole team, through walls
+  too, until 5 seconds after the last of you had them in view. They are told.
 - **Windows** break when shot, blasted or gone through, and are put back for
   the next round. The bullet that breaks one goes on a tenth slower.
 - **Grenades** hurt you as much as the enemy, but never your team, and not
@@ -249,7 +253,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.20.1-5b0216de`: the version, then a fingerprint of the scripts,
+it starts (`0.21.0-5b0216de`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message naming both. To fix it, run `git pull` and
 `godot --headless --path . --import` on both machines.

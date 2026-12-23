@@ -63,6 +63,8 @@ func _run() -> void:
 			if WeaponDB.get_def(id).slot_type != WeaponDef.SLOT_GRENADE:
 				await _weapon_pose(id, WeaponDB.default_mods(id), {})
 		await _weapon_pose(WeaponDB.melee_id, 0, {"swing": 0.1})
+		await _weapon_pose(0, 0, {"stab": 0.08})
+		await _weapon_pose(0, 0, {"stab": 0.25})
 		await _weapon_pose(0, 0, {"throw": 0.42})
 		await _weapon_pose(0, 0, {"throw": 0.2})
 		await _weapon_pose(WeaponDB.find("Bramble Shotgun"), 0, {"cycle": 0.5})
@@ -258,6 +260,8 @@ func _weapon_pose(weapon: int, mods: int, opts: Dictionary) -> void:
 	if not primary:
 		st.slot = 1 if sidearm else PlayerState.SLOT_MELEE
 	st.throw_left = opts.get("throw", 0.0)
+	if opts.has("stab"):
+		st.stab_left = WeaponSim.STAB_TIME * (1.0 - float(opts["stab"]))
 	st.equip_left = 0.0
 	st.aim_t = opts.get("aim", 0.0)
 	st.sprint_t = opts.get("sprint", 0.0)

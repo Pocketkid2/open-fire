@@ -91,6 +91,9 @@ var map_name := ""
 ## them is ours (-1 when we have not voted).
 var votes := PackedInt32Array()
 var my_vote := -1
+## Enemies our side has spotted, by pid, and whether theirs has spotted us.
+var spotted := {}
+var exposed := false
 var killed_by := ""
 var _noted := "nothing"
 var _noted_msec := 0
@@ -477,6 +480,7 @@ func _physics_process(_delta: float) -> void:
 		_look_on()
 
 	_seq += 1
+	input.slot = state.slot
 	var cmd := input.sample(_seq, maxf(render_tick, 0.0))
 	prev_state.copy_from(state)
 	prev_steps = steps
@@ -613,9 +617,9 @@ func _after_tick(cmd: InputCmd) -> void:
 	if not _shots.is_empty() and _shots[0].throw:
 		# The grenade itself appears when the server says it is in the air.
 		sfx.play("throw", -6.0, randf_range(0.95, 1.05))
-	elif not _shots.is_empty() and def.is_melee():
+	elif not _shots.is_empty() and WeaponDB.get_def(_shots[0].weapon).is_melee():
 		stat_shots += 1
-		if view:
+		if view and def.is_melee():
 			view.viewmodel.on_shot(0.0)
 		sfx.play("swing", -6.0, randf_range(0.92, 1.08))
 	elif not _shots.is_empty():
@@ -658,7 +662,7 @@ func _after_tick(cmd: InputCmd) -> void:
 		for cue: Array in ReloadMotion.cues(def, WeaponSim.reload_chambers(st), ReloadMotion.shells_for(def, st)):
 			if p0 < cue[0] and p >= cue[0]:
 				sfx.play(sfx.action_name(def) if cue[1] == "action" else cue[1], cue[2], handling)
-	elif def.action != 0 and st.cooldown > 0.0 and st.ammo() > 0:
+	elif def.action != 0 and st.cooldown > 0.0 and st.ammo() > 0 and st.equip_left <= 0.0:
 		# Bolt and pump guns are worked by hand between shots.
 		var interval := def.shot_interval()
 		var c := 1.0 - st.cooldown / interval
@@ -780,6 +784,11 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 				votes[i] = r.get_u8()
 			if hud:
 				hud.refresh_votes()
+		Protocol.S_SPOTTED:
+			exposed = r.get_u8() == 1
+			spotted.clear()
+			for i in r.get_u8():
+				spotted[r.get_u8()] = true
 		Protocol.S_MAP:
 			if in_game:
 				var to := r.get_utf8_string()

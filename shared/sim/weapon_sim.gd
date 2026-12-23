@@ -8,6 +8,9 @@ const SPRINT_FIRE_GATE := 0.25
 ## it is left.
 const THROW_TIME := 0.55
 const THROW_RELEASE := 0.3
+## A quick swing of the knife lands at once. The gun is back up this long after,
+## a little longer than between swings with the knife drawn.
+const STAB_TIME := 0.7
 
 
 static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Array) -> void:
@@ -22,14 +25,9 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 		want_slot = 1
 	elif pressed & InputCmd.SLOT_C and WeaponDB.melee_id >= 0:
 		want_slot = PlayerState.SLOT_MELEE
-	if want_slot >= 0 and want_slot != st.slot and st.throw_left <= 0.0:
-		st.slot = want_slot
+	if want_slot >= 0 and want_slot != st.slot and not st.hands_full():
+		draw(st, want_slot)
 		def = st.def()
-		st.equip_left = def.equip_time
-		st.reload_left = 0.0
-		st.cooldown = 0.0
-		st.aim_t = 0.0
-		st.burst_left = 0
 	st.equip_left = maxf(st.equip_left - dt, 0.0)
 
 	var mantling := st.mantle_left > 0.0
@@ -46,11 +44,19 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 			ev.weapon = WeaponDB.grenade_id
 			ev.throw = true
 			shots.append(ev)
-	elif (pressed & InputCmd.GRENADE) != 0 and st.grenades > 0 and st.equip_left <= 0.0 and not mantling:
+	elif (pressed & InputCmd.GRENADE) != 0 and st.grenades > 0 and st.equip_left <= 0.0 and st.stab_left <= 0.0 and not mantling:
 		st.throw_left = THROW_TIME
 		st.reload_left = 0.0
 
-	var ready := st.equip_left <= 0.0 and not mantling and st.throw_left <= 0.0
+	# --- swing the knife with a gun in the other hand
+	st.stab_left = maxf(st.stab_left - dt, 0.0)
+	var just_swung := st.equip_left > 0.0 and st.cooldown > 0.0
+	if (pressed & InputCmd.MELEE) != 0 and not def.is_melee() and WeaponDB.melee_id >= 0 and not st.hands_full() and not mantling and not just_swung:
+		st.stab_left = STAB_TIME
+		st.reload_left = 0.0
+		_fire(st, WeaponDB.get_def(WeaponDB.melee_id), 0.0, 0.0, pid, shots)
+
+	var ready := st.equip_left <= 0.0 and not mantling and not st.hands_full()
 
 	# --- reload
 	var room := capacity(st, def)
@@ -72,6 +78,8 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 	# --- fire
 	st.cooldown -= dt
 	var trigger := (cmd.buttons & InputCmd.FIRE) != 0 if def.automatic else (pressed & InputCmd.FIRE) != 0
+	if def.is_melee() and (pressed & InputCmd.MELEE) != 0:
+		trigger = true
 	var can_fire := ready and st.reload_left <= 0.0 and (st.sprint_t <= SPRINT_FIRE_GATE or def.is_melee()) and st.ammo() > 0
 	# A burst under way finishes by itself. Anything that stops the gun firing
 	# (empty, a reload, a switch, a sprint) ends it there.
@@ -89,20 +97,37 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 			if st.burst_left == 0:
 				st.cooldown += def.burst_delay
 
-		var angle := deg_to_rad(spread_degrees(st, def))
-		var eye := st.eye_pos()
-		for pellet in def.pellets:
-			var ev := ShotEvent.new()
-			ev.origin = eye
-			ev.dir = DetRng.cone(st.yaw, st.pitch, angle, DetRng.hash3(pid, st.shots, pellet), def.spread_wide, def.spread_tall, def.pellets > 1)
-			ev.weapon = def.id
-			ev.mods = def.mods
-			ev.sub_t = sub_t
-			ev.first = pellet == 0
-			shots.append(ev)
-		st.shots = (st.shots + 1) & 0xFFFF
+		_fire(st, def, deg_to_rad(spread_degrees(st, def)), sub_t, pid, shots)
 	if st.cooldown < 0.0:
 		st.cooldown = 0.0
+
+
+## Bring up what is in `slot`.
+static func draw(st: PlayerState, slot: int) -> void:
+	var swung := st.cooldown if st.def().is_melee() else 0.0
+	st.slot = slot
+	st.equip_left = st.def().equip_time
+	st.reload_left = 0.0
+	# What is left of a swing goes on counting until the gun is up, but only
+	# against a quick one: changing weapons is no way to stab twice at once.
+	st.cooldown = minf(swung, st.equip_left)
+	st.aim_t = 0.0
+	st.burst_left = 0
+
+
+## One shot of `def`, or one swing, along the view: everything that leaves it.
+static func _fire(st: PlayerState, def: WeaponDef, angle: float, sub_t: float, pid: int, shots: Array) -> void:
+	var eye := st.eye_pos()
+	for pellet in def.pellets:
+		var ev := ShotEvent.new()
+		ev.origin = eye
+		ev.dir = DetRng.cone(st.yaw, st.pitch, angle, DetRng.hash3(pid, st.shots, pellet), def.spread_wide, def.spread_tall, def.pellets > 1)
+		ev.weapon = def.id
+		ev.mods = def.mods
+		ev.sub_t = sub_t
+		ev.first = pellet == 0
+		shots.append(ev)
+	st.shots = (st.shots + 1) & 0xFFFF
 
 
 ## How many rounds a reload started now would leave in the gun. A fresh

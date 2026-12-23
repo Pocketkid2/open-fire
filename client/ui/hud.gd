@@ -25,6 +25,7 @@ const BONUS_NAMES := {
 ## part of a line off from another is bold and italic.
 const CROSSHAIR_TEXT := 8
 const CROSSHAIR_SMALL := 7
+const EXPOSED := Color(1.0, 0.94, 0.52)
 
 var client: GameClient
 var paused := false
@@ -32,6 +33,7 @@ var paused := false
 var _root: Control
 var _overlay: Overlay
 var _vitals: Control
+var _exposed: Label
 var _health_bar: HealthBar
 var _scores: Control
 var _ammo: Label
@@ -192,6 +194,11 @@ func _build_vitals() -> void:
 	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(left)
 	_vitals = left
+	# With room under it, so that it does not read as part of the health.
+	_exposed = UiKit.label("You have been spotted", 20, EXPOSED)
+	_exposed.custom_minimum_size.y = 42
+	_exposed.visible = false
+	left.add_child(_exposed)
 	left.add_child(UiKit.label("HEALTH", 13, UiKit.MUTED))
 	_health_bar = HealthBar.new()
 	left.add_child(_health_bar)
@@ -641,6 +648,9 @@ func update(delta: float) -> void:
 		_status.text = "OUT OF AMMO — PRESS %d" % other
 	else:
 		_status.text = ""
+	# Up for as long as the other side sees us marked.
+	_exposed.modulate.a = move_toward(_exposed.modulate.a if _exposed.visible else 0.0, 1.0 if client.exposed else 0.0, delta * 5.0)
+	_exposed.visible = _exposed.modulate.a > 0.0
 	var vitals_visible := st.alive
 	_vitals.visible = vitals_visible
 	_ammo.get_parent().get_parent().visible = vitals_visible

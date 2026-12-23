@@ -425,8 +425,7 @@ func _look_around(tick: int, eye: Vector3) -> void:
 
 
 func _sees(q: ServerPlayer, eye: Vector3) -> bool:
-	return server.probe.line_clear(eye, Hitbox.chest(q.state.pos, q.state.crouch_t, q.state.yaw, q.state.lie_tilt)) \
-			or server.probe.line_clear(eye, q.state.pos + Vector3(0.0, Hitbox.head_y(q.state.crouch_t), 0.0))
+	return server.probe.sees(eye, q.state.pos, q.state.crouch_t, q.state.yaw, q.state.lie_tilt)
 
 
 ## Whether the target is in view, every WATCH_EVERY ticks.

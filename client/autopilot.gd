@@ -2,7 +2,7 @@ class_name Autopilot
 extends RefCounted
 ## Drives a client with no human attached, for automated tests. It wanders,
 ## jumps, slides, lies down, shoots at any enemy it can see, throws the odd grenade, gets
-## the knife out now and then and walks over to pick up ammunition, which
+## the knife out now and then, spots people and walks over to pick up ammunition, which
 ## exercises prediction, reconciliation and lag-compensated hit registration
 ## through the real client code path.
 
@@ -63,9 +63,14 @@ func drive(input: ClientInput, cmd: InputCmd) -> void:
 	if client.loot_drop != null and not stationary and rng.randf() < 0.004:
 		buttons |= InputCmd.USE
 
+	if not stationary and rng.randf() < 0.002:
+		buttons |= InputCmd.MELEE
+
 	var want_yaw := _heading
 	var want_pitch := 0.0
 	var target := _find_target(st)
+	if target != null and not stationary and rng.randf() < 0.03:
+		buttons |= InputCmd.SPOT
 	if target != null:
 		var def := st.def()
 		var eye := st.eye_pos()

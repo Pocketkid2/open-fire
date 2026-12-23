@@ -18,6 +18,8 @@ const USE := 256
 const SLOT_C := 512 ## the melee weapon
 const GRENADE := 1024
 const PRONE := 2048
+const SPOT := 4096 ## point out the enemies in view. The server's business, like USE
+const MELEE := 8192 ## one swing of the knife, whatever is in hand
 
 const WIRE_SIZE := 17
 

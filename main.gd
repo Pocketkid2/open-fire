@@ -606,6 +606,39 @@ func _selftest_input() -> void:
 	print("SELFTEST slot=", c.state.slot)
 	ok = ok and c.state.slot == 1
 
+	# F swings the knife and leaves the gun in hand.
+	var f := InputEventKey.new()
+	f.physical_keycode = KEY_F
+	f.pressed = true
+	Input.parse_input_event(f)
+	for i in 4:
+		await get_tree().physics_frame
+	f = f.duplicate()
+	f.pressed = false
+	Input.parse_input_event(f)
+	var stabbed := c.state.stab_left > 0.0 and c.state.slot == 1
+	if shots_dir != "":
+		await _screenshot(shots_dir.path_join("quick_knife.png"))
+	for i in 60:
+		await get_tree().physics_frame
+	stabbed = stabbed and c.state.stab_left == 0.0 and c.state.slot == 1
+	print("SELFTEST quick_knife=", stabbed)
+	ok = ok and stabbed
+
+	# The wheel: on to the knife, round to the primary, and back twice.
+	var slots: Array[int] = []
+	for button: MouseButton in [MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_UP]:
+		for down: bool in [true, false]:
+			var turn := InputEventMouseButton.new()
+			turn.button_index = button
+			turn.pressed = down
+			Input.parse_input_event(turn)
+		for i in 15:
+			await get_tree().physics_frame
+		slots.append(c.state.slot)
+	print("SELFTEST wheel=", slots)
+	ok = ok and slots == [2, 0, 2, 1]
+
 	# Knife out, then a grenade.
 	Input.action_press("slot_c")
 	for i in 4:

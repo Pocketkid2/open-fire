@@ -103,6 +103,11 @@ func line_clear(from: Vector3, to: Vector3) -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(_ray).is_empty()
 
 
+## Whether somebody standing there can be seen from `eye`: their chest or their head.
+func sees(eye: Vector3, feet: Vector3, crouch_t: float, yaw: float, tilt: float) -> bool:
+	return line_clear(eye, Hitbox.chest(feet, crouch_t, yaw, tilt)) or line_clear(eye, feet + Vector3(0.0, Hitbox.head_y(crouch_t), 0.0))
+
+
 ## How many metres of solid lie behind the point where ray() met something, going
 ## on along `dir`: right through that block and any others touching or
 ## overlapping it, to open air. INF if that is more than `limit`, or if the

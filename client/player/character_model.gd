@@ -87,6 +87,8 @@ var _suppressed := false
 var _melee := false
 var _swing_t := 0.0
 var _throw_t := 0.0
+var _stab_t := 0.0
+var _knife: Node3D
 var _vault := 0.0 # 0..1: how far into the vaulting pose
 var _reload: ReloadMotion
 var _reload_t := 0.0 # seconds into a reload
@@ -94,6 +96,7 @@ var _reload_time := 1.0
 var _shells := 1
 const SWING_TIME := 0.32
 const THROW_TIME := 0.5
+const STAB_TIME := 0.5
 # Where the gun sits and where the hands go, set per weapon.
 var _long_gun := true
 var _mount_rest := Vector3(0.06, -0.06, -0.4)
@@ -259,9 +262,18 @@ func muzzle_position() -> Vector3:
 	return global_position + Vector3(0.0, 1.3, 0.0)
 
 
-## A melee swing: the weapon arm sweeps across the body.
+## A melee swing: the weapon arm sweeps across the body. With a gun in hand it
+## is the other arm, and the knife is in that.
 func swing() -> void:
-	_swing_t = SWING_TIME
+	if _melee:
+		_swing_t = SWING_TIME
+		return
+	_stab_t = STAB_TIME
+	if _knife == null:
+		_knife = GunBuilder.build(WeaponDB.get_def(WeaponDB.melee_id), true)
+		_knife.position = Vector3(0.0, -HAND_REACH, 0.0)
+		_knife.rotation.x = -PI * 0.5
+		_arms[0].add_child(_knife)
 
 
 ## A grenade throw: the free arm comes up and over.
@@ -301,6 +313,9 @@ func apply(delta: float, pos: Vector3, vel: Vector3, yaw: float, pitch: float, f
 
 	_swing_t = maxf(_swing_t - delta, 0.0)
 	_throw_t = maxf(_throw_t - delta, 0.0)
+	_stab_t = maxf(_stab_t - delta, 0.0)
+	if _knife != null:
+		_knife.visible = _stab_t > STAB_TIME * 0.2
 	if not alive:
 		# The body on the ground is a Ragdoll made by the game client.
 		visible = false
@@ -425,6 +440,14 @@ func _pose_arms() -> void:
 		var u := 1.0 - _throw_t / THROW_TIME
 		var over := Vector3(-0.1, 0.75, 0.6).lerp(Vector3(0.1, 0.1, -1.0), smoothstep(0.25, 0.7, u))
 		_point(0, left, left + over.normalized() * HAND_REACH)
+		return
+	if _stab_t > 0.0:
+		# Across from the left, then back to the gun.
+		var u := 1.0 - _stab_t / STAB_TIME
+		var cut := Vector3(-0.8, 0.0, -0.6).lerp(Vector3(0.55, -0.1, -0.85), smoothstep(0.0, 0.45, u))
+		cut = (Basis(Vector3.RIGHT, _aim_pivot.rotation.x) * cut).normalized()
+		var held := (gun * _support - left).normalized()
+		_point(0, left, left + cut.lerp(held, smoothstep(0.65, 1.0, u)) * HAND_REACH)
 		return
 	if _vault > 0.0:
 		# Down on the ledge, a little out to the side.

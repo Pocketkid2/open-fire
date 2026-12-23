@@ -75,6 +75,7 @@ var _melee := false
 var _swing_t := 0.0
 var _throw_arm: Node3D
 var _throw_grenade: Node3D
+var _stab_arm: Node3D
 var _vault_arm: Node3D
 var _vault := 0.0
 const SWING_TIME := 0.3
@@ -350,6 +351,18 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 	elif _throw_arm != null:
 		_throw_arm.visible = false
 
+	# A quick swing: the gun goes aside in one hand while the other has the knife.
+	if st.stab_left > 0.0:
+		var u := 1.0 - st.stab_left / WeaponSim.STAB_TIME
+		var aside := smoothstep(0.0, 0.12, u) * (1.0 - smoothstep(0.5, 1.0, u))
+		pos += Vector3(0.07, -0.1, 0.04) * aside
+		rot += Vector3(-0.12, -0.32, -0.4) * aside
+		if _left_arm != null:
+			_left_arm.visible = u > 0.7
+		_pose_stab(u)
+	elif _stab_arm != null:
+		_stab_arm.visible = false
+
 	pos += _drift.pos + bob + Vector3(0.0, _land.pos.y, 0.0)
 	pos += Vector3(_kick_pos.pos.x, _kick_pos.pos.y, _kick_pos.pos.z)
 	rot += Vector3(_sway.pos.x, _sway.pos.y, _sway.pos.z) * 0.05
@@ -372,6 +385,26 @@ func stow() -> void:
 		_throw_arm.visible = false
 	if _vault_arm != null:
 		_vault_arm.visible = false
+	if _stab_arm != null:
+		_stab_arm.visible = false
+
+
+## The knife in the left hand, held as the right one holds it when it is drawn.
+## The cut has landed by the time it is seen, so it starts on the way across
+## from the left, and drops out of view. `u` runs 0 to 1.
+func _pose_stab(u: float) -> void:
+	if _stab_arm == null:
+		_stab_arm = GunBuilder.build(WeaponDB.get_def(WeaponDB.melee_id))
+		var arm := Node3D.new()
+		arm.position = RIGHT_REST
+		arm.rotation = RIGHT_TURN * Vector3(1.0, -1.0, 1.0)
+		_arm_mesh(arm, CharacterModel.sleeve_material(), 1.1, true)
+		_stab_arm.add_child(arm)
+		get_parent().add_child(_stab_arm)
+		_no_shadows(_stab_arm)
+	_stab_arm.visible = u < 0.7
+	_stab_arm.position = ReloadMotion.track(u, [0.0, Vector3(-0.27, -0.2, -0.5), 0.2, Vector3(0.05, -0.12, -0.64), 0.32, Vector3(0.08, -0.15, -0.6), 0.7, Vector3(-0.16, -0.6, -0.35)])
+	_stab_arm.rotation = ReloadMotion.track(u, [0.0, Vector3(0.2, 0.25, 0.1), 0.2, Vector3(0.14, -0.72, -0.3), 0.32, Vector3(0.14, -0.8, -0.3), 0.7, Vector3(0.3, -0.5, -0.2)])
 
 
 ## The hand planted on a ledge: it comes in from the left, takes the weight,
@@ -430,7 +463,7 @@ func _pose_hands(st: PlayerState) -> void:
 		_reload.rest()
 		_apply_hand()
 		var cycle := -1.0
-		if def.action != 0 and st.cooldown > 0.0 and st.ammo() > 0:
+		if def.action != 0 and st.cooldown > 0.0 and st.ammo() > 0 and st.equip_left <= 0.0:
 			var interval := def.shot_interval()
 			var span := minf(CYCLE_SECONDS[def.action] / interval, 0.95 - CYCLE_START)
 			cycle = (1.0 - st.cooldown / interval - CYCLE_START) / span

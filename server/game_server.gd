@@ -90,6 +90,7 @@ var phase_end_tick := 0
 ## True while the next round is waiting for everyone to load its map.
 var map_chosen := false
 var rng := RandomNumberGenerator.new()
+var spotting := Spotting.new()
 
 var _peer_pid: Dictionary = {} # ENet peer -> pid
 var _shots: Array = []
@@ -121,6 +122,7 @@ var _stats_time := 0
 
 func _ready() -> void:
 	rng.randomize()
+	spotting.server = self
 	WeaponDB.load_all()
 	if not MapDB.MAPS.has(map_name):
 		map_name = MapDB.DEFAULT
@@ -169,6 +171,7 @@ func _physics_process(_delta: float) -> void:
 		_step_projectiles()
 		_step_grenades()
 		_upkeep()
+		spotting.update()
 		if tick >= phase_end_tick or scores[0] >= score_limit or scores[1] >= score_limit:
 			_end_round()
 	else:
@@ -229,20 +232,22 @@ func _run_inputs(p: ServerPlayer) -> void:
 
 func _sim(p: ServerPlayer, cmd: InputCmd) -> void:
 	_shots.clear()
-	var use := (cmd.buttons & ~p.state.prev_buttons & InputCmd.USE) != 0
+	var pressed := cmd.buttons & ~p.state.prev_buttons
+	# How far in the past was this player seeing everyone else?
+	var lag := 0.0
+	if not p.is_bot and lag_compensation:
+		lag = clampf(tick - cmd.render_tick, 0.0, NetConfig.MAX_REWIND_TICKS)
 	PlayerSim.step(p.state, cmd, probe, DT, p.pid, _shots)
 	p.last_cmd = cmd
 	if p.state.alive and not drops.is_empty():
-		if use:
+		if pressed & InputCmd.USE != 0:
 			_swap(p)
 		_pick_up(p)
+	if p.state.alive and pressed & InputCmd.SPOT != 0:
+		spotting.spot(p, lag)
 	if not _shots.is_empty() and _shots[0].throw:
 		_throw(p, _shots[0])
 	elif not _shots.is_empty():
-		# How far in the past was this player seeing everyone else?
-		var lag := 0.0
-		if not p.is_bot and lag_compensation:
-			lag = clampf(tick - cmd.render_tick, 0.0, NetConfig.MAX_REWIND_TICKS)
 		var w := Protocol.writer(Protocol.S_SHOT)
 		w.put_u8(p.pid)
 		w.put_u8(_shots[0].weapon)
@@ -256,7 +261,8 @@ func _sim(p: ServerPlayer, cmd: InputCmd) -> void:
 			Protocol.put_dir(w, ev.dir)
 		total_shots += 1
 		_broadcast(w.data_array, false, p.peer)
-		_alert_bots(p, p.state.def().suppressed)
+		var used := WeaponDB.get_def(_shots[0].weapon, _shots[0].mods)
+		_alert_bots(p, used.suppressed or used.is_melee())
 	if p.state.alive and not p.state.on_floor and not map.panes.is_empty():
 		# Diving or vaulting through a window takes the glass with it.
 		for pane in probe.glass_around(p.state.pos):
@@ -265,8 +271,8 @@ func _sim(p: ServerPlayer, cmd: InputCmd) -> void:
 		_kill(p, null, 0, false)
 
 
-func _alert_bots(shooter: ServerPlayer, suppressed: bool) -> void:
-	var hear := HEAR_RANGE_SUPPRESSED if suppressed else HEAR_RANGE
+func _alert_bots(shooter: ServerPlayer, quiet: bool) -> void:
+	var hear := HEAR_RANGE_SUPPRESSED if quiet else HEAR_RANGE
 	for q: ServerPlayer in players.values():
 		if q.is_bot and q.team != shooter.team and q.state.alive:
 			if q.state.pos.distance_squared_to(shooter.state.pos) < hear * hear and rng.randf() < 0.25:
@@ -680,6 +686,7 @@ func _end_round() -> void:
 	projectiles.clear()
 	drops.clear()
 	grenades.clear()
+	spotting.clear()
 	var winner := Protocol.NO_PLAYER
 	if scores[0] != scores[1]:
 		winner = 0 if scores[0] > scores[1] else 1
@@ -849,6 +856,7 @@ func _switch_team(p: ServerPlayer, team: int) -> void:
 		_put_on_team(bot, p.team)
 	_put_on_team(p, team)
 	p.next_switch_tick = tick + SWITCH_TICKS
+	spotting.changed = true # other enemies now
 	total_switches += 1
 
 
@@ -1048,6 +1056,7 @@ func _on_hello(peer: int, r: StreamPeerBuffer) -> void:
 		w.put_u16(i)
 	transport.send(peer, w.data_array, true)
 	_votes_changed = true
+	spotting.changed = true
 	print("%s joined team %s" % [me.name, NetConfig.TEAM_NAMES[me.team]])
 
 
@@ -1252,9 +1261,9 @@ func _print_stats() -> void:
 		if p.state.alive:
 			alive += 1
 	var kbps := (transport.bytes_out - _stats_bytes) / secs / 1024.0
-	print("[t=%ds] players %d (%d human, %d alive)  score %d-%d  kills %d  shots %d  hits %d  deaths by gun %d, knife %d, grenade %d, fall %d  grenades thrown %d  ammo pickups %d  gun swaps %d  windows broken %d  team changes %d  refused %d  tick avg %d us, max %d us  out %.1f KB/s" % [
+	print("[t=%ds] players %d (%d human, %d alive)  score %d-%d  kills %d  shots %d  hits %d  deaths by gun %d, knife %d, grenade %d, fall %d  grenades thrown %d  ammo pickups %d  gun swaps %d  windows broken %d  spotted %d  team changes %d  refused %d  tick avg %d us, max %d us  out %.1f KB/s" % [
 		tick / TICK_RATE, players.size(), humans, alive, scores[0], scores[1], total_kills, total_shots, total_hits,
-		total_deaths_by[0], total_deaths_by[1], total_deaths_by[2], total_deaths_by[3], total_thrown, total_looted, total_swapped, total_panes, total_switches, total_refused,
+		total_deaths_by[0], total_deaths_by[1], total_deaths_by[2], total_deaths_by[3], total_thrown, total_looted, total_swapped, total_panes, spotting.total, total_switches, total_refused,
 		_tick_usec_sum / maxi(_tick_count, 1), _tick_usec_max, kbps])
 	_tick_usec_sum = 0
 	_tick_usec_max = 0

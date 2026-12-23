@@ -142,7 +142,9 @@ simulated lag both ways plus tick and snapshot timing.)
 
 A knife swing is a very short-lived bullet: it flies 2.3 m and is tested as a
 small bundle of rays instead of one, with the same rewind, so it lands on what
-was in front of you on your screen. From behind it does more.
+was in front of you on your screen. From behind it does more. With a gun in
+hand the same swing is one key, and a timer in the player's state
+(`stab_left`) keeps the hands busy until it is over.
 
 A grenade is owned by the server from the moment it leaves the hand
 (`shared/sim/grenade.gd`): it flies, bounces and rolls there, and the server
@@ -151,6 +153,19 @@ solid is in the way). Clients are told about the throw and run the same code
 to draw the flight, then show the blast where the server says it happened.
 The same goes for ammunition left by fallen players: the server keeps the
 piles and decides who took what.
+
+### Spotting
+
+The key is one more button in the command, and the server decides whom it
+marks (`server/spotting.gd`): enemies near the crosshair with nothing solid in
+between, standing where the player saw them, as for a shot. Four times a second
+it asks whether anybody on the other team still has each marked player on their
+screen, starting with whoever saw them last, so it is mostly one or two rays
+each. With 27 players marked all the time that came to 0.04 ms a tick. Whoever
+is out of view for five seconds is dropped. Everybody is sent the list of the
+enemies they see marked, and whether they are marked themselves (`S_SPOTTED`),
+each time one is added or dropped. Clients draw the marks where the snapshots
+say those players are.
 
 ### Glass
 
@@ -221,7 +236,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.20.1-3fa91c07`: the project version followed by a fingerprint of every
+`0.21.0-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu.
@@ -241,11 +256,11 @@ Every packet starts with a type byte (`shared/net/protocol.gd`).
 - **Input** (client to server, unreliable, 60/s): newest command number, a
   count, then that many 17-byte commands.
 - **Snapshot** (server to client, unreliable, 30/s): tick, last command
-  processed, round phase, scores, time left, your own full state (139 bytes),
+  processed, round phase, scores, time left, your own full state (143 bytes),
   then 29 bytes for each other player.
 - **Events** (reliable): shots, hits, hurt, deaths (with the ammunition left
   behind), ammunition taken, grenades thrown and going off, points awarded,
-  windows breaking, loadouts, joins, leaves, team changes, scores, round
+  windows breaking, who is spotted, loadouts, joins, leaves, team changes, scores, round
   changes.
 
 The time of day is never sent as it goes by. A client is told when it joins, and

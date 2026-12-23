@@ -11,8 +11,9 @@ const KEYS: Array = [
 	["Space", "Jump, vault or climb"], ["C", "Crouch, or slide from a sprint"],
 	["Z", "Lie down"], ["R", "Reload"],
 	["Left mouse", "Fire"], ["Right mouse", "Aim"],
-	["1  2", "Switch guns"], ["3", "Knife"],
-	["G", "Grenade"], ["E", "Swap for a gun on the ground"],
+	["1  2  3", "Primary, sidearm, knife"], ["Wheel", "Next or previous weapon"],
+	["F", "Quick knife, gun in hand"], ["G", "Grenade"],
+	["Q", "Spot enemies in view"], ["E", "Swap for a gun on the ground"],
 	["Tab", "Scores"], ["F3", "Stats bar"],
 	["Esc", "Menu"], ["F11", "Full screen"],
 ]

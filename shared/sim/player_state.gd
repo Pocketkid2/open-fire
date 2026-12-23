@@ -18,7 +18,7 @@ const MAX_HEALTH := 100
 ## `slot` 2 is the melee weapon, which everyone carries and which has no ammunition.
 const SLOT_MELEE := 2
 
-static var _f32 := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+static var _f32 := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 
 # --- movement
 var pos := Vector3.ZERO ## feet position
@@ -70,6 +70,8 @@ var grenades := 0
 ## Counts down through a throw. The grenade leaves the hand part-way, and
 ## nothing else can be done with the hands until it reaches zero.
 var throw_left := 0.0
+## The same for a swing of the knife while a gun is in the other hand.
+var stab_left := 0.0
 
 # --- server-authoritative, never predicted
 var health := MAX_HEALTH
@@ -153,6 +155,11 @@ func hull() -> int:
 	return MoveProbe.CROUCH if crouched else MoveProbe.STAND
 
 
+## In the middle of a throw or a quick swing: the hands can do nothing else.
+func hands_full() -> bool:
+	return throw_left > 0.0 or stab_left > 0.0
+
+
 ## Down on the ground and settled, not on the way there.
 func lying() -> bool:
 	return prone and crouch_t >= 2.0
@@ -221,6 +228,7 @@ func copy_from(o: PlayerState) -> void:
 	burst_left = o.burst_left
 	grenades = o.grenades
 	throw_left = o.throw_left
+	stab_left = o.stab_left
 	health = o.health
 	alive = o.alive
 	spawn_count = o.spawn_count
@@ -247,6 +255,7 @@ func snap_floats() -> void:
 	_f32[13] = vault_in
 	_f32[14] = vault_out
 	_f32[15] = lie_tilt
+	_f32[16] = stab_left
 	yaw = _f32[0]
 	pitch = _f32[1]
 	crouch_t = _f32[2]
@@ -263,6 +272,7 @@ func snap_floats() -> void:
 	vault_in = _f32[13]
 	vault_out = _f32[14]
 	lie_tilt = _f32[15]
+	stab_left = _f32[16]
 
 
 func clone() -> PlayerState:
@@ -307,6 +317,7 @@ func write(w: StreamPeerBuffer) -> void:
 	w.put_u8(burst_left)
 	w.put_u8(grenades)
 	w.put_float(throw_left)
+	w.put_float(stab_left)
 	w.put_u8(clampi(health, 0, 255))
 	w.put_u8(spawn_count)
 
@@ -353,6 +364,7 @@ func read(r: StreamPeerBuffer) -> void:
 	burst_left = r.get_u8()
 	grenades = r.get_u8()
 	throw_left = r.get_float()
+	stab_left = r.get_float()
 	health = r.get_u8()
 	spawn_count = r.get_u8()
 
@@ -376,6 +388,8 @@ func mispredicted(server: PlayerState) -> bool:
 	if wpn_a != server.wpn_a or wpn_b != server.wpn_b or mods_a != server.mods_a or mods_b != server.mods_b:
 		return true
 	if grenades != server.grenades or absf(throw_left - server.throw_left) > 0.004:
+		return true
+	if absf(stab_left - server.stab_left) > 0.004:
 		return true
 	if burst_left != server.burst_left:
 		return true

@@ -46,6 +46,7 @@ func _run() -> void:
 	_test_cicada()
 	_test_ammo_drops()
 	_test_melee()
+	_test_quick_knife()
 	_test_grenades()
 	_test_tracers()
 	_test_bot_trigger()
@@ -53,6 +54,7 @@ func _run() -> void:
 	_test_bot_looking()
 	_test_server_rules()
 	_test_teams()
+	_test_spotting()
 	_test_spawning()
 	_test_name_tags()
 	_test_stats_bar()
@@ -77,6 +79,7 @@ func _run() -> void:
 	_test_crouch_headroom()
 	await _test_prone()
 	_test_stance_keys()
+	_test_wheel()
 	_test_determinism()
 	_test_serialization()
 	_test_navigation()
@@ -1168,6 +1171,55 @@ func _test_melee() -> void:
 	c = make_cmd(st, 0, 0, InputCmd.SLOT_A)
 	PlayerSim.step(st, c, _probe, DT, 0, shots)
 	check(st.slot == 0, "and back to the primary")
+
+
+## One key swings the knife without putting the gun away.
+func _test_quick_knife() -> void:
+	print("quick knife")
+	const F := InputCmd.MELEE
+	var knife := WeaponDB.get_def(WeaponDB.melee_id)
+	var st := make_state(Vector3(-46, 0, 0))
+	var shots: Array = []
+	var before := [st.slot, st.ammo_a, st.reserve_a, st.weapon_id()]
+	run(st, 1, 0, 0, F, shots)
+	check(shots.size() == 1 and shots[0].weapon == knife.id and shots[0].dir.angle_to(DetRng.cone(st.yaw, st.pitch, 0.0, 0)) < 0.001, "the swing lands the moment the key goes down")
+	check([st.slot, st.ammo_a, st.reserve_a, st.weapon_id()] == before and st.hands_full(), "the gun and its rounds stay as they are")
+	shots.clear()
+	run(st, 30, 0, 0, F | InputCmd.FIRE | InputCmd.AIM, shots)
+	check(shots.is_empty() and st.aim_t == 0.0, "for a while there is no firing, aiming or swinging again")
+	run(st, 1, 0, 0, InputCmd.SLOT_B)
+	run(st, 1, 0, 0, InputCmd.GRENADE)
+	check(st.slot == 0 and st.throw_left == 0.0, "no other gun and no grenade either")
+	run(st, 15, 0, 0, InputCmd.FIRE, shots)
+	check(not st.hands_full() and shots.size() >= 1 and shots[0].weapon == st.weapon_id(), "then the gun fires again")
+
+	st = make_state(Vector3(-46, 0, 0))
+	st.ammo_a = 3
+	run(st, 10, 0, 0, InputCmd.RELOAD)
+	var reloading := st.reload_left > 0.0
+	run(st, 1, 0, 0, F)
+	check(reloading and st.reload_left == 0.0 and st.ammo_a == 3, "it breaks off a reload")
+	st = make_state(Vector3(-46, 0, 0))
+	run(st, 5, 0, 0, InputCmd.GRENADE)
+	shots.clear()
+	run(st, 1, 0, 0, F, shots)
+	check(shots.is_empty(), "it waits for a throw to finish")
+
+	# With the knife already out the key is a trigger like the other one.
+	st = make_state(Vector3(-46, 0, 0))
+	run(st, 1, 0, 0, InputCmd.SLOT_C)
+	run(st, 20)
+	shots.clear()
+	run(st, 1, 0, 0, F, shots)
+	check(shots.size() == 1 and st.stab_left == 0.0, "with the knife drawn it swings that")
+	# Two cuts kill, so no trick with the keys may bring them close together.
+	run(st, 1, 0, 0, InputCmd.SLOT_A)
+	run(st, 1, 0, 0, F, shots)
+	check(shots.size() == 1, "a swing, a change of weapon and a quick swing do not land together")
+	run(st, 60)
+	run(st, 1, 0, 0, InputCmd.SLOT_B)
+	run(st, 1, 0, 0, F, shots)
+	check(shots.size() == 2, "but one gun may still be on its way up when the key is pressed")
 
 
 func _test_grenades() -> void:
@@ -2308,8 +2360,145 @@ func _test_teams() -> void:
 	srv.free()
 
 
+## Marking enemies for the team, on a real GameServer driven by hand.
+func _test_spotting() -> void:
+	print("spotting")
+	var srv := GameServer.new()
+	srv.port = 27933
+	srv.fill = 0
+	root.add_child(srv)
+	srv.set_physics_process(false)
+	srv.tick = 1000
+	var spots := srv.spotting
+	var a := srv._add_player("A", true, 0)
+	var b := srv._add_player("B", true, 0)
+	var mate := srv._add_player("Mate", true, 0)
+	var other := srv._add_player("Other", true, 0)
+	check(a.team == mate.team and b.team == other.team and a.team != b.team, "two against two")
+	var east := -PI * 0.5 # facing +X
+	var put := func(p: ServerPlayer, pos: Vector3, yaw: float) -> void:
+		PlayerSim.spawn(p.state, pos, yaw, WeaponDB.primaries[0], WeaponDB.sidearms[0])
+		p.state.equip_left = 0.0
+		p.record(srv.tick)
+	var pass_time := func(ticks: int) -> void:
+		for i in ticks:
+			srv.tick += 1
+			spots.update()
+	# What somebody is told: whether they are marked, and whom they see marked.
+	var told := func(p: ServerPlayer) -> Array:
+		var r := Protocol.reader(spots.news_for(p))
+		var out: Array = [r.get_u8() == Protocol.S_SPOTTED and r.get_u8() == 1]
+		for i in r.get_u8():
+			out.append(r.get_u8())
+		return out
+	# An open lane the length of the map, and a corner behind walls.
+	var here := Vector3(-46, 0, 30)
+	var there := Vector3(-26, 0, 30)
+	var hidden := Vector3(-20, 0, 0)
+	put.call(a, here, east)
+	put.call(mate, Vector3(-46, 0, 0), -east) # looking at a wall
+	put.call(b, there, -east)
+	put.call(other, hidden, east)
+
+	srv._sim(a, make_cmd(a.state, 0, 0, InputCmd.SPOT))
+	check(spots.has(b.pid) and spots.total == 1, "the key spots the enemy under the crosshair")
+	check(not spots.has(other.pid) and not spots.has(mate.pid), "but not one behind a wall, nor a team mate")
+	check(told.call(a) == [false, b.pid] and told.call(mate) == [false, b.pid], "the whole team sees them marked")
+	check(told.call(b) == [true] and told.call(other) == [false], "they are told, and their team is shown nothing")
+
+	# --- how close to the crosshair
+	var aside := func(degrees: float, aim: float) -> bool:
+		spots.clear()
+		put.call(a, here, east + deg_to_rad(degrees))
+		a.state.aim_t = aim
+		spots.spot(a, 0.0)
+		return spots.has(b.pid)
+	check(aside.call(7.5, 0.0) and aside.call(-7.5, 0.0) and not aside.call(12.0, 0.0), "20 m away, 7.5 degrees off the crosshair counts and 12 does not")
+	check(aside.call(3.0, 1.0) and not aside.call(7.5, 1.0), "zoomed in it takes more care")
+	check(not aside.call(180.0, 0.0), "nobody is spotted behind you")
+	put.call(b, hidden, east)
+	b._h_pos[(srv.tick - 6) % ServerPlayer.H] = there
+	b._h_pos[(srv.tick - 5) % ServerPlayer.H] = there
+	for t in [srv.tick - 6, srv.tick - 5]:
+		b._h_tick[t % ServerPlayer.H] = t
+		b._h_alive[t % ServerPlayer.H] = 1
+		b._h_spawn[t % ServerPlayer.H] = b.state.spawn_count
+	spots.clear()
+	put.call(a, here, east)
+	spots.spot(a, 0.0)
+	var now := spots.has(b.pid)
+	spots.spot(a, 5.5)
+	check(not now and spots.has(b.pid), "what counts is what the player saw, however late their picture is")
+
+	# --- how long it lasts
+	put.call(b, there, -east)
+	pass_time.call(20 * 60)
+	check(spots.has(b.pid), "it lasts while anybody on the team has them in view")
+	a.state.yaw = -east
+	mate.state.pos = here + Vector3(0.0, 0.0, 2.0)
+	mate.state.yaw = east
+	pass_time.call(20 * 60)
+	check(spots.has(b.pid), "also when somebody else takes over watching")
+	b.state.pos = hidden
+	pass_time.call(4 * 60)
+	check(spots.has(b.pid), "4 seconds after they got out of sight they are still marked")
+	pass_time.call(75)
+	check(not spots.has(b.pid) and told.call(b) == [false] and told.call(a) == [false], "after 5 they are not")
+
+	# --- what ends it at once
+	var again := func() -> void:
+		put.call(a, here, east)
+		put.call(b, there, -east)
+		spots.spot(a, 0.0)
+	again.call()
+	b.state.alive = false
+	pass_time.call(1)
+	check(not spots.has(b.pid), "dying ends it")
+	again.call()
+	var was := spots.has(b.pid)
+	spots.clear()
+	check(was and not spots.has(b.pid), "so does the end of the round")
+	again.call()
+	srv._put_on_team(b, a.team)
+	pass_time.call(1)
+	check(not spots.has(b.pid) and told.call(a) == [false], "and changing sides")
+	srv._put_on_team(b, 1 - a.team)
+	again.call()
+	srv._remove_player(b)
+	pass_time.call(1)
+	check(not spots.has(b.pid), "and leaving")
+	b = srv._add_player("B", true, 0, 1 - a.team)
+	# Holding the key down does it once.
+	put.call(a, here, east)
+	put.call(b, there, -east)
+	srv._sim(a, make_cmd(a.state, 0, 0, InputCmd.SPOT))
+	was = spots.has(b.pid)
+	spots.clear()
+	srv._sim(a, make_cmd(a.state, 0, 0, InputCmd.SPOT))
+	check(was and not spots.has(b.pid), "each press spots once")
+
+	# --- a quick swing on the server
+	put.call(a, Vector3(-46, 0, 30), east)
+	put.call(b, Vector3(-44.5, 0, 30), -east)
+	b.protect_until = 0
+	a.protect_until = 0
+	srv._sim(a, make_cmd(a.state, 0, 0, InputCmd.MELEE))
+	srv._step_projectiles()
+	srv._step_projectiles()
+	var knife := WeaponDB.get_def(WeaponDB.melee_id)
+	check(b.state.health == PlayerState.MAX_HEALTH - roundi(knife.damage_near) and a.state.slot == 0, "a quick swing with a gun in hand cuts like the knife (health %d)" % b.state.health)
+	srv.queue_free()
+
+
 func _test_name_tags() -> void:
 	print("name tags")
+	# What the client makes of the server's list.
+	var client := GameClient.new()
+	client._on_packet(1, PackedByteArray([Protocol.S_SPOTTED, 1, 2, 4, 9]))
+	check(client.exposed and client.spotted.keys() == [4, 9], "the client knows it is spotted, and which enemies are")
+	client._on_packet(1, PackedByteArray([Protocol.S_SPOTTED, 0, 1, 9]))
+	check(not client.exposed and client.spotted.keys() == [9], "and each list takes the place of the last")
+	client.free()
 	check(NameTags.blend(10.0) == Vector2(1, 0), "a teammate 10 m away has a name")
 	check(NameTags.blend(60.0) == Vector2(0, 1), "one 60 m away has a dot")
 	var mid := NameTags.blend((NameTags.NAME_FADE + NameTags.NAME_GONE) * 0.5)
@@ -2865,6 +3054,31 @@ func _test_stance_keys() -> void:
 	Settings.prone_toggle = was[1]
 
 
+func _test_wheel() -> void:
+	print("scroll wheel")
+	ClientInput.setup_actions()
+	var turn := func(from: int, wheel: int, times := 1) -> int:
+		var input := ClientInput.new()
+		input.enabled = true
+		input.slot = from
+		input._wheel_msec = -1000
+		for i in times:
+			var ev := InputEventMouseButton.new()
+			ev.button_index = wheel
+			ev.pressed = true
+			input._unhandled_input(ev)
+		var got := input.sample(1, 0.0).buttons
+		var after := input.sample(2, 0.0).buttons
+		input.free()
+		return got if after == 0 else -1
+	const DOWN := MOUSE_BUTTON_WHEEL_DOWN
+	const UP := MOUSE_BUTTON_WHEEL_UP
+	const SLOTS := [InputCmd.SLOT_A, InputCmd.SLOT_B, InputCmd.SLOT_C]
+	check([turn.call(0, DOWN), turn.call(1, DOWN), turn.call(2, DOWN)] == [SLOTS[1], SLOTS[2], SLOTS[0]], "down goes primary, sidearm, knife and round again, one tick each")
+	check([turn.call(0, UP), turn.call(1, UP), turn.call(2, UP)] == [SLOTS[2], SLOTS[0], SLOTS[1]], "up goes the other way")
+	check(turn.call(0, DOWN, 12) == SLOTS[1], "a burst from a smooth wheel is one step")
+
+
 func _test_determinism() -> void:
 	print("determinism")
 	var script: Array = []
@@ -2887,6 +3101,8 @@ func _test_determinism() -> void:
 				buttons |= InputCmd.JUMP
 			if rng.randf() < 0.3:
 				buttons |= InputCmd.FIRE
+			if rng.randf() < 0.15:
+				buttons |= InputCmd.MELEE
 			fwd = [127, 127, 127, 0, -127][rng.randi() % 5]
 			strafe = [0, 0, 127, -127][rng.randi() % 4]
 		yaw += rng.randf_range(-0.03, 0.03)
@@ -2938,6 +3154,7 @@ func _test_serialization() -> void:
 	check(not back.mispredicted(st), "player state survives the wire (%d bytes)" % w.data_array.size())
 	st.grenades = 1
 	st.throw_left = 0.25
+	st.stab_left = 0.4
 	st.slot = PlayerState.SLOT_MELEE
 	st.snap_floats()
 	w = StreamPeerBuffer.new()
@@ -2945,8 +3162,8 @@ func _test_serialization() -> void:
 	r = StreamPeerBuffer.new()
 	r.data_array = w.data_array
 	back.read(r)
-	check(back.grenades == 1 and back.throw_left == st.throw_left and back.slot == PlayerState.SLOT_MELEE and not back.mispredicted(st),
-			"grenade count, throw timer and the melee slot survive the wire")
+	check(back.grenades == 1 and back.throw_left == st.throw_left and back.stab_left == st.stab_left and back.slot == PlayerState.SLOT_MELEE and not back.mispredicted(st),
+			"grenade count, throw and swing timers and the melee slot survive the wire")
 	st.prone = true
 	st.crouched = true
 	st.crouch_t = 1.6

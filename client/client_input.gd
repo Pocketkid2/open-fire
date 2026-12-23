@@ -5,6 +5,9 @@ extends Node
 ## never waiting for a tick, so aiming has no added latency.
 
 const DEG_PER_COUNT := 0.022 ## degrees per mouse count at sensitivity 1
+## The wheel changes weapons at most once in this many milliseconds: a smooth one
+## reports a single flick as many small turns.
+const WHEEL_GAP := 90
 const PITCH_LIMIT := PlayerMotor.PITCH_LIMIT
 
 var yaw := 0.0
@@ -27,6 +30,11 @@ var autopilot: Autopilot
 ## getting up.
 var _crouch_on := false
 var _prone_on := false
+## The weapon in hand, 0 to 2, for the scroll wheel to go on from, and which way
+## it was turned since the last tick: 1 to the next, -1 to the one before.
+var slot := 0
+var _wheel := 0
+var _wheel_msec := 0
 
 var _rng := RandomNumberGenerator.new()
 
@@ -47,6 +55,8 @@ static func setup_actions() -> void:
 		"slot_c": [KEY_3],
 		"grenade": [KEY_G],
 		"use": [KEY_E],
+		"spot": [KEY_Q],
+		"melee": [KEY_F],
 		"scoreboard": [KEY_TAB],
 		"stats_bar": [KEY_F3],
 	}
@@ -77,6 +87,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		yaw = wrapf(yaw - d.x * k, -PI, PI)
 		pitch = clampf(pitch - d.y * k, -PITCH_LIMIT, PITCH_LIMIT)
 		sway_accum += d
+	var turn := event as InputEventMouseButton
+	if turn != null and turn.pressed and turn.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		var now := Time.get_ticks_msec()
+		if now - _wheel_msec >= WHEEL_GAP:
+			_wheel = 1 if turn.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1
+			_wheel_msec = now
 
 
 func _process(delta: float) -> void:
@@ -176,6 +192,12 @@ func sample(seq: int, render_tick: float) -> InputCmd:
 			b |= InputCmd.GRENADE
 		if Input.is_action_pressed("use"):
 			b |= InputCmd.USE
+		if Input.is_action_pressed("spot"):
+			b |= InputCmd.SPOT
+		if Input.is_action_pressed("melee"):
+			b |= InputCmd.MELEE
+		if _wheel != 0:
+			b |= [InputCmd.SLOT_A, InputCmd.SLOT_B, InputCmd.SLOT_C][posmod(slot + _wheel, 3)]
 		var held := 0
 		var pressed := 0
 		for key: Array in [["crouch", InputCmd.CROUCH], ["prone", InputCmd.PRONE], ["jump", InputCmd.JUMP], ["sprint", InputCmd.SPRINT]]:
@@ -184,6 +206,7 @@ func sample(seq: int, render_tick: float) -> InputCmd:
 		cmd.buttons = b | stance(held, pressed)
 	else:
 		cmd.buttons = stance(0, 0) # in a menu, stay down
+	_wheel = 0
 	cmd.yaw = view_yaw()
 	cmd.pitch = view_pitch()
 	cmd.quantize()
