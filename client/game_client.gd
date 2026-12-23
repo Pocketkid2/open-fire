@@ -75,6 +75,7 @@ var input: ClientInput
 var view: ViewRig
 var hud: Hud
 var tags: NameTags
+var tracker: BallisticsTracker
 var fx: Fx
 var sfx: Sfx
 
@@ -345,6 +346,7 @@ func _process(delta: float) -> void:
 	if view:
 		view.update(delta, Engine.get_physics_interpolation_fraction())
 		tags.update()
+		tracker.update()
 	if hud:
 		hud.update(delta)
 
@@ -370,10 +372,21 @@ func _unhandled_input(event: InputEvent) -> void:
 			_on_resume()
 		else:
 			ask_spawn()
+	elif not hud.paused and _six_and_nine(event):
+		BallisticsTracker.on = not BallisticsTracker.on
+		hud.note("Ballistics tracker on" if BallisticsTracker.on else "Ballistics tracker off")
 	elif event is InputEventMouseButton and event.pressed and not hud.paused and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		# Clicking the window takes the mouse back (browsers and some window
 		# managers release it on their own).
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Whether this is one of the two keys going down while the other is held.
+func _six_and_nine(event: InputEvent) -> bool:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo:
+		return false
+	return key.physical_keycode == KEY_6 and Input.is_physical_key_pressed(KEY_9) 			or key.physical_keycode == KEY_9 and Input.is_physical_key_pressed(KEY_6)
 
 
 ## The big button in the pause menu: back to the game, and into it when we are
@@ -872,6 +885,9 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 		tags = NameTags.new()
 		tags.client = self
 		add_child(tags)
+		tracker = BallisticsTracker.new()
+		tracker.client = self
+		add_child(tracker)
 		hud = Hud.new()
 		hud.client = self
 		hud.resume_requested.connect(_on_resume)

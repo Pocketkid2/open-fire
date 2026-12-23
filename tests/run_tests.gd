@@ -850,6 +850,42 @@ func _test_ballistics() -> void:
 	check(zone.call(0.0) != Hitbox.ZONE_HEAD, "aimed dead on, the bullet passes under the head")
 	check(zone.call(def.drop_at(100.0)) == Hitbox.ZONE_HEAD, "held over by the drop, it hits the head")
 	check(WeaponDB.get_def(WeaponDB.melee_id).bullet_gravity == 0.0, "a knife swing does not fall")
+	_test_tracker(guns)
+
+
+## The ballistics tracker's ring: a shot at it, with any gun, at any distance,
+## up or down a slope and at somebody running or in the air, is a headshot.
+func _test_tracker(guns: Array) -> void:
+	var eye := Vector3(3.0, 50.0, -2.0)
+	var shots := 0
+	var heads := 0
+	var worst := 0.0
+	for id: int in guns:
+		var def := WeaponDB.get_def(id)
+		for metres: float in [6.0, 25.0, 60.0, 110.0, 180.0]:
+			for vel: Vector3 in [Vector3.ZERO, Vector3(8.0, 0.0, 0.0), Vector3(-3.5, 0.0, 3.5), Vector3(5.0, 4.0, 0.0)]:
+				for up: float in [-0.3, 0.0, 0.25]:
+					var falling := vel.y != 0.0
+					var head := eye + Vector3(sin(metres), 0.0, cos(metres)) * metres + Vector3(0.0, metres * up, 0.0)
+					var ev := ShotEvent.new()
+					ev.origin = eye
+					ev.dir = (BallisticsTracker.aim_point(def, eye, head, vel, falling) - eye).normalized()
+					ev.weapon = id
+					var b := Projectile.from_shot(ev, 0, 0, 0.0)
+					var hit := -1
+					for i in 150:
+						b.advance(DT)
+						# Where they are as this tick's stretch of the flight is tested.
+						var t := (i + 1) * DT
+						var there := head + vel * t - Vector3(0.0, 0.5 * PlayerMotor.GRAVITY * t * t if falling else 0.0, 0.0)
+						if Hitbox.test(there - Vector3(0.0, Hitbox.head_y(0.0), 0.0), 0.0, b.seg_from, b.seg_to) >= 0.0:
+							hit = Hitbox.hit_zone
+							break
+					shots += 1
+					heads += int(hit == Hitbox.ZONE_HEAD)
+					worst = maxf(worst, BallisticsTracker.aim_point(def, eye, head, vel, falling).distance_to(head))
+	check(heads == shots, "a shot at the tracker's ring is a headshot: %d of %d, held off by up to %.1f m" % [heads, shots, worst])
+	check(not BallisticsTracker.on, "and the tracker is off until somebody turns it on")
 
 
 ## Bullets to the torso it takes to bring a full-health player down from `metres` away.

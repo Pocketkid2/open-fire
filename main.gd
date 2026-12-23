@@ -645,6 +645,22 @@ func _selftest_input() -> void:
 	print("SELFTEST spot_wait=", pointed)
 	ok = ok and pointed[0] > 50 and pointed[1] > 30 and pointed[1] < pointed[0] - 10
 
+	# 6 and 9 together, either one first, turn the ballistics tracker on and off.
+	var tracker: Array[bool] = []
+	for pair: Array in [[KEY_6, KEY_9], [KEY_9, KEY_6]]:
+		for pressed: bool in [true, false]:
+			for code: Key in pair:
+				var k := InputEventKey.new()
+				k.physical_keycode = code
+				k.pressed = pressed
+				Input.parse_input_event(k)
+				for i in 3:
+					await get_tree().process_frame
+				if pressed:
+					tracker.append(BallisticsTracker.on)
+	print("SELFTEST tracker=", tracker)
+	ok = ok and tracker == [false, true, true, false]
+
 	# The wheel: on to the knife, round to the primary, and back twice.
 	var slots: Array[int] = []
 	for button: MouseButton in [MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_UP]:
