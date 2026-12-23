@@ -1576,6 +1576,25 @@ func _test_grenade_kinds() -> void:
 		g.step(_probe, DT)
 		ticks += 1
 	check(ticks < 80 and g.pos.y < 0.2 and g.pos.x > -44.0, "an impact grenade goes off where it first comes down (after %.2f s, %.1f m off)" % [ticks * DT, g.pos.x + 46.0])
+	g = _thrown("Molotov", Vector3(-46, 1.6, 0), Vector3(1, 0, 0))
+	ticks = 0
+	while g.fuse > 0 and ticks < 400:
+		g.step(_probe, DT)
+		ticks += 1
+	check(ticks < 80 and g.pos.y < 0.2 and g.pos.x > -44.0, "so does a Molotov (after %.2f s, %.1f m off)" % [ticks * DT, g.pos.x + 46.0])
+	g = _thrown("Incendiary Grenade", Vector3(-46, 1.6, 0), Vector3(1, 0, 0))
+	ticks = 0
+	var hits := 0
+	while g.fuse > 0 and ticks < 400:
+		g.step(_probe, DT)
+		ticks += 1
+		hits += int(g.bounced > 1.0)
+	var burner := WeaponDB.get_def(WeaponDB.find("Incendiary Grenade"))
+	var bottle := WeaponDB.get_def(WeaponDB.find("Molotov"))
+	check(hits >= 2 and ticks == burner.fuse_ticks(), "an incendiary grenade bounces, %d times, and goes off after %.1f s" % [hits, ticks * DT])
+	check(near(pow(burner.range_far / bottle.range_far, 2.0), 1.25, 0.01) and burner.lasts == 10.0, "it covers a quarter more floor than a Molotov, for %.0f s" % burner.lasts)
+	check(not bottle.has_fuse() and bottle.reserve == WeaponDB.get_def(WeaponDB.grenade_id).reserve and bottle.damage_near < burner.damage_near, "of which there are as many as frags, and which burn a little less")
+
 	g = _thrown("Sticky Charge", Vector3(-49.0, 1.6, 0), Vector3(-1, 0, 0))
 	for i in 60:
 		g.step(_probe, DT)
@@ -1593,6 +1612,15 @@ func _test_grenade_kinds() -> void:
 			g.step(_probe, DT)
 			hops[n][0] += int(g.bounced > 1.0)
 			hops[n][1] += Vector2(g.pos.x - was.x, g.pos.z - was.z).length()
+	var aloft := 0
+	for up in range(0, 90, 10):
+		g = _thrown("Smoke Grenade", Vector3(-46, 1.6, 0), Vector3(cos(deg_to_rad(up)), sin(deg_to_rad(up)), 0))
+		var landed := false
+		while g.fuse > 0:
+			g.step(_probe, DT)
+			landed = landed or g.bounced > 0.0
+		aloft += int(not landed)
+	check(aloft == 0, "however high it is thrown, a smoke grenade comes down before it goes off")
 	var mini := WeaponDB.get_def(WeaponDB.find("Mini Grenade"))
 	var frag := WeaponDB.get_def(WeaponDB.grenade_id)
 	check(hops["Mini Grenade"][1] > hops["Frag Grenade"][1] + 5.0 and mini.bounce > frag.bounce, "a mini grenade bounces further than a frag (%.0f m against %.0f, %d bounces against %d)" % [hops["Mini Grenade"][1], hops["Frag Grenade"][1], hops["Mini Grenade"][0], hops["Frag Grenade"][0]])
@@ -1662,7 +1690,23 @@ func _test_zones() -> void:
 	# Fire.
 	var f := Zone.left_by(fire_id, at, _probe, 0, 0)
 	f.age = 90
-	check(f.burns(Vector3(-38, 0, 2)) and f.burns(Vector3(-35.6, 0, 2)) and not f.burns(Vector3(-33.6, 0, 2)), "a fire burns whoever stands in it, up to about %.1f m out" % WeaponDB.get_def(fire_id).range_far)
+	var wide := WeaponDB.get_def(fire_id).range_far
+	check(f.burns(Vector3(-38, 0, 2)) and f.burns(Vector3(-38 + wide * 0.75, 0, 2)) and not f.burns(Vector3(-38 + wide * 1.25, 0, 2)), "a fire burns whoever stands in it, up to about %.1f m out" % wide)
+	var cold := 0
+	var hot := {}
+	for id: int in [fire_id, WeaponDB.find("Molotov")]:
+		var pool := Zone.left_by(id, at, _probe, 0, 0)
+		pool.age = 90
+		var reach := WeaponDB.get_def(id).range_far
+		hot[id] = 0.0
+		for i in 101:
+			for j in 101:
+				var off := Vector3(i - 50, 0, j - 50) * 0.1
+				var burning := pool.burns(Vector3(-38, 0, 2) + off)
+				hot[id] += 0.01 if burning else 0.0
+				cold += int(not burning and off.length() < reach * 0.95)
+	check(cold == 0, "there is nowhere to stand in the middle of one")
+	check(near(hot[fire_id] / hot[WeaponDB.find("Molotov")], 1.25, 0.03), "an incendiary's covers %.0f m², a Molotov's %.0f" % [hot[fire_id], hot[WeaponDB.find("Molotov")]])
 	check(not f.burns(Vector3(-38, 1.6, 2)), "but not somebody jumping over it")
 	var high := Zone.left_by(fire_id, Vector3(-38, 3.0, 2), _probe, 0, 0)
 	check(high.spots.size() == f.spots.size() and near(high.spots[0].y, 0.0, 0.02), "one that bursts in the air falls to the floor")
@@ -1789,7 +1833,7 @@ func _test_grenade_effects() -> void:
 	put.call(a, Vector3(-46, 0, 2), EAST)
 	put.call(b, Vector3(-36, 0, 2), -EAST)
 	var before: bool = sees.call()
-	throw.call("Smoke Grenade", Vector3(-41, 0.3, 2), Vector3(0, -1, 0), 120)
+	throw.call("Smoke Grenade", Vector3(-41, 0.3, 2), Vector3(0, -1, 0), 200)
 	burn.call(60)
 	check(before and not sees.call() and srv.probe.zones.size() == 1, "smoke hides an enemy")
 	srv.spotting.spot(a, 0.0)
@@ -1805,7 +1849,10 @@ func _test_grenade_effects() -> void:
 	put.call(a, Vector3(-37, 0, 2), EAST)
 	a.kills = 0
 	throw.call("Incendiary Grenade", Vector3(-38, 0.6, 3.0), Vector3(0, -1, 0), 20)
-	check(srv.probe.zones.size() == 1 and not srv.probe.zones[0].smoke, "an incendiary grenade bursts at once")
+	check(srv.probe.zones.is_empty(), "an incendiary grenade does not burst on the ground")
+	srv.grenades.clear()
+	throw.call("Molotov", Vector3(-38, 0.6, 3.0), Vector3(0, -1, 0), 20)
+	check(srv.probe.zones.size() == 1 and not srv.probe.zones[0].smoke, "a Molotov does, at once")
 	burn.call(120)
 	check(b.state.health < 90 and b.state.alive and mate.state.health == PlayerState.MAX_HEALTH, "two seconds in the fire cost an enemy %d, a team mate nothing" % (PlayerState.MAX_HEALTH - b.state.health))
 	check(a.state.health == b.state.health, "and whoever lit it as much as the enemy")
@@ -3816,7 +3863,7 @@ func _test_wheel() -> void:
 	print("scroll wheel")
 	ClientInput.setup_actions()
 	var was := Settings.wheel_slots
-	check(was == 3, "to begin with it goes through the guns and the melee weapon")
+	check(was == 2, "to begin with it goes between the two guns")
 	var turn := func(from: int, wheel: int, times := 1, grenade := true) -> int:
 		var input := ClientInput.new()
 		input.enabled = true
@@ -3835,13 +3882,14 @@ func _test_wheel() -> void:
 	const DOWN := MOUSE_BUTTON_WHEEL_DOWN
 	const UP := MOUSE_BUTTON_WHEEL_UP
 	const SLOTS := [InputCmd.SLOT_A, InputCmd.SLOT_B, InputCmd.SLOT_C, InputCmd.SLOT_D]
-	check([turn.call(0, DOWN), turn.call(1, DOWN), turn.call(2, DOWN)] == [SLOTS[1], SLOTS[2], SLOTS[0]], "down goes primary, sidearm, knife and round again, one tick each")
-	check([turn.call(0, UP), turn.call(1, UP), turn.call(2, UP)] == [SLOTS[2], SLOTS[0], SLOTS[1]], "up goes the other way")
-	check(turn.call(0, DOWN, 12) == SLOTS[1], "a burst from a smooth wheel is one step")
-	check([turn.call(3, DOWN), turn.call(3, UP)] == [SLOTS[0], SLOTS[2]], "with a grenade in hand it goes on to either end")
 	Settings.wheel_slots = 2
-	check([turn.call(0, DOWN), turn.call(1, DOWN), turn.call(0, UP), turn.call(1, UP)] == [SLOTS[1], SLOTS[0], SLOTS[1], SLOTS[0]], "set to guns it goes between those two")
+	check([turn.call(0, DOWN), turn.call(1, DOWN), turn.call(0, UP), turn.call(1, UP)] == [SLOTS[1], SLOTS[0], SLOTS[1], SLOTS[0]], "never to the knife, one tick each")
 	check([turn.call(2, DOWN), turn.call(2, UP), turn.call(3, DOWN), turn.call(3, UP)] == [SLOTS[0], SLOTS[1], SLOTS[0], SLOTS[1]], "and back to them from anything else")
+	check(turn.call(0, DOWN, 12) == SLOTS[1], "a burst from a smooth wheel is one step")
+	Settings.wheel_slots = 3
+	check([turn.call(0, DOWN), turn.call(1, DOWN), turn.call(2, DOWN)] == [SLOTS[1], SLOTS[2], SLOTS[0]], "set to stop at the knife as well, down goes primary, sidearm, knife and round again")
+	check([turn.call(0, UP), turn.call(1, UP), turn.call(2, UP)] == [SLOTS[2], SLOTS[0], SLOTS[1]], "up goes the other way")
+	check([turn.call(3, DOWN), turn.call(3, UP)] == [SLOTS[0], SLOTS[2]], "with a grenade in hand it goes on to either end")
 	Settings.wheel_slots = 4
 	check([turn.call(1, DOWN), turn.call(2, DOWN), turn.call(3, DOWN), turn.call(0, UP), turn.call(3, UP)] == [SLOTS[2], SLOTS[3], SLOTS[0], SLOTS[3], SLOTS[2]], "set to everything it stops at the grenade too")
 	check([turn.call(2, DOWN, 1, false), turn.call(0, UP, 1, false)] == [SLOTS[0], SLOTS[2]], "but not when there is none left")

@@ -642,7 +642,8 @@ func _after_tick(cmd: InputCmd) -> void:
 
 	var def := st.def()
 	if st.pin_left < PIN_HEARD and prev.pin_left >= PIN_HEARD:
-		sfx.play("pin", -7.0) # as it starts to come out; nobody else hears it
+		# As it starts to come out, or the lighter is struck; nobody else hears it.
+		sfx.play("lighter" if WeaponDB.get_def(st.nade).casing == WeaponDef.CASING_BOTTLE else "pin", -7.0)
 	if not _shots.is_empty() and _shots[0].throw:
 		# The grenade itself appears when the server says it is in the air.
 		if not _shots[0].dir.is_zero_approx():
@@ -1424,7 +1425,9 @@ func _on_explode(r: StreamPeerBuffer) -> void:
 				sfx.play_long_at("smoke", pos, -2.0, randf_range(0.95, 1.05))
 			else:
 				fx.explosion(pos, 0.55)
-				sfx.play_long_at("glass", pos, -4.0, 1.25)
+				sfx.play_long_at("ignite", pos, 2.0, randf_range(0.95, 1.05))
+				if def.casing == WeaponDef.CASING_BOTTLE:
+					sfx.play_long_at("glass", pos, -4.0, 1.25)
 
 
 ## Smoke or fire, from now on or, for whoever joins late, for a while already.

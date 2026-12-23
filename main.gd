@@ -670,7 +670,7 @@ func _selftest_input() -> void:
 	print("SELFTEST tracker=", tracker)
 	ok = ok and tracker == [false, true, true, false]
 
-	# The wheel: on to the knife, round to the primary, and back twice.
+	# The wheel, from the sidearm: between the two guns, and never on to the knife.
 	var slots: Array[int] = []
 	for button: MouseButton in [MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_UP]:
 		for down: bool in [true, false]:
@@ -682,7 +682,7 @@ func _selftest_input() -> void:
 			await get_tree().physics_frame
 		slots.append(c.state.slot)
 	print("SELFTEST wheel=", slots)
-	ok = ok and slots == [2, 0, 2, 1]
+	ok = ok and slots == [0, 1, 0, 1]
 
 	# Knife out, then a grenade.
 	Input.action_press("slot_c")

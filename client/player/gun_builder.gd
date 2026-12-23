@@ -48,11 +48,13 @@ const EYEPIECE_Z := 0.07 ## and how far back the end of a scope comes
 const OPTIC_FEET := {0: 0.036, 1: 0.0525, 3: 0.015, 5: 0.015, 6: 0.0375}
 const HOLE := GunMesh.HOLE
 const PIN_AT := Vector3(-0.013, 0.058, 0.0) ## where the pin sits in a grenade
+const RAG_AT := Vector3(-0.012, 0.128, 0.0) ## and where a bottle is lit
 const SHELL_RED := Color(0.62, 0.12, 0.09)
 
 static var _bodies := {}
 static var _fitted := {}
 static var _materials := {}
+static var _flame: CylinderMesh
 static var _plain := false ## what is being built right now
 
 
@@ -1276,8 +1278,11 @@ static func _point(parent: Node3D, at: Vector3, dir: Vector3, size: Vector3, mat
 
 
 ## A hand grenade, about fist sized, centred on its middle. They are all lit the
-## same way, so the fuze, the lever and the pin sit in the same place on each.
+## same way, so the fuze, the lever and the pin sit in the same place on each. A
+## bottle has none of those: it has a rag, which burns unless it is `pinned`.
 static func grenade(def: WeaponDef, pinned := false) -> Node3D:
+	if def.casing == WeaponDef.CASING_BOTTLE:
+		return _bottle(def, not pinned)
 	var g := Node3D.new()
 	g.name = "Grenade"
 	var paint := _mat(def.color_body, 0.75)
@@ -1339,10 +1344,11 @@ static func _round(parent: Node3D, radius: float, height: float, sides: int, rin
 	parent.add_child(mi)
 
 
-## A flat round piece `height` tall with its middle at `y`.
-static func _disc(parent: Node3D, y: float, radius: float, height: float, mat: Material) -> void:
+## A flat round piece `height` tall with its middle at `y`, narrower at the top
+## if there is a `top`.
+static func _disc(parent: Node3D, y: float, radius: float, height: float, mat: Material, top := 0.0) -> void:
 	var mesh := CylinderMesh.new()
-	mesh.top_radius = radius
+	mesh.top_radius = top if top > 0.0 else radius
 	mesh.bottom_radius = radius
 	mesh.height = height
 	mesh.radial_segments = 12
@@ -1354,8 +1360,75 @@ static func _disc(parent: Node3D, y: float, radius: float, height: float, mat: M
 	parent.add_child(mi)
 
 
-## The pin of a grenade, with the ring to pull it by. It comes out towards -x.
+static func _bottle(def: WeaponDef, burning: bool) -> Node3D:
+	var g := Node3D.new()
+	g.name = "Grenade"
+	var glass := _mat(def.color_body, 0.12)
+	var cloth := _mat(def.color_accent, 0.95)
+	_disc(g, -0.016, 0.034, 0.1, glass)
+	_disc(g, -0.02, 0.0348, 0.045, _mat(def.color_accent.darkened(0.25), 0.9))
+	_disc(g, 0.048, 0.034, 0.028, glass, 0.013)
+	_disc(g, 0.082, 0.0125, 0.042, glass)
+	_disc(g, 0.102, 0.0155, 0.009, glass)
+	# The rag, and the end of it that hangs down.
+	_box(g, "Rag", Vector3(0.0, 0.114, 0.0), Vector3(0.019, 0.022, 0.017), cloth)
+	var end := _box(g, "Rag", Vector3(0.019, 0.092, 0.002), Vector3(0.005, 0.05, 0.02), cloth)
+	end.rotation.z = deg_to_rad(12.0)
+	var fire := flame(0.052, 0.12)
+	fire.position = Vector3(0.0, 0.112, 0.0)
+	fire.visible = burning
+	g.add_child(fire)
+	return g
+
+
+## A small flame that flickers by itself.
+static func flame(width: float, height: float) -> MeshInstance3D:
+	if _flame == null:
+		_flame = CylinderMesh.new()
+		_flame.top_radius = 0.0
+		_flame.bottom_radius = 0.5
+		_flame.height = 1.0
+		_flame.radial_segments = 6
+		_flame.rings = 2
+		var mat := ShaderMaterial.new()
+		mat.shader = load("res://client/fx/flames.gdshader")
+		mat.set_shader_parameter("full", 1.0)
+		_flame.material = mat
+	var mi := MeshInstance3D.new()
+	mi.name = "Flame"
+	mi.mesh = _flame
+	mi.scale = Vector3(width, height, width)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+## Where the other hand has to be to get a grenade going.
+static func pin_at(def: WeaponDef) -> Vector3:
+	return RAG_AT if def.casing == WeaponDef.CASING_BOTTLE else PIN_AT
+
+
+## What the other hand holds for that: a pin, or a lighter with its flame where
+## the pin would be.
 static func grenade_pin(def: WeaponDef) -> Node3D:
+	return _lighter() if def.casing == WeaponDef.CASING_BOTTLE else _ring_pin(def)
+
+
+static func _lighter() -> Node3D:
+	var pin := Node3D.new()
+	pin.name = "Pin"
+	var steel := _mat(Color(0.62, 0.63, 0.66), 0.3)
+	_box(pin, "Case", Vector3(-0.012, -0.05, 0.0), Vector3(0.03, 0.045, 0.013), steel)
+	_box(pin, "Wick", Vector3(-0.012, -0.024, 0.0), Vector3(0.016, 0.012, 0.01), _mat(Color(0.2, 0.2, 0.22), 0.6))
+	var lid := _box(pin, "Lid", Vector3(-0.036, -0.022, 0.0), Vector3(0.02, 0.026, 0.013), steel)
+	lid.rotation.z = deg_to_rad(20.0)
+	var fire := flame(0.016, 0.034)
+	fire.position = Vector3(-0.012, -0.02, 0.0)
+	pin.add_child(fire)
+	return pin
+
+
+## The pin of a grenade, with the ring to pull it by. It comes out towards -x.
+static func _ring_pin(def: WeaponDef) -> Node3D:
 	var pin := Node3D.new()
 	pin.name = "Pin"
 	var metal := _mat(def.color_accent, 0.4)

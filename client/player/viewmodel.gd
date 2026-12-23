@@ -79,7 +79,8 @@ var _throw_arm: Node3D
 var _throw_grenade: Node3D
 var _nade: WeaponDef # which kind that is
 var _throw_side := 0.0 # -1: the left hand throws, 1: the right
-var _pin: Node3D # in the grenade
+var _pin: Node3D # in the grenade, or none
+var _rag: Node3D # the flame on one that is a bottle
 var _pin_arm: Node3D # the other hand, with the pin it has pulled
 var _pulled: Node3D
 var _pin_u := 0.0 # 0..1 pulling the pin, 1..2 taking it away
@@ -584,7 +585,8 @@ func _build_grenade(nade: WeaponDef) -> void:
 	_throw_grenade = GunBuilder.grenade(nade, true)
 	_throw_grenade.position = Vector3(0.0, 0.085, -0.015)
 	_throw_arm.add_child(_throw_grenade)
-	_pin = _throw_grenade.get_node("Pin")
+	_pin = _throw_grenade.get_node_or_null("Pin")
+	_rag = _throw_grenade.get_node_or_null("Flame")
 	_pin_arm = Node3D.new()
 	_arm_mesh(_pin_arm, cloth, 0.8)
 	_pulled = GunBuilder.grenade_pin(nade)
@@ -650,16 +652,21 @@ func _pose_grenade(st: PlayerState, delta: float, off: Vector3, tilt: Vector3) -
 	_throw_arm.visible = shown
 	_throw_arm.position = hand * flip + off
 	_throw_arm.rotation = turn * spin + tilt
-	# The pin is in one hand or the other.
-	_pin.visible = st.cook == 0 and st.throw_left <= 0.0 and _pin_u < 0.55
+	# The pin is in one hand or the other. With a bottle that hand has a lighter.
+	var lit := st.cook > 0 or st.throw_left > 0.0 or _pin_u >= 0.55
+	if _pin != null:
+		_pin.visible = not lit
+	if _rag != null:
+		_rag.visible = lit
 	_pin_arm.visible = _pin_u > 0.0
-	_pulled.visible = not _pin.visible
+	_pulled.visible = lit or _pin == null
 	if _pin_u > 0.0:
 		var other_turn := ReloadMotion.track(_pin_u, [0.0, Vector3(0.75, 0.85, 0.0), 0.5, PIN_TURN, 1.0, PIN_TURN, 2.0, Vector3(0.85, 0.7, 0.0)])
 		# Where the hand has to be for its fingers to meet the ring: worked out as
 		# the left hand holds the grenade, like all the numbers here.
 		var held := Transform3D(Basis.from_euler(there_turn), there)
-		var pin := held * (_throw_grenade.position + Vector3(-GunBuilder.PIN_AT.x, GunBuilder.PIN_AT.y, 0.0))
+		var at := GunBuilder.pin_at(_nade)
+		var pin := held * (_throw_grenade.position + Vector3(-at.x, at.y, 0.0))
 		var ring := pin - Basis.from_euler(PIN_TURN) * PIN_HOLD
 		var other := ReloadMotion.track(_pin_u, [0.0, Vector3(0.5, -0.55, -0.36), 0.5, ring, 0.6, ring, 1.0, ring + Vector3(0.045, 0.008, 0.006), 1.35, ring + Vector3(0.17, 0.0, 0.05), 2.0, Vector3(0.6, -0.62, -0.3)])
 		_pin_arm.position = other * flip + off

@@ -12,7 +12,7 @@ extends RefCounted
 const GROW := 0.6 ## seconds until it is all there
 const FADE := 1.8 ## and that it takes to go, at the end of its time
 const PUFF := 1.55 ## metres: the radius of one patch of smoke
-const FLAME := 0.95 ## and of one patch of fire
+const FLAME := 0.28 ## and of one patch of fire, as a share of the whole fire's
 const SOLID := 0.88 ## of a patch's radius is what cannot be seen through
 const FLAT := 0.62 ## the height of a cloud, as a share of its width
 const FLAME_REACH := 1.1 ## metres above the floor that somebody's feet still burn
@@ -86,14 +86,16 @@ func _fill_smoke(radius: float, probe: MoveProbe) -> void:
 
 func _fill_fire(radius: float, probe: MoveProbe) -> void:
 	var from := pos + Vector3(0.0, 0.25, 0.0)
-	for ring: Array in [[1, 0.0], [5, 0.5], [11, 1.0]]:
+	var patch := radius * FLAME
+	# Laid out so that nothing is left bare between them.
+	for ring: Array in [[1, 0.0], [6, 0.52], [12, 1.0]]:
 		var n: int = ring[0]
 		for i in n:
-			var turn := TAU * i / n + 0.4 * float(ring[1])
-			var at := _towards(from, Vector3(cos(turn), 0.0, sin(turn)) * (radius - FLAME * 0.6) * float(ring[1]), FLAME * 0.4, probe)
+			var turn := TAU * i / n
+			var at := _towards(from, Vector3(cos(turn), 0.0, sin(turn)) * (radius - patch * 0.6) * float(ring[1]), patch * 0.4, probe)
 			var below := probe.ray(at, at + Vector3(0.0, -DROP, 0.0))
 			if not below.is_empty():
-				_add(below.position, FLAME)
+				_add(below.position, patch)
 
 
 ## From `from` along `out`, stopping `gap` short of the first thing in the way.

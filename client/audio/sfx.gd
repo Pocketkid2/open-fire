@@ -402,6 +402,10 @@ func _build() -> void:
 	_synth("pin", func() -> AudioStream: return _mech(0.2, [
 		[S, 0.0, 0.04, 0.3, 3000.0, 5200.0, 300.0], [K, 0.045, 0.45, 3200.0, 9000.0, 0.007, 0.0],
 		[K, 0.13, 0.5, 2200.0, 7500.0, 0.009, 0.15]]))
+	# A lighter: the wheel, the lid, and the rag catching.
+	_synth("lighter", func() -> AudioStream: return _mech(0.4, [
+		[K, 0.0, 0.35, 2600.0, 8000.0, 0.005, 0.1], [S, 0.05, 0.06, 0.4, 3800.0, 6800.0, 420.0],
+		[S, 0.12, 0.27, 0.45, 380.0, 1100.0, 0.0]]))
 	# A grenade's iron body on the ground.
 	_synth("bounce", func() -> AudioStream: return _mech(0.16, [[K, 0.0, 0.9, 1100.0, 6500.0, 0.016, 0.7]]))
 	# A sticky one taking hold.
@@ -412,6 +416,10 @@ func _build() -> void:
 	_synth("ringing", _ringing)
 	_synth("smoke", func() -> AudioStream: return _mech(1.5, [
 		[K, 0.0, 0.7, 900.0, 5000.0, 0.01, 0.6], [S, 0.02, 1.4, 0.5, 3600.0, 1700.0, 0.0]]))
+	# Something spilt going up in flames all at once.
+	_synth("ignite", func() -> AudioStream: return _mech(1.1, [
+		[K, 0.0, 0.5, 300.0, 1800.0, 0.012, 1.4], [S, 0.0, 0.35, 1.0, 260.0, 1500.0, 0.0],
+		[S, 0.22, 0.85, 0.7, 1100.0, 320.0, 0.0]]))
 	_synth("fire", _fire)
 	_synth("glass", _glass)
 	# Loose rounds going into a pouch.

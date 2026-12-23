@@ -13,7 +13,7 @@ static var volume := 0.8
 static var view_bob := 1.0
 static var crouch_toggle := false ## a press of crouch goes down and the next one up, or hold it
 static var prone_toggle := true
-static var wheel_slots := 3 ## the scroll wheel goes through this many of the four: guns, melee, grenade
+static var wheel_slots := 2 ## the scroll wheel goes through this many of the four: guns, melee, grenade
 static var auto_respawn := false ## come back by yourself after a death, or wait to be told
 static var stats_bar := false ## frame rate, timings and network numbers along the top
 static var dark_flash := false ## go black when blinded, not white
@@ -59,7 +59,7 @@ static func load_settings() -> void:
 	sensitivity = clampf(cfg.get_value("input", "sensitivity", sensitivity), 0.05, 10.0)
 	crouch_toggle = bool(cfg.get_value("input", "crouch_toggle", crouch_toggle))
 	prone_toggle = bool(cfg.get_value("input", "prone_toggle", prone_toggle))
-	wheel_slots = clampi(cfg.get_value("input", "wheel_slots", wheel_slots), 2, 4)
+	wheel_slots = clampi(cfg.get_value("input", "wheel", wheel_slots), 2, 4)
 	fov = clampf(cfg.get_value("video", "fov", fov), 60.0, 110.0)
 	volume = clampf(cfg.get_value("audio", "volume", volume), 0.0, 1.0)
 	view_bob = clampf(cfg.get_value("video", "view_bob", view_bob), 0.0, 2.0)
@@ -102,7 +102,7 @@ static func save_settings() -> void:
 	cfg.set_value("input", "sensitivity", sensitivity)
 	cfg.set_value("input", "crouch_toggle", crouch_toggle)
 	cfg.set_value("input", "prone_toggle", prone_toggle)
-	cfg.set_value("input", "wheel_slots", wheel_slots)
+	cfg.set_value("input", "wheel", wheel_slots)
 	cfg.set_value("video", "fov", fov)
 	cfg.set_value("audio", "volume", volume)
 	cfg.set_value("video", "view_bob", view_bob)

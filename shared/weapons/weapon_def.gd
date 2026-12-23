@@ -150,7 +150,7 @@ extends Resource
 ## Melee weapons: what kind it is, which is also how it is swung.
 @export_enum("Knife", "Hook", "Spike", "Machete", "Hatchet", "Hammer") var blade := 0
 ## Grenades: the shape of the body.
-@export_enum("Round", "Egg", "Puck", "Can", "Ball") var casing := 0
+@export_enum("Round", "Egg", "Puck", "Can", "Ball", "Bottle") var casing := 0
 
 @export_group("Sound")
 ## Which recorded gunshots to use, if any exist: "rifle" plays the takes of
@@ -207,6 +207,7 @@ const CASING_EGG := 1
 const CASING_PUCK := 2
 const CASING_CAN := 3
 const CASING_BALL := 4
+const CASING_BOTTLE := 5
 
 ## Assigned by WeaponDB at load.
 var id := 0

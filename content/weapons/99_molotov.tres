@@ -1,0 +1,31 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Molotov"
+slot_type = 3
+weapon_class = 8
+summary = "Breaks on whatever it hits and sets the floor alight."
+ammo_type = ""
+automatic = false
+mag_size = 0
+chambered = false
+reserve = 3
+equip_time = 0.35
+damage_near = 6.0
+damage_far = 6.0
+range_near = 0.0
+range_far = 3.4
+head_mult = 1.0
+legs_mult = 1.0
+fuse = 0.0
+throw_speed = 15.0
+effect = 3
+contact = 1
+lasts = 7.0
+casing = 5
+color_body = Color(0.2, 0.31, 0.16, 1)
+color_accent = Color(0.86, 0.82, 0.7, 1)
+attach_slots = 0
