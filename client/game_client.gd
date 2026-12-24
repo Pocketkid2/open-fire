@@ -87,6 +87,7 @@ var hud: Hud
 var tags: NameTags
 var marks: ObjectiveMarks
 var tracker: BallisticsTracker
+var shot_report: ShotReport = null ## only where somebody wants to know
 var fx: Fx
 var sfx: Sfx
 
@@ -403,6 +404,8 @@ func _process(delta: float) -> void:
 		tags.update()
 		marks.update()
 		tracker.update()
+		if shot_report != null:
+			shot_report.update()
 	if hud:
 		hud.update(delta)
 
@@ -943,6 +946,10 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 	render_tick = tick
 	clock.read(r)
 	_read_rules(r)
+	# What this server has made of the world, so that the shots drawn here stop
+	# where its bullets do.
+	for i in Surface.toughness.size():
+		Surface.toughness[i] = r.get_float()
 
 	map = MapDB.instantiate(map_name)
 	map.swapped = ends
@@ -995,6 +1002,10 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 		tracker = BallisticsTracker.new()
 		tracker.client = self
 		add_child(tracker)
+		if ShotReport.wanted(map_name):
+			shot_report = ShotReport.new()
+			shot_report.client = self
+			add_child(shot_report)
 		hud = Hud.new()
 		hud.client = self
 		hud.resume_requested.connect(_on_resume)

@@ -6,6 +6,7 @@ extends RefCounted
 const MAPS := {
 	"coldstore": "res://content/maps/coldstore.gd",
 	"crossdock": "res://content/maps/crossdock.gd",
+	"deepwell": "res://content/maps/deepwell.gd",
 	"drydock": "res://content/maps/drydock.gd",
 	"flyover": "res://content/maps/flyover.gd",
 	"highsteel": "res://content/maps/highsteel.gd",
@@ -17,35 +18,44 @@ const MAPS := {
 }
 ## What the map picker shows for each one.
 const TITLES := {
-	"coldstore": "Coldstore · warehouse, 154 × 90 m",
-	"crossdock": "Crossdock · freight yard, 104 × 68 m",
-	"drydock": "Drydock · ferry and gantry crane, 174 × 90 m",
-	"flyover": "Flyover · stacked freeways, 174 × 100 m",
-	"highsteel": "Highsteel · tower and cranes, 124 × 84 m",
-	"hothouse": "Hothouse · glasshouses and gardens, 156 × 82 m",
-	"range": "Range · open test ground, 90 × 60 m",
-	"ridgeline": "Ridgeline · open country, 280 × 190 m",
-	"terminus": "Terminus · underground station, 154 × 53 m",
-	"vespers": "Vespers · cathedral, 120 × 77 m",
+	"coldstore": "Coldstore · frozen-goods park, 320 × 260 m",
+	"crossdock": "Crossdock · rail and road terminal, 320 × 256 m",
+	"deepwell": "Deepwell · desert outposts, 320 × 260 m",
+	"drydock": "Drydock · shipyard, 320 × 256 m",
+	"flyover": "Flyover · stacked freeways, 320 × 256 m",
+	"highsteel": "Highsteel · tower and cranes, 320 × 260 m",
+	"hothouse": "Hothouse · botanical garden, 320 × 256 m",
+	"range": "Range · test ground, 340 × 240 m",
+	"ridgeline": "Ridgeline · castle and valleys, 344 × 280 m",
+	"terminus": "Terminus · station and its quarter, 320 × 250 m",
+	"vespers": "Vespers · cathedral and walled town, 320 × 251 m",
 }
 ## What to expect there, in two short lines, for players who vote on the next one.
 const ABOUT := {
-	"coldstore": "A warehouse: tall racks, cold rooms, catwalks and a tunnel.",
-	"crossdock": "A small freight yard: containers around a covered loading dock.",
-	"drydock": "A ferry to fight through, from the engine room to the bridge.",
-	"flyover": "Stacked freeways over a street market and its subways.",
-	"highsteel": "A tower being built: five floors, open lift shafts and two cranes.",
-	"hothouse": "Glasshouses full of panes to break, a treetop walk and gardens.",
-	"range": "Flat open ground for testing.",
-	"ridgeline": "Open country for big teams: a hamlet, a farm and a ridge.",
-	"terminus": "An underground station: galleries above, trains below.",
-	"vespers": "A cathedral with galleries, a tower room, a crypt and cloisters.",
+	"coldstore": "A cold warehouse, rail yard and docks in snow.",
+	"crossdock": "Wagons, containers and a long loading dock.",
+	"deepwell": "A pumping station in the dunes, with tunnels.",
+	"drydock": "A ferry in dry dock, with slipway and jetty.",
+	"flyover": "Stacked freeways over a market and drains.",
+	"highsteel": "A tower going up, with cranes and a pit.",
+	"hothouse": "A palm house, a lake, a maze and tunnels.",
+	"range": "Firing lanes, distances and every material to shoot through.",
+	"ridgeline": "A castle and a farm over a rail tunnel.",
+	"terminus": "A great station at dusk, trains below.",
+	"vespers": "A cathedral, its crypt and the town round it.",
 }
 ## Made by tests/map_pictures.gd, for every map players can vote for.
 const PICTURE := "res://assets/maps/%s.webp"
 ## Only played when somebody asks for them by name: never offered in a vote or in
-## the menu, and never drawn. Crossdock is small, and the Range is for testing.
-const BY_NAME_ONLY: Array[String] = ["crossdock", "range"]
+## the menu, and never drawn.
+const BY_NAME_ONLY: Array[String] = ["range"]
+## Not a map to play on: what is behind the main menu, and where tests run.
+const YARD := "yard"
+const YARD_PATH := "res://content/maps/yard.gd"
+
+
+static func has(map_name: String) -> bool:
+	return MAPS.has(map_name) or map_name == YARD
 
 
 static func title(map_name: String) -> String:
@@ -85,14 +95,14 @@ static func ballot() -> Array[String]:
 
 ## `map_name` if there is one called that, or any of the maps to play on.
 static func pick(map_name: String, rng: RandomNumberGenerator) -> String:
-	if MAPS.has(map_name):
+	if has(map_name):
 		return map_name
 	var from := ballot()
 	return from[rng.randi() % from.size()]
 
 
 static func instantiate(map_name: String) -> MapBase:
-	var res := load(MAPS[map_name])
+	var res := load(MAPS.get(map_name, YARD_PATH))
 	var map: MapBase
 	if res is PackedScene:
 		map = res.instantiate() as MapBase

@@ -8,15 +8,16 @@ extends SceneTree
 ## Where the camera stands, where it looks (yaw, pitch) and how wide it sees.
 ## Close enough to know the place by its landmark, with some of what is round it.
 const VIEWS := {
-	"coldstore": [Vector3(-39, 8.5, -27), Vector2(-128, -16), 62.0],
-	"crossdock": [Vector3(-24, 6.5, 15), Vector2(-57, -13), 55.0],
-	"drydock": [Vector3(-60, 10, 20), Vector2(-68, -5), 55.0],
-	"flyover": [Vector3(-36, 11, 24), Vector2(-62, -8), 62.0],
-	"highsteel": [Vector3(-36, 12, 20), Vector2(-60, 0), 62.0],
-	"hothouse": [Vector3(-42, 12, 23), Vector2(-60, -13), 60.0],
-	"ridgeline": [Vector3(-52, 7.5, 50), Vector2(-102, -4), 58.0],
-	"terminus": [Vector3(-31, 7, 8.5), Vector2(-74, -9), 70.0],
-	"vespers": [Vector3(-44, 6.8, 0), Vector2(-90, -4), 68.0],
+	"coldstore": [Vector3(-72, 11, -66), Vector2(-128, -9), 60.0],
+	"crossdock": [Vector3(-46, 12, -30), Vector2(-30, -14), 62.0],
+	"deepwell": [Vector3(-66, 9, 14), Vector2(-68, -7), 58.0],
+	"drydock": [Vector3(-92, 13, 37), Vector2(-76, -13), 62.0],
+	"flyover": [Vector3(-27, 17, 44), Vector2(-42, -17), 62.0],
+	"highsteel": [Vector3(-50, 12, 42), Vector2(-72, -6), 62.0],
+	"hothouse": [Vector3(-108, 9, -9), Vector2(-80, -9), 58.0],
+	"ridgeline": [Vector3(-72, 9, 40), Vector2(-62, -2), 56.0],
+	"terminus": [Vector3(-53, 7.6, 9), Vector2(-75, -8), 68.0],
+	"vespers": [Vector3(-138, 34, -34), Vector2(-104, -15), 62.0],
 }
 const SIZE := Vector2i(640, 360)
 

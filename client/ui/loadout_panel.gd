@@ -404,7 +404,7 @@ static func stats_of(def: WeaponDef) -> Array[float]:
 		clampf(def.damage_near * def.pellets / 100.0, 0.0, 1.0),
 		clampf(rate / 1000.0, 0.0, 1.0),
 		clampf(reaches / 200.0, 0.0, 1.0),
-		clampf(def.penetration / 1.6, 0.0, 1.0),
+		clampf(sqrt(def.momentum() / 45.0), 0.0, 1.0),
 		clampf(1.0 - def.spread_hip / 5.5, 0.0, 1.0),
 		clampf(1.0 - (def.recoil_pitch + def.recoil_yaw) / 4.4, 0.0, 1.0),
 		clampf(1.0 - (def.ads_time - 0.1) / 0.36, 0.0, 1.0),

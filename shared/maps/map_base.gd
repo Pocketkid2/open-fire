@@ -37,6 +37,9 @@ var panes: Array[GlassPane] = []
 ## What can be climbed.
 var ladders: Array[Ladder] = []
 
+## The part of it one can be in, seen from above: x and z.
+var area := Rect2()
+
 ## Whether bots walk about here. A client has no use for the navmesh, which takes
 ## longer than all the rest.
 var for_bots := true
@@ -156,12 +159,21 @@ func _apart(a: int, b: int) -> bool:
 
 # ------------------------------------------------------------------ glass
 
-## Glaze a window. `center` and `size` describe the pane itself.
-func add_pane(center: Vector3, size: Vector3) -> void:
-	var pane := GlassPane.make(center, size)
+## Glaze a window. `center` and `size` describe the pane itself, which is upright
+## and runs along X or along Z.
+func add_pane(center: Vector3, size: Vector3, tint := GlassPane.CLEAR) -> GlassPane:
+	if size.x >= size.z:
+		return add_pane_at(Transform3D(Basis.IDENTITY, center), size, tint)
+	return add_pane_at(Transform3D(Basis(Vector3.FORWARD, Vector3.UP, Vector3.RIGHT), center), Vector3(size.z, size.y, size.x), tint)
+
+
+## The same for one that stands any other way. See GlassPane for `size` and `lean`.
+func add_pane_at(place: Transform3D, size: Vector3, tint := GlassPane.CLEAR, lean := Vector2.ZERO) -> GlassPane:
+	var pane := GlassPane.make(place, size, tint, lean)
 	pane.index = panes.size()
 	panes.append(pane)
 	add_child(pane)
+	return pane
 
 
 ## An invisible wall that only players run into.
@@ -185,6 +197,8 @@ func build_glass_visual() -> void:
 		return
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.use_custom_data = true
 	var unit := BoxMesh.new()
 	unit.size = Vector3.ONE
 	mm.mesh = unit
@@ -210,7 +224,10 @@ func _draw_pane(pane: GlassPane) -> void:
 		return
 	# A broken pane is drawn with no size at all.
 	var scale := Basis.from_scale(pane.size if not pane.broken else Vector3.ZERO)
-	_glass_visual.multimesh.set_instance_transform(pane.index, Transform3D(scale, pane.position))
+	var mm := _glass_visual.multimesh
+	mm.set_instance_transform(pane.index, Transform3D(pane.basis * scale, pane.position))
+	mm.set_instance_color(pane.index, Color(pane.tint.srgb_to_linear(), pane.tint.a))
+	mm.set_instance_custom_data(pane.index, Color(pane.lean.x / pane.size.x, pane.lean.y / pane.size.x, 0.0, 0.0))
 
 
 ## Break pane `index`. Returns it, or null if there is no such pane or it was

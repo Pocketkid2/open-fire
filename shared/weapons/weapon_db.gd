@@ -276,7 +276,7 @@ static func _build(base: WeaponDef, mods: int) -> WeaponDef:
 		d.damage_far *= att.shell_far * d.pellets / shell
 		d.pellets = shell
 		d.head_mult *= att.head
-		d.penetration *= att.penetration
+		d.mass_mult *= att.mass
 		d.mag_size = maxi(roundi(d.mag_size * att.magazine), 1)
 		d.reload_time *= att.reload
 		d.lying_recoil *= att.lying_recoil

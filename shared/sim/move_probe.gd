@@ -18,13 +18,16 @@ const PROBE_LAYER := 2
 const MARGIN := 0.001
 ## Solids closer together than this are one to a bullet going through them.
 const JOINT := 0.01
+## It is stuck in anything longer than this, or made of more blocks.
+const LONGEST := 16.0
+const BLOCKS_MOST := 10
 
 ## Result of the last cast().
 var hit := false
 var travel := Vector3.ZERO
 var remainder := Vector3.ZERO
 var normal := Vector3.UP
-## Which way the surface faces that the last depth_behind() came out of.
+## Which way the surface faces that the last through() came out of.
 var exit_normal := Vector3.UP
 ## The smoke and fire there is right now. Nobody sees through smoke.
 var zones: Array[Zone] = []
@@ -126,46 +129,144 @@ func sees(eye: Vector3, feet: Vector3, crouch_t: float, yaw: float, tilt: float)
 	return view_clear(eye, Hitbox.chest(feet, crouch_t, yaw, tilt)) or view_clear(eye, feet + Vector3(0.0, Hitbox.head_y(crouch_t), 0.0))
 
 
-## How many metres of solid lie behind the point where ray() met something, going
-## on along `dir`: right through that block and any others touching or
-## overlapping it, to open air. INF if that is more than `limit`, or if the
-## solid is anything but a box, which nothing gets through.
-func depth_behind(met: Dictionary, dir: Vector3, limit: float) -> float:
+## What a bullet with so much `momentum` has to get through where ray() met
+## something, going on along `dir`: that block and any others touching or
+## overlapping it, to open air. Returns [metres to where it comes out, momentum
+## that takes]. The second is INF if it is stuck in there.
+func through(met: Dictionary, dir: Vector3, momentum: float) -> Vector2:
 	const STEP := 0.002 # past the surface, to look at what comes next
 	var space := get_world_3d().direct_space_state
+	var from: Vector3 = met.position
 	var found := met
-	var depth := 0.0
-	while true:
-		depth += maxf(_box_left(found.rid, found.shape, met.position + dir * depth, dir), 0.0) + STEP
-		if depth > limit:
-			break
-		_inside_ray.from = met.position + dir * depth
-		_inside_ray.to = _inside_ray.from + dir * JOINT
+	var seen: Array[RID] = []
+	var spans: Array[Span] = []
+	var out := 0.0
+	var cost := 0.0
+	for i in BLOCKS_MOST:
+		seen.append(found.rid)
+		_spans_of(found.collider, found.rid, from, dir, spans)
+		out = _reach(spans)
+		cost = _cost(spans, out) if out <= LONGEST else INF
+		if cost >= momentum:
+			return Vector2(out, INF)
+		_inside_ray.from = from + dir * STEP
+		_inside_ray.to = from + dir * (out + JOINT)
+		_inside_ray.exclude = seen
 		found = space.intersect_ray(_inside_ray)
 		if found.is_empty():
-			return depth
-	return INF
+			return Vector2(out + STEP, maxf(cost, Surface.LEAST))
+	return Vector2(out, INF)
 
 
-## Metres from `at` to where a line along `dir` leaves a box.
-func _box_left(body: RID, shape_index: int, at: Vector3, dir: Vector3) -> float:
-	var shape := PhysicsServer3D.body_get_shape(body, shape_index)
-	if PhysicsServer3D.shape_get_type(shape) != PhysicsServer3D.SHAPE_BOX:
-		return INF
-	var half: Vector3 = PhysicsServer3D.shape_get_data(shape)
-	var xform: Transform3D = PhysicsServer3D.body_get_state(body, PhysicsServer3D.BODY_STATE_TRANSFORM)
-	xform *= PhysicsServer3D.body_get_shape_transform(body, shape_index)
-	var from := xform.affine_inverse() * at
-	var along := xform.basis.inverse() * dir
-	var best := INF
-	for axis in 3:
-		if absf(along[axis]) < 0.000001:
+## Where a line goes through one shape, in metres along it.
+class Span:
+	var enters := -INF
+	var leaves := INF
+	var steep_in := 1.0 ## how squarely it meets the face there, 0 to 1
+	var steep_out := 1.0
+	var normal := Vector3.UP ## of the face it leaves by
+	var material := 0
+	var skin := 0.0
+
+	## Cut by a face whose outside is towards `n`: `gap` metres in front of the
+	## start of the line, which runs `along` metres towards it for every metre.
+	func cut(n: Vector3, gap: float, along: float) -> void:
+		if absf(along) < 0.000001:
+			if gap < 0.0:
+				enters = INF
+			return
+		var t := gap / along
+		if along < 0.0:
+			if t > enters:
+				enters = t
+				steep_in = -along
+		elif t < leaves:
+			leaves = t
+			steep_out = along
+			normal = n
+
+
+## Add where the line goes through each shape of a body. What is neither a box nor
+## has its faces listed, such as the ground of a landscape, has no far side.
+func _spans_of(collider: Object, body: RID, from: Vector3, dir: Vector3, spans: Array[Span]) -> void:
+	var place: Transform3D = PhysicsServer3D.body_get_state(body, PhysicsServer3D.BODY_STATE_TRANSFORM)
+	var listed: Array = collider.get_meta(Surface.META_PLANES, [])
+	for i in PhysicsServer3D.body_get_shape_count(body):
+		var shape := PhysicsServer3D.body_get_shape(body, i)
+		var xform := place * PhysicsServer3D.body_get_shape_transform(body, i)
+		var s := Span.new()
+		s.material = Surface.of(collider, i)
+		s.skin = Surface.skin_of(collider, i)
+		var start := from - xform.origin
+		if PhysicsServer3D.shape_get_type(shape) == PhysicsServer3D.SHAPE_BOX:
+			var half: Vector3 = PhysicsServer3D.shape_get_data(shape)
+			for axis in 3:
+				var n := xform.basis[axis]
+				var along := n.dot(dir)
+				var at := n.dot(start)
+				s.cut(n, half[axis] - at, along)
+				s.cut(-n, half[axis] + at, -along)
+		elif i < listed.size():
+			for face: Plane in listed[i]:
+				var n := xform.basis * face.normal
+				s.cut(n, face.d - n.dot(start), n.dot(dir))
+		else:
+			s.enters = 0.0
+		if s.leaves > maxf(s.enters, 0.0):
+			spans.append(s)
+
+
+## How far what is solid goes on without a gap from the start of the line, and
+## which way the face looks that it ends with.
+func _reach(spans: Array[Span]) -> float:
+	var out := 0.0
+	var further := true
+	while further:
+		further = false
+		for s in spans:
+			if s.enters <= out + JOINT and s.leaves > out:
+				out = s.leaves
+				exit_normal = s.normal
+				further = true
+	return out
+
+
+## The momentum the first `out` metres take. Where solids overlap the tougher one
+## counts, and the skin of a hollow one inside a solid does not.
+func _cost(spans: Array[Span], out: float) -> float:
+	var total := 0.0
+	var edges := PackedFloat32Array()
+	for s in spans:
+		if s.enters < out and s.skin <= 0.0:
+			edges.append(maxf(s.enters, 0.0))
+			edges.append(minf(s.leaves, out))
+	edges.sort()
+	for i in range(1, edges.size()):
+		if edges[i] - edges[i - 1] < 0.00001:
 			continue
-		var t := (signf(along[axis]) * half[axis] - from[axis]) / along[axis]
-		if t < best:
-			best = t
-			exit_normal = xform.basis[axis].normalized() * signf(along[axis])
-	return best
+		var middle := (edges[i] + edges[i - 1]) * 0.5
+		var most := 0.0
+		for s in spans:
+			if s.skin <= 0.0 and s.enters < middle and s.leaves > middle:
+				most = maxf(most, Surface.cost(s.material, edges[i] - edges[i - 1]))
+		total += most
+	for s in spans:
+		if s.skin <= 0.0 or s.enters >= out:
+			continue
+		var sides := 0.0
+		if not _covered(spans, s.enters):
+			sides += s.skin / maxf(s.steep_in, 0.05)
+		if not _covered(spans, s.leaves):
+			sides += s.skin / maxf(s.steep_out, 0.05)
+		total += Surface.cost(s.material, minf(sides, s.leaves - maxf(s.enters, 0.0)))
+	return total
+
+
+func _covered(spans: Array[Span], at: float) -> bool:
+	for s in spans:
+		if s.skin <= 0.0 and s.enters < at - 0.001 and s.leaves > at + 0.001:
+			return true
+	return false
 
 
 ## Every whole pane of glass on the straight line between two points, nearest

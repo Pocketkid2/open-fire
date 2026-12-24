@@ -26,7 +26,6 @@ head_mult = 1.0
 legs_mult = 1.0
 muzzle_velocity = 72.0
 bullet_gravity = 16.0
-penetration = 0.0
 fuse = 0.0
 throw_speed = 72.0
 effect = 0

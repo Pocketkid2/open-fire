@@ -14,7 +14,7 @@ var _probe: MoveProbe
 func _initialize() -> void:
 	Engine.physics_ticks_per_second = NetConfig.TICK_RATE
 	WeaponDB.load_all()
-	_map = MapDB.instantiate("crossdock")
+	_map = MapDB.instantiate("yard")
 	root.add_child(_map)
 	_probe = MoveProbe.new()
 	root.add_child(_probe)
@@ -65,7 +65,7 @@ func _run() -> void:
 	_test_bot_trigger()
 	_test_bot_shotgun_range()
 	_test_bot_ranges()
-	_test_vehicles()
+	await _test_vehicles()
 	_test_bot_looking()
 	_test_bot_routes()
 	_test_bot_skills()
@@ -1829,7 +1829,7 @@ func _test_grenade_effects() -> void:
 	print("what grenades do")
 	var srv := GameServer.new()
 	srv.port = 27977
-	srv.map_name = "crossdock"
+	srv.map_name = "yard"
 	srv.bot_mode = "still"
 	root.add_child(srv)
 	srv.set_physics_process(false)
@@ -2077,7 +2077,7 @@ func _test_objective_rounds() -> void:
 	print("objective rounds")
 	var srv := GameServer.new()
 	srv.port = 27938
-	srv.map_name = "crossdock"
+	srv.map_name = "yard"
 	srv.mode = GameMode.POINT
 	srv.fill = 0
 	root.add_child(srv)
@@ -2151,7 +2151,7 @@ func _test_objective_rounds() -> void:
 	# --- bots play for them
 	srv = GameServer.new()
 	srv.port = 27939
-	srv.map_name = "crossdock"
+	srv.map_name = "yard"
 	srv.mode = GameMode.POINT
 	srv.fill = 8
 	srv.hibernates = false
@@ -2178,7 +2178,7 @@ func _test_objective_points() -> void:
 
 	var srv := GameServer.new()
 	srv.port = 27940
-	srv.map_name = "crossdock"
+	srv.map_name = "yard"
 	srv.mode = GameMode.HILL
 	srv.fill = 0
 	root.add_child(srv)
@@ -2264,8 +2264,8 @@ func _test_objective_points() -> void:
 func _test_map_vote() -> void:
 	print("map vote")
 	var ballot := MapDB.ballot()
-	check(not ballot.has("range") and not ballot.has("crossdock"), "neither the Range nor Crossdock is on the ballot")
-	check(ballot.size() == MapDB.MAPS.size() - 2 and ballot.size() >= 4, "every other map is (%s)" % ", ".join(ballot))
+	check(not ballot.has("range") and not ballot.has("yard"), "the Range is not on the ballot, nor what is behind the main menu")
+	check(ballot.size() == MapDB.MAPS.size() - 1 and ballot.size() >= 4, "every other map is (%s)" % ", ".join(ballot))
 	var first := RandomNumberGenerator.new()
 	first.seed = 3
 	var drawn := {}
@@ -2273,7 +2273,7 @@ func _test_map_vote() -> void:
 		drawn[MapDB.pick("", first)] = true
 		drawn[MapDB.pick("nowhere", first)] = true
 	check(drawn.size() == ballot.size() and drawn.keys().all(func(m: String) -> bool: return ballot.has(m)), "a server that is not told where to start does so on any of those")
-	check(MapDB.pick("crossdock", first) == "crossdock" and MapDB.pick("range", first) == "range", "the other two can still be asked for by name")
+	check(MapDB.pick("yard", first) == "yard" and MapDB.pick("range", first) == "range", "the other two can still be asked for by name")
 
 	# --- counting
 	var rng := RandomNumberGenerator.new()
@@ -2293,7 +2293,7 @@ func _test_map_vote() -> void:
 	# --- on the server
 	var srv := GameServer.new()
 	srv.port = 27936
-	srv.map_name = "crossdock"
+	srv.map_name = "yard"
 	srv.fill = 4
 	root.add_child(srv)
 	srv.set_physics_process(false)
@@ -2330,7 +2330,7 @@ func _test_map_vote() -> void:
 			srv._physics_process(DT)
 	srv._end_round()
 	turn.call(GameServer.INTERMISSION_SECONDS * GameServer.TICK_RATE - 1)
-	check(srv.map_name == "crossdock" and srv.phase == Protocol.PHASE_INTERMISSION, "voting stays open while the scoreboard is up")
+	check(srv.map_name == "yard" and srv.phase == Protocol.PHASE_INTERMISSION, "voting stays open while the scoreboard is up")
 	srv._on_vote(c, cold)
 	var old_map := srv.map
 	turn.call(1)
@@ -2396,7 +2396,7 @@ func _test_map_vote() -> void:
 	root.add_child(here)
 	var host := GameServer.new()
 	host.port = 27937
-	host.map_name = "crossdock"
+	host.map_name = "yard"
 	host.mode = GameMode.POINT
 	host.fill = 4
 	here.add_child(host)
@@ -2415,7 +2415,7 @@ func _test_map_vote() -> void:
 	var let_in: bool = await wait.call(func() -> bool: return guest.in_game)
 	guest.ask_spawn()
 	var joined: bool = let_in and await wait.call(func() -> bool: return guest.state.alive and guest.votes.size() == ballot.size())
-	check(joined and guest.map_name == "crossdock" and guest.my_vote == -1, "a client joins and is told how the vote stands")
+	check(joined and guest.map_name == "yard" and guest.my_vote == -1, "a client joins and is told how the vote stands")
 	check(guest.mode == GameMode.POINT and guest.limit == GameMode.LIMITS[GameMode.POINT] and guest.objectives.size() == 3 and range(3).all(func(i: int) -> bool: return guest.objectives[i].pos == host.objectives[i].pos),
 			"and what the round is about, and where")
 	host.objectives[1].owner = 1
@@ -2478,18 +2478,19 @@ func _test_ends() -> void:
 	check(a[3] == b[4] and a[4] == b[3] and a[3] != a[4], "and so do the places they come in at")
 
 
-## Bullets going through people, and through walls when that is switched on. The
-## walls stand in the air well above the map, out of everything's way.
+## Bullets going through things: momentum against toughness times thickness (see
+## Surface). The walls stand in the air well above the map, out of everything's way.
 func _test_penetration() -> void:
 	print("penetration")
-	var loads := {} # what is in the gun -> metres
+	# --- how hard each gun hits
+	var loads := {} # what is in the gun -> momentum of a bullet from it
 	for id: int in WeaponDB.primaries + WeaponDB.sidearms:
 		var gun := WeaponDB.get_def(id)
 		if gun.launches():
 			continue
 		for att: AttachmentDef in WeaponDB.options(gun, AttachmentDef.SLOT_AMMO):
 			var d := gun if att == null else WeaponDB.get_def(id, WeaponDB.with_mod(0, att.slot, att.index))
-			loads["%s, %s" % [gun.display_name, att.display_name if att != null else "standard"]] = d.penetration
+			loads["%s, %s" % [gun.display_name, att.display_name if att != null else "standard"]] = d.momentum()
 	var deepest: String = loads.keys().reduce(func(m: String, k: String) -> String: return k if loads[k] > loads[m] else m)
 	var birdshot := 0.0
 	var others := INF
@@ -2498,27 +2499,37 @@ func _test_penetration() -> void:
 			birdshot = maxf(birdshot, loads[k])
 		else:
 			others = minf(others, loads[k])
-	check(deepest.begins_with("Condor Heavy Rifle"), "of everything that fires, the heavy rifle goes deepest (%s, %.2f m)" % [deepest, loads[deepest]])
-	check(birdshot == 0.0 and others > 0.0, "and only birdshot goes through nothing (the next least manages %.2f m)" % others)
-	check(WeaponDB.get_def(WeaponDB.melee_id).penetration == 0.0, "a knife goes through nothing")
+	check(deepest.begins_with("Condor Heavy Rifle") and near(loads[deepest], 45.0, 3.0), "of everything that fires, the heavy rifle hits hardest (%s, %.1f N s)" % [deepest, loads[deepest]])
+	check(birdshot > 0.0 and birdshot * 5.0 < others and others > 0.5, "and birdshot by far the least (%.2f N s; the next least has %.2f)" % [birdshot, others])
+	var carbine := WeaponDB.get_def(WeaponDB.find("Kestrel Carbine"))
+	var condor := WeaponDB.get_def(WeaponDB.find("Condor Heavy Rifle"))
+	var known := true
+	for id: int in WeaponDB.primaries + WeaponDB.sidearms:
+		var gun := WeaponDB.get_def(id)
+		known = known and (gun.launches() or Surface.MASS.has(gun.ammo_type))
+	check(known and near(carbine.momentum(), Surface.MASS["5.56 mm"] * 0.001 * carbine.muzzle_velocity, 0.001), "momentum is what the bullet weighs times how fast it leaves the barrel (%.1f g x %.0f m/s = %.2f N s for the carbine)" % [Surface.MASS["5.56 mm"], carbine.muzzle_velocity, carbine.momentum()])
+	check(WeaponDB.get_def(WeaponDB.melee_id).momentum() == 0.0, "a knife goes through nothing")
+	var tough := Surface.TOUGHNESS
+	check(minf(tough[Surface.CONCRETE], tough[Surface.METAL]) > tough[Surface.WOOD] * 2.0 and tough[Surface.WOOD] > tough[Surface.GLASS] * 2.0, "concrete and metal are the toughest, then wood, and glass the least")
+	check(Surface.toughness[Surface.GROUND] == Surface.toughness[Surface.CONCRETE] and Surface.toughness[Surface.PLANT] == Surface.toughness[Surface.WOOD], "the ground, grass and carpets are as tough as concrete")
 
 	var srv := GameServer.new()
 	srv.port = 27935
-	srv.map_name = "crossdock"
+	srv.map_name = "yard"
 	srv.fill = 0
 	root.add_child(srv)
 	srv.set_physics_process(false)
-	var map := srv.map as BlockoutMap
+	var map := srv.map as KitMap
 	map.symmetric = false
 	const Y := 50.0
-	map.box(Vector3(0.2, Y, 0), Vector3(0.4, 4, 4), "wall") # one wall, near face at x = 0
-	map.box(Vector3(0.1, Y, 10), Vector3(0.2, 4, 4), "wall") # two that touch
-	map.box(Vector3(0.3, Y, 10), Vector3(0.2, 4, 4), "wall")
-	map.box(Vector3(0.15, Y, 20), Vector3(0.3, 4, 4), "wall") # two that overlap
-	map.box(Vector3(0.25, Y, 20), Vector3(0.3, 4, 4), "wall")
-	map.box(Vector3(0.05, Y, 30), Vector3(0.1, 4, 4), "wall") # two with a gap
-	map.box(Vector3(1.05, Y, 30), Vector3(0.1, 4, 4), "wall")
-	map.box(Vector3(0.025, Y, 40), Vector3(0.05, 4, 4), "wall") # a sheet
+	map.box(Vector3(0.03, Y, 0), Vector3(0.06, 4, 4), "wall") # 6 cm of concrete, near face at x = 0
+	map.box(Vector3(0.05, Y, 10), Vector3(0.1, 4, 4), "wood") # two boards that touch
+	map.box(Vector3(0.12, Y, 10), Vector3(0.04, 4, 4), "wood")
+	map.box(Vector3(0.05, Y, 20), Vector3(0.1, 4, 4), "wood") # wood, with metal in the middle of it
+	map.box(Vector3(0.05, Y, 20), Vector3(0.02, 4, 4), "red")
+	map.box(Vector3(0.05, Y, 30), Vector3(0.1, 4, 4), "wood") # two with a gap
+	map.box(Vector3(1.05, Y, 30), Vector3(0.1, 4, 4), "wood")
+	map.box(Vector3(0.01, Y, 40), Vector3(0.02, 4, 4), "red") # a metal plate
 	map.box(Vector3(1.0, Y, 50), Vector3(2.0, 4, 4), "wall") # a block
 	var ball := StaticBody3D.new()
 	ball.collision_layer = MoveProbe.WORLD_MASK
@@ -2530,19 +2541,29 @@ func _test_penetration() -> void:
 	map.add_child(ball)
 	map.add_pane(Vector3(0, Y, 70), Vector3(0.04, 4, 4)) # two windows
 	map.add_pane(Vector3(1, Y, 70), Vector3(0.04, 4, 4))
+	map.hollow(0.03, func() -> void: map.box(Vector3(0.6, Y, 90), Vector3(1.2, 1.2, 1.2), "wood")) # a crate
+	map.hollow(0.005, func() -> void: map.lathe(Transform3D(Basis.IDENTITY, Vector3(0.3, Y - 0.5, 100)), [Vector2(0.3, 0.0), Vector2(0.3, 1.0)], 10, "navy")) # a drum
+	map.terrain(-4.0, 4.0, 106.0, 114.0, 2.0, func(x: float, _z: float) -> float: return Y + 1.0 if x > -1.0 else Y - 3.0, func(_at: Vector3, _up: Vector3) -> String: return "sand")
 	for i in 3:
 		await physics_frame
 
-	# --- how thick things are
-	var behind := func(z: float, dir := Vector3.RIGHT, limit := 5.0) -> float:
+	# --- what is in the way, and what it costs
+	var behind := func(z: float, dir := Vector3.RIGHT, momentum := 1000.0) -> Vector2:
 		var from := Vector3(0, Y, z) - dir * 2.0
-		return srv.probe.depth_behind(srv.probe.ray(from, from + dir * 4.0), dir, limit)
-	check(near(behind.call(0.0), 0.4, 0.01) and srv.probe.exit_normal.is_equal_approx(Vector3.RIGHT), "a 40 cm wall measures %.3f m straight through" % behind.call(0.0))
+		return srv.probe.through(srv.probe.ray(from, from + dir * 4.0), dir, momentum)
+	var plain: Vector2 = behind.call(0.0)
+	check(near(plain.x, 0.06, 0.005) and near(plain.y, 3.0, 0.02) and srv.probe.exit_normal.is_equal_approx(Vector3.RIGHT), "6 cm of concrete take %.2f N s: %.1f for each" % [plain.y, tough[Surface.CONCRETE]])
 	var slant := Vector3(1, 0, 1).normalized()
-	check(near(behind.call(0.0, slant), 0.4 * sqrt(2.0), 0.01), "and %.3f m at 45 degrees" % behind.call(0.0, slant))
-	check(near(behind.call(10.0), 0.4, 0.01) and near(behind.call(20.0), 0.4, 0.01), "blocks that touch or overlap are one, and nothing is counted twice (%.3f, %.3f)" % [behind.call(10.0), behind.call(20.0)])
-	check(near(behind.call(30.0), 0.1, 0.01), "a gap ends it")
-	check(behind.call(0.0, Vector3.RIGHT, 0.39) == INF and behind.call(60.0) == INF, "more than the limit, or no box, cannot be gone through")
+	check(near(behind.call(0.0, slant).y, 3.0 * sqrt(2.0), 0.02), "and %.2f at 45 degrees, where there is more of it in the way" % behind.call(0.0, slant).y)
+	check(near(behind.call(10.0).y, 14.0 * tough[Surface.WOOD], 0.02) and near(behind.call(10.0).x, 0.14, 0.005), "boards that touch are one (%.2f N s for 14 cm)" % behind.call(10.0).y)
+	check(near(behind.call(20.0).y, 8.0 * tough[Surface.WOOD] + 2.0 * tough[Surface.METAL], 0.02), "where wood and metal are in the same place the metal counts (%.2f N s)" % behind.call(20.0).y)
+	check(near(behind.call(30.0).x, 0.1, 0.005) and near(behind.call(30.0).y, 10.0 * tough[Surface.WOOD], 0.02), "a gap ends it")
+	check(behind.call(0.0, Vector3.RIGHT, 2.9).y == INF and behind.call(0.0, Vector3.RIGHT, 3.1).y < INF, "with less momentum than that nothing gets through, with more it does")
+	check(behind.call(60.0).y == INF and behind.call(110.0, Vector3.RIGHT, 1000.0).y == INF, "nothing gets through what has no far side, such as the ground")
+	var crate: Vector2 = behind.call(90.0)
+	check(near(crate.x, 1.2, 0.005) and near(crate.y, 6.0 * tough[Surface.WOOD], 0.02), "a crate of 1.2 m is two boards of 3 cm to a bullet (%.2f N s)" % crate.y)
+	var drum: Vector2 = behind.call(100.0)
+	check(near(drum.x, 0.6, 0.03) and near(drum.y, 1.0 * tough[Surface.METAL], 0.05), "a drum is two sheets of half a centimetre (%.2f N s)" % drum.y)
 	var torso := Hitbox.depth(Vector3.ZERO, 0.0, Vector3(-Hitbox.TORSO_R, 1.1, 0), Vector3.RIGHT)
 	var skull := Hitbox.depth(Vector3.ZERO, 0.0, Vector3(-Hitbox.HEAD_R, 1.63, 0), Vector3.RIGHT)
 	check(near(torso, Hitbox.TORSO_R * 2.0, 0.01) and near(skull, Hitbox.HEAD_R * 2.0, 0.01), "a player is %.2f m through the chest and %.2f through the head" % [torso, skull])
@@ -2579,53 +2600,51 @@ func _test_penetration() -> void:
 			srv._step_projectiles()
 		srv.projectiles.clear()
 		return [10000 - b.state.health, 10000 - c.state.health, shot]
-	var carbine := WeaponDB.get_def(WeaponDB.find("Kestrel Carbine"))
-	var condor := WeaponDB.get_def(WeaponDB.find("Condor Heavy Rifle"))
-	check(not Projectile.through_walls, "walls are not to be shot through for now")
-	var slug := WeaponDB.find_attachment("Slugs")
-	var stopped := true
-	for z: float in [0.0, 10.0, 40.0]:
-		for load: Array in [["Condor Heavy Rifle", 0], ["Kestrel Carbine", 0], ["Bramble Shotgun", WeaponDB.with_mod(0, slug.slot, slug.index)]]:
-			var tried: Array = shoot.call(load[0], load[1], z, [3.0])
-			stopped = stopped and tried[0] == 0 and tried[2].dead and tried[2].used == 0.0
-	check(stopped, "the heavy rifle, the carbine and a slug all stop at a wall, a pair of them and a 5 cm sheet")
-	Projectile.through_walls = true # the rest of the walls: how it works when it is on
+	var share := func(def: WeaponDef, cost: float) -> float: return maxf(1.0 - cost / def.momentum(), 0.0)
 	var clear: Array = shoot.call("Kestrel Carbine", 0, 80.0, [3.0])
 	check(clear[0] == roundi(carbine.damage_near), "in the open a carbine bullet does %d" % clear[0])
-	var wall: Array = shoot.call("Kestrel Carbine", 0, 0.0, [3.0])
-	var left := 1.0 - (1.0 - Projectile.SPENT_SPEED) * 0.402 / carbine.penetration
-	check(wall[0] == roundi(carbine.damage_near * left), "behind a 40 cm wall %d of that is left" % wall[0])
-	var after: Projectile = shoot.call("Kestrel Carbine", 0, 0.0, [])[2]
+	var wall: Array = shoot.call("Kestrel Carbine", 0, 10.0, [3.0])
+	var left: float = share.call(carbine, 14.0 * tough[Surface.WOOD])
+	check(wall[0] == roundi(carbine.damage_near * left) and left > 0.3 and left < 0.7, "behind 14 cm of wood %d of that is left: the %.0f %% of its momentum it still has" % [wall[0], left * 100.0])
+	var after: Projectile = shoot.call("Kestrel Carbine", 0, 10.0, [])[2]
 	check(not after.dead and near(after.vel.length(), carbine.muzzle_velocity * left, 1.0), "and the bullet flies on at %.0f m/s, not %.0f" % [after.vel.length(), carbine.muzzle_velocity])
 	var in_open: Projectile = shoot.call("Kestrel Carbine", 0, 80.0, [])[2]
 	check(after.distance < in_open.distance * 0.8 and near(after.distance, after.pos.x + 5.0, 0.01), "so it gets there later (%.0f m in the time of %.0f)" % [after.distance, in_open.distance])
-	var heavy: Array = shoot.call("Condor Heavy Rifle", 0, 0.0, [3.0])
-	check(heavy[0] / condor.damage_near > wall[0] / carbine.damage_near + 0.2, "the heavy rifle keeps more behind the same wall (%d of %d)" % [heavy[0], roundi(condor.damage_near)])
-	check(shoot.call("Condor Heavy Rifle", 0, 50.0, [3.0])[0] == 0 and shoot.call("Pocket Nine", 0, 0.0, [3.0])[0] == 0, "but not even that gets through 2 m, nor a pistol through 40 cm")
+	var heavy: Array = shoot.call("Condor Heavy Rifle", 0, 10.0, [3.0])
+	check(heavy[0] / condor.damage_near > wall[0] / carbine.damage_near + 0.2, "the heavy rifle keeps more behind the same boards (%d of %d)" % [heavy[0], roundi(condor.damage_near)])
+	var slug := WeaponDB.find_attachment("Slugs")
+	var slug_mods := WeaponDB.with_mod(0, slug.slot, slug.index)
+	check(shoot.call("Condor Heavy Rifle", 0, 50.0, [3.0])[0] == 0 and shoot.call("Bramble Shotgun", slug_mods, 50.0, [3.0])[0] == 0, "but not even that gets through 2 m of concrete, nor a slug")
+	check(shoot.call("Pocket Nine", 0, 0.0, [3.0])[0] == 0 and shoot.call("Pocket Nine", 0, 40.0, [3.0])[0] > 0, "a pistol bullet stays in 6 cm of concrete and gets through 2 cm of metal")
+	var buck_left: float = shoot.call("Bramble Shotgun", 0, 90.0, [])[2].kept
+	check(buck_left < 0.5, "a crate leaves buckshot %d %% of its momentum, where a carbine keeps %d %%" % [roundi(buck_left * 100.0), roundi(shoot.call("Kestrel Carbine", 0, 90.0, [])[2].kept * 100.0)])
 	var bird := WeaponDB.find_attachment("Birdshot")
 	var bird_mods := WeaponDB.with_mod(0, bird.slot, bird.index)
-	var buck_left: float = shoot.call("Bramble Shotgun", 0, 40.0, [])[2].speed_left()
-	var bird_stopped: Array = shoot.call("Bramble Shotgun", bird_mods, 40.0, [3.0])
-	check(buck_left < 1.0 and bird_stopped[0] == 0 and bird_stopped[2].dead, "a 5 cm sheet leaves buckshot %d%% of its speed and stops birdshot" % roundi(buck_left * 100.0))
+	var bird_stopped: Array = shoot.call("Bramble Shotgun", bird_mods, 90.0, [3.0])
+	check(bird_stopped[0] == 0 and bird_stopped[2].dead, "and stops birdshot")
 	var bird_pair: Array = shoot.call("Bramble Shotgun", bird_mods, 80.0, [2.0, 5.0])
-	check(bird_pair[0] > 0 and bird_pair[1] == 0 and not bird_pair[2].go_through(0.0, 0.0, 0.0), "and so does whoever it hits, however little of them is in the way")
-	check(shoot.call("Kestrel Carbine", 0, 0.0, [0.4 + PlayerMotor.RADIUS])[0] == wall[0], "someone with their back to the far side of the wall is no safer")
+	check(bird_pair[0] > 0 and bird_pair[1] == 0, "and so does whoever it hits")
+	check(shoot.call("Kestrel Carbine", 0, 10.0, [0.14 + PlayerMotor.RADIUS])[0] == wall[0], "someone with their back to the far side of the boards is no safer")
 	var gap: Projectile = shoot.call("Kestrel Carbine", 0, 30.0, [])[2]
-	check(near(gap.used, 0.2, 0.01), "two thin walls cost what they are thick together (%.2f m)" % gap.used)
-	var leaning: Projectile = shoot.call("Condor Heavy Rifle", 0, 0.0, [-PlayerMotor.RADIUS])[2]
-	check(near(leaning.used, torso * Projectile.BODY_COST + 0.4, 0.03), "a wall someone leans on is not skipped (%.2f m in all)" % leaning.used)
-	Projectile.through_walls = false
-	var backed: Array = shoot.call("Condor Heavy Rifle", 0, 0.0, [-PlayerMotor.RADIUS, 3.0])
-	check(backed[0] > 0 and backed[1] == 0 and backed[2].dead, "off again, a bullet through someone leaning on a wall ends in the wall")
+	check(near(gap.kept, share.call(carbine, 20.0 * tough[Surface.WOOD]), 0.01), "two thin walls cost what they are thick together (%.0f %% left)" % (gap.kept * 100.0))
+	var leaning: Projectile = shoot.call("Condor Heavy Rifle", 0, 10.0, [-PlayerMotor.RADIUS])[2]
+	check(near(leaning.kept, share.call(condor, torso * 100.0 * tough[Surface.BODY] + 14.0 * tough[Surface.WOOD]), 0.01), "a wall someone leans on is not skipped (%.0f %% left)" % (leaning.kept * 100.0))
+	# The server can be told otherwise.
+	check(Surface.use("wood:0.4, metal:2").is_empty() and near(Surface.toughness[Surface.WOOD], 0.4, 0.001) and near(Surface.toughness[Surface.PLANT], 0.4, 0.001) and Surface.toughness[Surface.METAL] == 2.0 and Surface.toughness[Surface.CONCRETE] == tough[Surface.CONCRETE], "a server can make wood and metal tougher and leave the rest")
+	check(shoot.call("Kestrel Carbine", 0, 10.0, [3.0])[0] == 0, "and then those boards stop the carbine")
+	check(Surface.use("wool:1,wood,metal:x,glass:-1").size() == 4 and Surface.toughness == Surface._standard(), "what makes no sense changes nothing")
 
 	# --- glass
-	var keeps := 1.0 - Projectile.GLASS_SLOWS
+	var pane_cost: float = 4.0 * tough[Surface.GLASS]
 	var glazed: Array = shoot.call("Kestrel Carbine", 0, 70.0, [3.0])
-	check(glazed[0] == clear[0] and glazed[2].passed.size() == 1, "a bullet through two windows does the same %d behind them" % glazed[0])
+	check(glazed[0] == roundi(carbine.damage_near * share.call(carbine, pane_cost * 2.0)) and glazed[0] > clear[0] * 0.85 and glazed[2].passed.size() == 1, "a bullet through two windows does %d behind them, not %d" % [glazed[0], clear[0]])
+	check(map.panes[-1].broken and map.panes[-2].broken, "and both of them break")
+	map.restore_glass()
+	check(shoot.call("Bramble Shotgun", bird_mods, 70.0, [])[2].dead and map.panes[-2].broken, "any pellet breaks one, even one that stays in it")
 	map.restore_glass()
 	var pane_shot: Projectile = shoot.call("Kestrel Carbine", 0, 70.0, [])[2]
-	check(near(pane_shot.vel.length(), carbine.muzzle_velocity * keeps * keeps, 1.0), "but flies on at %.0f m/s, not %.0f" % [pane_shot.vel.length(), carbine.muzzle_velocity])
-	check(pane_shot.distance < in_open.distance * 0.9 and near(pane_shot.distance, pane_shot.pos.x + 5.0, 0.01), "and so gets there later (%.0f m in the time of %.0f)" % [pane_shot.distance, in_open.distance])
+	check(near(pane_shot.vel.length(), carbine.muzzle_velocity * share.call(carbine, pane_cost * 2.0), 1.0), "it flies on at %.0f m/s, not %.0f" % [pane_shot.vel.length(), carbine.muzzle_velocity])
+	check(near(pane_shot.distance, pane_shot.pos.x + 5.0, 0.01), "and has covered as much ground as it says")
 	var second: Projectile = shoot.call("Kestrel Carbine", 0, 70.0, [])[2]
 	check(near(second.vel.length(), carbine.muzzle_velocity, 0.1), "the next one finds the windows gone and loses nothing")
 
@@ -2634,8 +2653,8 @@ func _test_penetration() -> void:
 	var body: Projectile = pair[2]
 	check(pair[0] == roundi(condor.damage_near) and pair[1] > 0 and pair[1] < pair[0], "one bullet through two people: %d to the first, %d to the second" % [pair[0], pair[1]])
 	var one: Projectile = shoot.call("Condor Heavy Rifle", 0, 80.0, [2.0])[2]
-	check(near(one.used, torso * 0.75, 0.02), "%.2f m of player counts as %.2f m of wall" % [torso, one.used])
-	check(near(body.used, one.used * 2.0, 0.02) and body.passed.size() == 2, "and each of them is hit and paid for once")
+	check(near(one.kept, share.call(condor, torso * 100.0 * tough[Surface.BODY]), 0.01), "a player costs %.2f N s through the chest" % (torso * 100.0 * tough[Surface.BODY]))
+	check(near(1.0 - body.kept, (1.0 - one.kept) * 2.0, 0.01) and body.passed.size() == 2, "and each of them is hit and paid for once")
 	var close: Array = shoot.call("Condor Heavy Rifle", 0, 80.0, [2.0, 2.3])
 	check(close[0] == pair[0] and close[1] == pair[1], "the same when they stand inside each other's reach")
 	check(shoot.call("Pocket Nine", 0, 80.0, [2.0, 5.0])[1] == 0, "a pistol bullet stays in the first")
@@ -2701,7 +2720,7 @@ func _test_spawning() -> void:
 	print("spawning")
 	var srv := GameServer.new()
 	srv.port = 27938
-	srv.map_name = "crossdock"
+	srv.map_name = "yard"
 	srv.fill = 0
 	root.add_child(srv)
 	srv.set_physics_process(false)
@@ -3063,7 +3082,7 @@ func _test_swings() -> void:
 	print("swings")
 	var srv := GameServer.new()
 	srv.port = 27977
-	srv.map_name = "crossdock"
+	srv.map_name = "yard"
 	srv.fill = 0
 	root.add_child(srv)
 	srv.set_physics_process(false)
@@ -3172,7 +3191,7 @@ func _test_server_rules() -> void:
 	print("server rules")
 	var srv := GameServer.new()
 	srv.port = 27931
-	srv.map_name = "crossdock"
+	srv.map_name = "yard"
 	srv.fill = 0
 	root.add_child(srv)
 	srv.set_physics_process(false)
@@ -3493,7 +3512,7 @@ func _test_hibernation() -> void:
 	print("hibernation")
 	var srv := GameServer.new()
 	srv.port = 27933
-	srv.map_name = "crossdock"
+	srv.map_name = "yard"
 	srv.fill = 4
 	root.add_child(srv)
 	srv.set_physics_process(false)
@@ -3523,7 +3542,7 @@ func _test_teams() -> void:
 	print("teams")
 	var srv := GameServer.new()
 	srv.port = 27932
-	srv.map_name = "crossdock"
+	srv.map_name = "yard"
 	srv.fill = 6
 	root.add_child(srv)
 	srv.set_physics_process(false)
@@ -3610,7 +3629,7 @@ func _test_spotting() -> void:
 	print("spotting")
 	var srv := GameServer.new()
 	srv.port = 27933
-	srv.map_name = "crossdock"
+	srv.map_name = "yard"
 	srv.fill = 0
 	root.add_child(srv)
 	srv.set_physics_process(false)
@@ -3810,7 +3829,7 @@ func _test_spotting() -> void:
 	# --- bots leave the key alone
 	srv = GameServer.new()
 	srv.port = 27934
-	srv.map_name = "crossdock"
+	srv.map_name = "yard"
 	srv.fill = 12
 	root.add_child(srv)
 	srv.set_physics_process(false)
@@ -6191,7 +6210,7 @@ func _test_vehicles() -> void:
 		var drawn := AABB(solid.get_center(), Vector3.ZERO)
 		for group: Dictionary in [made.faces, made.patches]:
 			for color: String in group:
-				if color != "" and not VehicleKit.COLORS.has(color):
+				if color != "" and not VehicleKit.PAINTS.has(color):
 					unknown.append("%s on the %s" % [color, kind])
 				var corners: PackedVector3Array = group[color][0]
 				var normals: PackedVector3Array = group[color][1]
@@ -6214,7 +6233,7 @@ func _test_vehicles() -> void:
 		# Mirrors, bumpers and such stick out a little and stop nothing.
 		if not solid.grow(0.36).encloses(drawn):
 			ghosts.append("%s: %s solid, %s drawn" % [kind, solid, drawn])
-	check(most <= 700, "none of the %d vehicles has more than 700 triangles (the %s has %d)" % [VehicleKit.kinds().size(), heaviest, most])
+	check(most <= 1000, "none of the %d vehicles has more than 1000 triangles (the %s has %d)" % [VehicleKit.kinds().size(), heaviest, most])
 	check(unknown.is_empty(), "every colour on them is one there is %s" % ", ".join(unknown))
 	check(inside_out == 0, "they are drawn from the outside")
 	check(flickers.is_empty(), "nothing on them flickers into anything else (%d places)" % flickers.size())
@@ -6222,6 +6241,54 @@ func _test_vehicles() -> void:
 		print("          ", line)
 	check(ghosts.is_empty(), "and they are about as large as they are solid %s" % ", ".join(ghosts))
 	check(VehicleKit.make("van") == VehicleKit.make("van"), "each is made once")
+	# What they are to a bullet: sheet metal with nothing inside, but for the engine.
+	var odd: Array[String] = []
+	var glazed := 0
+	for kind in VehicleKit.kinds():
+		var made := VehicleKit.make(kind)
+		if made.solids.size() != made.planes.size() or made.solids.size() * 2 != made.made_of.size():
+			odd.append("%s: %d solids, %d lists of faces, %d materials" % [kind, made.solids.size(), made.planes.size(), made.made_of.size() / 2])
+			continue
+		for i in made.solids.size():
+			for p in made.solids[i].points:
+				if made.planes[i].any(func(face: Plane) -> bool: return face.distance_to(p) > 0.002):
+					odd.append("%s: a corner of solid %d is outside its own faces" % [kind, i])
+					break
+		glazed += int(not made.panes.is_empty())
+		for pane: Array in made.panes:
+			if not (pane[0] as Transform3D).basis.is_conformal() or (pane[0] as Transform3D).basis.determinant() < 0.9 or pane[1].x < 0.1 or pane[1].y < 0.2:
+				odd.append("%s: a pane of %s at %s" % [kind, pane[1], pane[0]])
+	check(odd.is_empty(), "each part of them knows what it is made of and where its faces are %s" % ", ".join(odd.slice(0, 6)))
+	check(glazed == VehicleKit.kinds().size() - 3, "all of them with a cab have glass in it (%d)" % glazed)
+	var lot := KitMap.new()
+	lot.for_bots = false
+	root.add_child(lot)
+	lot.twin = KitMap.ALONE
+	lot.vehicle("car", Vector3(0, 30, 0), 0.0, "red")
+	lot.vehicle("bus", Vector3(20, 30, 0), 0.0, "red")
+	var probe := MoveProbe.new()
+	lot.add_child(probe)
+	await physics_frame
+	await physics_frame
+	var across := func(x: float, y: float, z: float) -> float:
+		var from := Vector3(x - 3.0, 30.0 + y, z)
+		var sum := 0.0
+		for i in 12:
+			var met := probe.ray(from, Vector3(x + 3.0, 30.0 + y, z))
+			if met.is_empty():
+				return sum
+			var way := probe.through(met, Vector3.RIGHT, 1000.0)
+			sum += way.y
+			from = met.position + Vector3.RIGHT * way.x
+		return INF
+	var doors: float = across.call(0.0, 0.7, -0.6)
+	check(near(doors, 4.0 * VehicleKit.SHEET * 100.0 * Surface.TOUGHNESS[Surface.METAL] * 0.5, 0.15), "a shot through both doors of a car costs %.2f N s" % doors)
+	check(across.call(0.0, 0.6, 1.5) > 40.0, "one through its engine %.0f" % across.call(0.0, 0.6, 1.5))
+	check(across.call(0.0, 1.25, 0.0) == 0.0 and probe.glass_between(Vector3(-3, 31.25, 0.0), Vector3(3, 31.25, 0.0)).size() == 2, "one through its windows meets nothing but two panes of glass")
+	check(across.call(20.0, 2.1, 0.0) == 0.0 and probe.glass_between(Vector3(17, 32.1, 0.0), Vector3(23, 32.1, 0.0)).size() == 2, "and so does one through those of a bus")
+	check(probe.cast(Vector3(-3, 30.95, 0), Vector3(6, 0, 0), MoveProbe.PRONE), "nobody gets in through them")
+	lot.queue_free()
+	await process_frame
 
 
 ## Whether two four-cornered faces in one plane overlap by more than an edge.
@@ -6400,7 +6467,7 @@ func _test_bot_skills() -> void:
 	print("bot skills")
 	var srv := GameServer.new()
 	srv.port = 27978
-	srv.map_name = "crossdock"
+	srv.map_name = "yard"
 	srv.bot_mode = "still"
 	root.add_child(srv)
 	srv.set_physics_process(false)
@@ -6531,6 +6598,21 @@ func _test_bot_skills() -> void:
 		srv.tick += 1
 		srv._sim(bot, brain.think(srv.tick))
 		nearest = minf(nearest, bot.state.pos.distance_to(frag_at))
+	srv.grenades.clear()
+	# Running past the next corner of its way, a little to the side of it.
+	put.call(bot, Vector3(-41, 0, 12), 0.0)
+	bot.state.vel = Vector3(0, 0, -5.6)
+	brain.skill = 0.0
+	brain._has_goal = true
+	brain._repath_tick = 1 << 30
+	brain._path = PackedVector3Array([Vector3(-41, 0, 16), Vector3(-42.1, 0, 12), Vector3(-42.1, 0, 2)])
+	brain._path_i = 1
+	var round_it := 0
+	while brain._path_i == 1 and round_it < 300:
+		srv.tick += 1
+		round_it += 1
+		srv._sim(bot, brain.think(srv.tick))
+	check(round_it < 60, "one that turns slowly does not run rings round a corner of its way (there in %.1f s)" % (round_it / 60.0))
 	check(nearest < 1.0, "one of its own team's does not bother it")
 	var past := Vector3(0, 0, -14)
 	var drawn: Dictionary = walk.call(0.0, Vector3(-38, 0, 18), past, "Frag Grenade", Vector3(-43, 0.1, 8), 150)
@@ -6656,6 +6738,8 @@ func _test_bot_routes() -> void:
 ## Every registered map, each in a world of its own: it must bake a navmesh,
 ## give both teams spawns that stand on it, and let a bot walk from one base
 ## to the other and to every hotspot.
+const ONLY_SEEN := 1 << 10
+
 func _test_maps() -> void:
 	print("maps")
 	var only := CmdArgs.get_string("maps", "") # --maps=<name>,<name> for just those
@@ -6672,6 +6756,10 @@ func _test_maps() -> void:
 			blocks.visual = true # what it draws is tested too
 			blocks.merged = false
 		world.add_child(map)
+		# What is only there to be seen can hide a face as well.
+		for body: StaticBody3D in map.find_children("*", "StaticBody3D", true, false):
+			if body.collision_layer == 0:
+				body.collision_layer = ONLY_SEEN
 		for i in 4:
 			await physics_frame
 		check(MapDB.TITLES.has(map_name), "%s: has a title for the map picker" % map_name)
@@ -6710,6 +6798,9 @@ func _test_maps() -> void:
 				unreachable += 1
 				print("          ", h)
 		check(unreachable == 0, "%s: every hotspot can be walked to (%d of %d cannot)" % [map_name, unreachable, map.hotspots.size()])
+		_check_size(map_name, map)
+		if blocks:
+			_check_materials(map_name, blocks)
 		_check_routes(map_name, map)
 		_check_places(map_name, map)
 		if map is KitMap:
@@ -6723,6 +6814,88 @@ func _test_maps() -> void:
 		await _check_windows(map_name, map, world)
 		world.queue_free()
 		await physics_frame
+
+
+## No map is smaller than the owner wants them, and what it says it covers is
+## covered: there is floor to walk on in most of it, and none outside.
+const LEAST_AREA := 75000.0
+
+func _check_size(map_name: String, map: MapBase) -> void:
+	var mesh := map._nav_region.navigation_mesh
+	var verts := mesh.get_vertices()
+	var floors := {}
+	var outside := 0
+	for p in mesh.get_polygon_count():
+		var poly := mesh.get_polygon(p)
+		var from := Vector2(INF, INF)
+		var to := -from
+		for i in poly:
+			from = from.min(Vector2(verts[i].x, verts[i].z))
+			to = to.max(Vector2(verts[i].x, verts[i].z))
+			outside += int(not map.area.grow(1.0).has_point(Vector2(verts[i].x, verts[i].z)))
+		# In squares of 4 m, one on top of another counted once.
+		for x in range(floori(from.x / 4.0), floori(to.x / 4.0) + 1):
+			for z in range(floori(from.y / 4.0), floori(to.y / 4.0) + 1):
+				floors[Vector2i(x, z)] = true
+	var walked := floors.size() * 16.0
+	check(map.area.get_area() >= LEAST_AREA, "%s: %.0f x %.0f m are %.0f m2, no less than %.0f" % [map_name, map.area.size.x, map.area.size.y, map.area.get_area(), LEAST_AREA])
+	check(walked >= map.area.get_area() * 0.75 and outside == 0, "%s: and one can get to all parts of it (%.0f %%; %d corners of the floor are outside)" % [map_name, minf(walked / map.area.get_area() * 100.0, 100.0), outside])
+
+
+## What things are made of can be told by looking at them: wood is brown, metal is
+## black, dark grey or a strong colour, concrete is some other grey and always thick,
+## and glass can be seen through.
+func _check_materials(map_name: String, map: BlockoutMap) -> void:
+	var wrong: Array[String] = []
+	for paint: String in map._materials:
+		if not map.palette.has(paint) or not map.made_of.has(paint):
+			wrong.append("nobody has said what '%s' is" % paint)
+			continue
+		var shown: Color = (map.palette[paint] as Color).linear_to_srgb()
+		var hue := shown.h * 360.0
+		match int(map.made_of[paint]):
+			Surface.WOOD:
+				if hue < 14.0 or hue > 42.0 or shown.s < 0.3 or shown.v > 0.85:
+					wrong.append("'%s' is wood and not brown" % paint)
+			Surface.METAL:
+				if shown.v > 0.36 and shown.s < 0.55 and not map.unlit.has(paint) and not paint.begins_with("auto_"):
+					wrong.append("'%s' is metal and neither dark nor a strong colour" % paint)
+			Surface.CONCRETE:
+				if shown.s > 0.12 or shown.v < 0.4:
+					wrong.append("'%s' is concrete and not grey" % paint)
+			Surface.GLASS:
+				if not paint.begins_with("auto_"):
+					wrong.append("'%s' is paint, and glass is not painted" % paint)
+	for paint: String in map.flight_colors:
+		if map.made_of.get(paint, -1) == Surface.CONCRETE:
+			wrong.append("stairs of concrete ('%s')" % paint)
+	var solids := [0, 0, 0, 0, 0, 0, 0]
+	for body: StaticBody3D in map.find_children("*", "StaticBody3D", true, false):
+		if body is GlassPane:
+			solids[Surface.GLASS] += 1
+			if (body as GlassPane).tint.a > 0.8:
+				wrong.append("a pane at %s nobody can see through" % body.position)
+			continue
+		if body.collision_layer & MoveProbe.WORLD_MASK == 0:
+			continue
+		if not body.has_meta(Surface.META):
+			wrong.append("something of nothing at %s" % body.position)
+			continue
+		var many := body.get_shape_owners().size()
+		for i in many:
+			solids[Surface.of(body, i)] += 1
+		if Surface.of(body) != Surface.CONCRETE:
+			continue
+		var shape := (body.get_child(0) as CollisionShape3D).shape
+		if shape is BoxShape3D:
+			var sides := [shape.size.x, shape.size.y, shape.size.z]
+			sides.sort()
+			if sides[0] < 0.199 or sides[1] < 0.295:
+				wrong.append("thin concrete at %s, %s" % [body.position, shape.size])
+	check(wrong.is_empty(), "%s: one can see what each thing is made of, and nothing thin is concrete (%d are wrong)" % [map_name, wrong.size()])
+	for line in wrong.slice(0, 20):
+		print("          ", line)
+	print("          solids: %s" % ", ".join(range(6).map(func(m: int) -> String: return "%d %s" % [solids[m], Surface.NAMES[m]])))
 
 
 ## From every place on the map one can walk to every other, and there is a floor
@@ -6906,7 +7079,7 @@ func _check_faces(map_name: String, map: BlockoutMap) -> void:
 	var missed: Array[String] = []
 	var space := map.get_world_3d().direct_space_state
 	var point := PhysicsPointQueryParameters3D.new()
-	point.collision_mask = MoveProbe.WORLD_MASK
+	point.collision_mask = MoveProbe.WORLD_MASK | ONLY_SEEN
 	for b in drawn:
 		var mi := map._drawn[b]
 		var xf := mi.global_transform
@@ -6977,7 +7150,7 @@ func _check_merging(map_name: String, map: BlockoutMap) -> void:
 	# Godot draws the side of a triangle its corners go round clockwise on.
 	var inside_out := 0
 	for mi: MeshInstance3D in map.find_children("*", "MeshInstance3D", true, false):
-		if not mi.mesh is ArrayMesh:
+		if not mi.mesh is ArrayMesh or mi.has_meta(&"two_sided"):
 			continue
 		var parts := mi.mesh.surface_get_arrays(0)
 		var at: PackedVector3Array = parts[Mesh.ARRAY_VERTEX]
@@ -6987,6 +7160,8 @@ func _check_merging(map_name: String, map: BlockoutMap) -> void:
 			var a := at[corners[i]]
 			if (at[corners[i + 2]] - a).cross(at[corners[i + 1]] - a).dot(out[corners[i]]) <= 0.0:
 				inside_out += 1
+				if inside_out < 5:
+					print("          ", a, " ", at[corners[i + 1]], " ", at[corners[i + 2]])
 	check(inside_out == 0, "%s: every triangle is drawn from the outside (%d are not)" % [map_name, inside_out])
 
 
@@ -7172,6 +7347,8 @@ func _check_windows(map_name: String, map: MapBase, world: Node) -> void:
 	var clip := PhysicsRayQueryParameters3D.new()
 	clip.collision_mask = MapBase.CLIP_LAYER
 	for pane in map.panes:
+		if not pane.in_wall:
+			continue
 		var n := pane.normal()
 		# The wall it sits in: feel for the sill just below the pane.
 		var under := pane.position - Vector3(0.0, pane.size.y * 0.5 + 0.05, 0.0)
@@ -7179,7 +7356,7 @@ func _check_windows(map_name: String, map: MapBase, world: Node) -> void:
 		var back := probe.ray(under - n * 0.6, under)
 		if front.is_empty() or back.is_empty():
 			loose += 1
-		elif front.position.distance_to(back.position) < minf(pane.size.x, pane.size.z) * 2.0:
+		elif front.position.distance_to(back.position) < pane.size.z * 2.0:
 			thick += 1
 		if pane.width() < 0.75 or pane.size.y < PlayerMotor.CROUCH_HEIGHT + 0.03:
 			continue

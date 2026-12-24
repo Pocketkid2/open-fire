@@ -9,23 +9,25 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.52, first playable.** Three modes on eight maps, with 25 guns
+Status: **0.53, first playable.** Three modes on ten maps, with 25 guns
 and their attachments, six melee weapons, eight kinds of grenade, bots, ledges and
-windows to vault, and glass that breaks.
+windows to vault, walls to shoot through, and glass that breaks.
 
 | Map | `--map` | What it is | Size |
 | --- | --- | --- | --- |
-| Ridgeline | `ridgeline` | Open country: a hamlet, a farm, a dry river and a ridge. Best with 24 to 32 players | 280 × 190 m |
-| Coldstore | `coldstore` | A warehouse: racking, cold rooms, mezzanines, catwalks and a service tunnel | 154 × 90 m |
-| Vespers | `vespers` | A cathedral with galleries, a tower room, a crypt and cloisters | 120 × 77 m |
-| Flyover | `flyover` | Stacked freeways: a flyover over a freeway over a street market, a car park and subways | 174 × 100 m |
-| Highsteel | `highsteel` | A tower being built: five floors and a basement, open lift shafts, two cranes to walk out on | 124 × 84 m |
-| Terminus | `terminus` | An underground station: a concourse with galleries, and platforms with trains to run through | 154 × 53 m |
-| Drydock | `drydock` | A ferry in an empty dock, from the engine room to the bridge, under a gantry crane | 174 × 90 m |
-| Hothouse | `hothouse` | Glasshouses full of panes to break, a walk in the treetops, gardens and a lily pool | 156 × 82 m |
+| Coldstore | `coldstore` | A frozen-goods park in deep snow: one vast warehouse, a rail yard, docks and service tunnels | 320 × 260 m |
+| Crossdock | `crossdock` | A rail and road terminal: wagons, container stacks under cranes, a long loading dock | 320 × 256 m |
+| Deepwell | `deepwell` | Desert: dunes, cliffs and a dry river, a walled pumping station, compounds, water towers and wells, trenches and tunnels | 320 × 260 m |
+| Drydock | `drydock` | A shipyard: a car ferry in an empty dock, workshops, a slipway and jetties | 320 × 256 m |
+| Flyover | `flyover` | Two freeways, one over the other, with a market, an arcade, a car park and drains below | 320 × 256 m |
+| Highsteel | `highsteel` | A tower going up in a deep pit: open floors, scaffolds, two cranes and a pipe tunnel | 320 × 260 m |
+| Hothouse | `hothouse` | A botanical garden: a palm house full of panes to break, a lake, a hedge maze and tunnels | 320 × 256 m |
+| Ridgeline | `ridgeline` | Hill country: a castle on a ridge with a rail tunnel under it, a hamlet, a farm and a quarry | 344 × 280 m |
+| Terminus | `terminus` | A great station at dusk: the hall, the platforms below, shops and the streets around it | 320 × 250 m |
+| Vespers | `vespers` | A cathedral on a hill, with its crypt and cloisters, and the walled town around it | 320 × 251 m |
 
-Two more only open with `--map`: `crossdock`, a small freight yard, and `range`,
-flat ground for the automated tests.
+They are made for 16 to 32 players. `--map=range` opens one more, a firing range with
+every material in every thickness.
 
 ## Install
 
@@ -187,29 +189,32 @@ BURST, SEMI, BOLT or PUMP. Click one for its numbers, what you see when you aim
 with it, and where its shots land on somebody 10 m away, from the hip and aimed.
 That changes with the attachments; a grey ring shows the gun without them.
 
-Bullets take time to arrive and fall on the way. They stop at walls, but the
-stronger ones go through people, losing speed and damage. The last column is
-what is left after one player hit in the middle of the chest.
+Bullets take time to arrive and fall on the way. They go through people and
+walls as far as their momentum (weight times speed) lasts, losing speed and damage.
+Glass costs them next to nothing, wood some, concrete and metal the most, and more of
+it the thicker it is. [docs/WALLBANG.md](docs/WALLBANG.md) has all the numbers and how
+to change them; on the Range a panel tells you what each shot went through. The last
+column here is what is left after one player hit in the middle of the chest.
 
 | Weapon | Speed | Time to 50 m | Drop at 50 m | At 100 m | Left |
 | --- | --- | --- | --- | --- | --- |
-| Condor Heavy Rifle | 1000 m/s | 50 ms | 4 cm | 14 cm | 74% |
-| Goshawk Bolt Rifle | 940 m/s | 53 ms | 5 cm | 16 cm | 62% |
-| Harrier Sniper Rifle | 880 m/s | 57 ms | 5 cm | 18 cm | 58% |
-| Longreach DMR | 840 m/s | 60 ms | 6 cm | 20 cm | 54% |
-| Merlin Scout Rifle | 800 m/s | 63 ms | 6 cm | 22 cm | 44% |
-| Kite Rifle | 740 m/s | 68 ms | 7 cm | 25 cm | 37% |
-| Heron Battle Rifle | 720 m/s | 69 ms | 7 cm | 26 cm | 48% |
-| Badger LMG | 680 m/s | 74 ms | 8 cm | 29 cm | 41% |
-| Shrike Burst Rifle | 660 m/s | 76 ms | 9 cm | 31 cm | 33% |
-| Kestrel Carbine | 640 m/s | 78 ms | 9 cm | 33 cm | 31% |
+| Condor Heavy Rifle | 1000 m/s | 50 ms | 4 cm | 14 cm | 93% |
+| Goshawk Bolt Rifle | 940 m/s | 53 ms | 5 cm | 16 cm | 67% |
+| Harrier Sniper Rifle | 880 m/s | 57 ms | 5 cm | 18 cm | 65% |
+| Longreach DMR | 840 m/s | 60 ms | 6 cm | 20 cm | 63% |
+| Merlin Scout Rifle | 800 m/s | 63 ms | 6 cm | 22 cm | 26% |
+| Kite Rifle | 740 m/s | 68 ms | 7 cm | 25 cm | 20% |
+| Heron Battle Rifle | 720 m/s | 69 ms | 7 cm | 26 cm | 57% |
+| Badger LMG | 680 m/s | 74 ms | 8 cm | 29 cm | 13% |
+| Shrike Burst Rifle | 660 m/s | 76 ms | 9 cm | 31 cm | 10% |
+| Kestrel Carbine | 640 m/s | 78 ms | 9 cm | 33 cm | 8% |
 | Hornet PDW | 610 m/s | 82 ms | 10 cm | 36 cm | |
-| Rook Rifle | 600 m/s | 83 ms | 10 cm | 37 cm | 44% |
+| Rook Rifle | 600 m/s | 83 ms | 10 cm | 37 cm | 48% |
 | Swift Carbine | 590 m/s | 85 ms | 11 cm | 39 cm | |
-| Bison .50 | 440 m/s | 114 ms | 18 cm | 68 cm | 31% |
+| Bison .50 | 440 m/s | 114 ms | 18 cm | 68 cm | 65% |
 | Wasp SMG | 430 m/s | 116 ms | 19 cm | 71 cm | |
 | Cicada SMG | 420 m/s | 119 ms | 20 cm | 74 cm | |
-| Ridgeback Revolver | 410 m/s | 122 ms | 21 cm | 78 cm | |
+| Ridgeback Revolver | 410 m/s | 122 ms | 21 cm | 78 cm | 11% |
 | Locust LMG | 390 m/s | 128 ms | 23 cm | 86 cm | |
 | Pocket Nine | 370 m/s | 135 ms | 25 cm | 95 cm | |
 | Gnat Machine Pistol | 350 m/s | 143 ms | 28 cm | 106 cm | |
@@ -302,20 +307,21 @@ If somebody you blinded is killed by a team mate meanwhile, you get an assist.
 ## Host a server
 
 ```sh
-tools/server.sh                                   # 10-player match on UDP 27565
+tools/server.sh                                   # 16-player match on UDP 27565
 tools/server.sh --map=vespers --bots=12 --max-players=24 --score-limit=75
 ```
 
-On Windows: `godot_console --headless --path . -- --server --stats --bots=10`
+On Windows: `godot_console --headless --path . -- --server --stats --bots=16`
 (plain `godot` with Scoop). Players join from the main menu with your address.
 Open or forward the UDP port.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--port` | 27565 | UDP port |
-| `--bots` | 0 (10 in `server.sh`) | Bots fill the match up to this many players and make room as people join |
+| `--bots` | 0 (16 in `server.sh`) | Bots fill the match up to this many players and make room as people join |
 | `--skill` | 0.5 | Bot difficulty, 0 to 1. Better bots also carry more kinds of gun |
 | `--damage` | 1.0 | Multiplies all damage, 0.5 to 2.0, for testing |
+| `--toughness` | | How hard things are to shoot through, as in `wood:0.2,metal:1`, for testing |
 | `--max-players` | 16 | Up to 32 |
 | `--map`, `--mode` | any | The first map and mode; players vote on the next |
 | `--score-limit`, `--point-limit`, `--hill-limit` | 50, 300, 200 | The team score that wins a round of each mode |
@@ -327,7 +333,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.52.1-2791a05f`: the version, then a fingerprint of the scripts,
+it starts (`0.53.0-2791a05f`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message that names both and says which is older. To fix it,
 run `git pull` and `godot --headless --path . --import` on both machines, and
@@ -343,13 +349,14 @@ content/   weapons, attachments and maps
 assets/    recorded sounds, pictures of the maps
 tests/     headless tests and tools that render or measure things
 tools/     run and test scripts; tools/windows/ has the Windows installer and launcher
-docs/      how the netcode works
+docs/      how the netcode and shooting through walls work
 ```
 
 ```sh
 tools/test.sh          # unit tests, then hit registration at several latencies
 tools/test.sh quick    # unit tests only
-godot --path . -- --quickplay --map=crossdock --selftest-input  # keys and mouse through the real input path
+tools/wallbang.sh      # what goes through what: tests it and writes docs/WALLBANG.md
+godot --path . -- --quickplay --map=yard --selftest-input  # keys and mouse through the real input path
 godot --path . -- --quickplay --autopilot --duration=60 --hitch-log   # a match that plays itself
 godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=/tmp/gallery.png
 ```

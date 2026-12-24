@@ -7,23 +7,71 @@ extends MapBase
 const SHADER := preload("res://shared/maps/blockout.gdshader")
 const UNLIT_SHADER := preload("res://shared/maps/unlit.gdshader")
 
-## Named colours a map can paint with.
-var palette := {
-	"ground": Color(0.3, 0.29, 0.28),
-	"concrete": Color(0.5, 0.48, 0.44),
-	"wall": Color(0.4, 0.4, 0.39),
-	"dark": Color(0.2, 0.21, 0.23),
-	"rust": Color(0.58, 0.22, 0.15),
-	"teal": Color(0.12, 0.42, 0.44),
-	"mustard": Color(0.66, 0.46, 0.1),
-	"navy": Color(0.14, 0.2, 0.36),
-	"cream": Color(0.58, 0.52, 0.4),
-	"wood": Color(0.5, 0.34, 0.18),
-}.merged(VehicleKit.COLORS)
+## Everything a map is painted with, by name: [colour, what it is made of]. The two
+## go together, so that somebody who sees a thing knows what a bullet does to it.
+## Concrete is grey, from mid-grey to nearly white. Metal is black, dark grey or a
+## strong colour. Wood is brown. What one walks on out of doors (GROUND) and what
+## grows there (PLANT) look like themselves. Glass is not painted: see window().
+## tests/run_tests.gd holds every map to that.
+const PAINTS := {
+	"pale": [Color(0.68, 0.67, 0.65), Surface.CONCRETE],
+	"concrete": [Color(0.47, 0.465, 0.45), Surface.CONCRETE],
+	"cement": [Color(0.36, 0.36, 0.355), Surface.CONCRETE],
+	"wall": [Color(0.27, 0.27, 0.27), Surface.CONCRETE],
+	"slate": [Color(0.17, 0.172, 0.18), Surface.CONCRETE],
+	"black": [Color(0.012, 0.012, 0.014), Surface.METAL],
+	"dark": [Color(0.03, 0.032, 0.037), Surface.METAL],
+	"steel": [Color(0.06, 0.065, 0.075), Surface.METAL],
+	"red": [Color(0.5, 0.03, 0.025), Surface.METAL],
+	"yellow": [Color(0.72, 0.42, 0.015), Surface.METAL],
+	"green": [Color(0.03, 0.2, 0.07), Surface.METAL],
+	"olive": [Color(0.1, 0.15, 0.03), Surface.METAL],
+	"teal": [Color(0.01, 0.24, 0.27), Surface.METAL],
+	"navy": [Color(0.015, 0.045, 0.2), Surface.METAL],
+	"sky": [Color(0.05, 0.27, 0.6), Surface.METAL],
+	"orange": [Color(0.75, 0.2, 0.02), Surface.METAL],
+	"blue": [Color(0.03, 0.17, 0.62), Surface.METAL],
+	"wood": [Color(0.4, 0.22, 0.09), Surface.WOOD],
+	"plank": [Color(0.5, 0.31, 0.15), Surface.WOOD],
+	"timber": [Color(0.17, 0.085, 0.035), Surface.WOOD],
+	"bark": [Color(0.12, 0.07, 0.035), Surface.WOOD],
+	"ground": [Color(0.24, 0.235, 0.225), Surface.GROUND],
+	"asphalt": [Color(0.085, 0.087, 0.092), Surface.GROUND],
+	"paving": [Color(0.38, 0.36, 0.33), Surface.GROUND],
+	"tiles": [Color(0.55, 0.53, 0.48), Surface.GROUND],
+	"grass": [Color(0.13, 0.24, 0.05), Surface.GROUND],
+	"meadow": [Color(0.2, 0.28, 0.06), Surface.GROUND],
+	"dirt": [Color(0.24, 0.16, 0.09), Surface.GROUND],
+	"gravel": [Color(0.33, 0.31, 0.28), Surface.GROUND],
+	"rock": [Color(0.3, 0.27, 0.24), Surface.GROUND],
+	"sand": [Color(0.5, 0.36, 0.205), Surface.GROUND],
+	"dune": [Color(0.56, 0.41, 0.24), Surface.GROUND],
+	"snow": [Color(0.8, 0.84, 0.88), Surface.GROUND],
+	"carpet": [Color(0.3, 0.03, 0.035), Surface.GROUND],
+	"rug": [Color(0.05, 0.09, 0.2), Surface.GROUND],
+	"water": [Color(0.05, 0.16, 0.2), Surface.GROUND],
+	"leaf": [Color(0.07, 0.19, 0.03), Surface.PLANT],
+	"hedge": [Color(0.04, 0.14, 0.03), Surface.PLANT],
+	"cactus": [Color(0.1, 0.24, 0.09), Surface.PLANT],
+	"hay": [Color(0.6, 0.42, 0.12), Surface.PLANT],
+	"sack": [Color(0.42, 0.32, 0.19), Surface.GROUND],
+	"line": [Color(0.75, 0.74, 0.7), Surface.GROUND],
+	"line_yellow": [Color(0.75, 0.5, 0.06), Surface.GROUND],
+	"lamp": [Color(1.0, 0.95, 0.82), Surface.METAL],
+	"skylight": [Color(0.78, 0.86, 0.94), Surface.METAL],
+}
+## The colours in use, name -> colour, and what each is made of, name -> material.
+## What is in neither is drawn pink.
+var palette := {}
+var made_of := {}
 
 ## Names from the palette drawn at full brightness whatever the light: lamps, or
 ## the sky seen through a roof.
-var unlit: Array[String] = []
+var unlit: Array[String] = ["lamp", "skylight"]
+
+## While this is more than 0 the pieces added are hollow, with a skin so many
+## metres thick, as far as a bullet is concerned. See Surface.
+var skin := 0.0
 
 ## Colours that say whose end it is. They trade places when the teams do.
 var team_colors := {"orange": "blue", "blue": "orange", "orange_wall": "blue_wall", "blue_wall": "orange_wall"}
@@ -45,19 +93,35 @@ var merged := true
 
 ## The two ends of every flight of stairs, bottom first.
 var flights: Array = []
+## What each of them is painted with.
+var flight_colors := {}
 ## The same for every slope wide enough to walk on, stairs or not, and its width.
 var slopes: Array = []
 
+var _dress := {} # [material, skin] -> what Surface.dress() takes
 var _unit_box: BoxMesh
 var _materials := {}
 var _geometry: Node3D
 var _overhead: Array[StaticBody3D] = []
-var _ladder_guards: Array[StaticBody3D] = []
+var _guards: Array[StaticBody3D] = [] # what stops players, and has to stop bots too
 var _drawn: Array[MeshInstance3D] = [] # every block to be seen
 var _stairs_drawn: Array[MeshInstance3D] = [] # and ladders
 var _stair_meshes := {}
 var _stair_shapes := {} # mesh -> [corners, normals], four corners to a face
 var _plain := {} # mesh -> true, for those without the lines of the metre grid
+
+
+func _init() -> void:
+	for paints: Dictionary in [PAINTS, VehicleKit.PAINTS]:
+		for paint_name: String in paints:
+			paint(paint_name, paints[paint_name][0], paints[paint_name][1])
+
+
+## A colour of this map's own, and what it is made of. `color` is in linear light,
+## as all of them are: it looks paler on the screen.
+func paint(paint_name: String, color: Color, material: int) -> void:
+	palette[paint_name] = color
+	made_of[paint_name] = material
 
 
 func _ready() -> void:
@@ -111,6 +175,10 @@ func window(center: Vector3, size: Vector3) -> void:
 		_add_window(Vector3(-center.x, center.y, -center.z), size)
 
 
+## What the windows added from now on are tinted with. See GlassPane.
+var tint := GlassPane.CLEAR
+
+
 ## A window wider than MAX_PANE is made of several panes side by side.
 const MAX_PANE := 4.5
 
@@ -122,9 +190,9 @@ func _add_window(center: Vector3, size: Vector3) -> void:
 	for i in n:
 		var off := (i + 0.5) * each - width * 0.5
 		if across_x:
-			add_pane(center + Vector3(off, 0.0, 0.0), Vector3(each, size.y, GLASS_THICKNESS))
+			add_pane(center + Vector3(off, 0.0, 0.0), Vector3(each, size.y, GLASS_THICKNESS), tint).in_wall = true
 		else:
-			add_pane(center + Vector3(0.0, 0.0, off), Vector3(GLASS_THICKNESS, size.y, each))
+			add_pane(center + Vector3(0.0, 0.0, off), Vector3(GLASS_THICKNESS, size.y, each), tint).in_wall = true
 
 
 ## A walkable slab whose top surface runs from `bottom` to `top` (both are
@@ -140,6 +208,7 @@ func ramp(bottom: Vector3, top: Vector3, width: float, color: String, thickness 
 func stairs(bottom: Vector3, top: Vector3, width: float, color: String, thickness := 0.3) -> void:
 	_add_ramp(bottom, top, width, color, thickness, true)
 	flights.append([bottom, top])
+	flight_colors[color] = true
 	if symmetric:
 		flights.append([Vector3(-bottom.x, bottom.y, -bottom.z), Vector3(-top.x, top.y, -top.z)])
 		_add_ramp(Vector3(-bottom.x, bottom.y, -bottom.z), Vector3(-top.x, top.y, -top.z), width, color, thickness, true)
@@ -198,7 +267,7 @@ func _add_ladder(foot: Vector3, top: float, out: Vector3, color: String, wall: f
 		# Up to under the hull of somebody about to climb off.
 		var high := top - PlayerMotor.LEDGE_MAX - foot.y
 		var size := Vector3(absf(l.side().x), 0.0, absf(l.side().z)) * Ladder.WIDTH + l.out.abs() * LADDER_BAR + Vector3(0.0, high, 0.0)
-		_ladder_guards.append(add_clip(foot + Vector3(0.0, high * 0.5, 0.0), size))
+		_guards.append(add_clip(foot + Vector3(0.0, high * 0.5, 0.0), size))
 	if not visual:
 		return
 	var high := top - foot.y
@@ -293,17 +362,29 @@ func _add_block(xform: Transform3D, size: Vector3, color: String, drawn := true)
 	var cs := CollisionShape3D.new()
 	cs.shape = shape
 	body.add_child(cs)
+	Surface.dress(body, _dressed(color))
 	if visual and drawn:
-		var mi := MeshInstance3D.new()
-		mi.mesh = _unit_box
-		mi.scale = size
-		mi.material_override = _material(color)
-		body.add_child(mi)
-		_drawn.append(mi)
+		body.add_child(_draw_box(size, color))
 	_geometry.add_child(body)
 	if overhead:
 		_overhead.append(body)
 	return body
+
+
+func _draw_box(size: Vector3, color: String) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _unit_box
+	mi.scale = size
+	mi.material_override = _material(color)
+	_drawn.append(mi)
+	return mi
+
+
+func _dressed(color: String) -> PackedFloat32Array:
+	var key := [made_of.get(color, Surface.CONCRETE), skin]
+	if not _dress.has(key):
+		_dress[key] = PackedFloat32Array(key)
+	return _dress[key]
 
 
 ## A vehicle of a VehicleKit kind standing at `at`, facing +Z before it is
@@ -324,6 +405,23 @@ func _add_vehicle(kind: String, at: Vector3, yaw_deg: float, color: String, uphi
 		var cs := CollisionShape3D.new()
 		cs.shape = shape
 		body.add_child(cs)
+	Surface.dress(body, made.made_of)
+	body.set_meta(Surface.META_PLANES, made.planes)
+	for pane: Array in made.panes:
+		add_pane_at(body.transform * (pane[0] as Transform3D), pane[1], made.tint if tint == GlassPane.CLEAR else tint, pane[2])
+	# Nobody climbs in through a broken window, so that a cabin need not be fit to
+	# walk about in.
+	if not made.cabins.is_empty():
+		var shut := StaticBody3D.new()
+		shut.collision_layer = CLIP_LAYER
+		shut.collision_mask = 0
+		shut.transform = body.transform
+		for shape in made.cabins:
+			var cs := CollisionShape3D.new()
+			cs.shape = shape
+			shut.add_child(cs)
+		add_child(shut)
+		_guards.append(shut)
 	if visual:
 		for flat: bool in [false, true]:
 			var shapes := made.patches if flat else made.faces
@@ -341,6 +439,259 @@ func _add_vehicle(kind: String, at: Vector3, yaw_deg: float, color: String, uphi
 				body.add_child(mi)
 				_stairs_drawn.append(mi)
 	_geometry.add_child(body)
+
+
+# ------------------------------------------------------------------ landscapes
+
+## The ground, on maps that have any that is not flat.
+var land: Terrain
+
+## Lay the ground from `x0` to `x1` and `z0` to `z1`. See Terrain for `step`,
+## `height`, `pits` and `holes`. `paint_by` is given (place, unit vector up from the
+## ground) and says which colour of the palette goes there. It has to be out of
+## doors stuff: GROUND.
+func terrain(x0: float, x1: float, z0: float, z1: float, step: float, height: Callable, paint_by: Callable, pits: Array = [], holes: Array = []) -> void:
+	land = Terrain.new(x0, x1, z0, z1, step, height, pits, holes)
+	var together: ShaderMaterial = null
+	for corners: PackedVector3Array in land.triangles(MERGE_CELL).values():
+		var body := StaticBody3D.new()
+		body.collision_layer = MoveProbe.WORLD_MASK
+		body.collision_mask = 0
+		var shape := ConcavePolygonShape3D.new()
+		shape.set_faces(corners)
+		var cs := CollisionShape3D.new()
+		cs.shape = shape
+		body.add_child(cs)
+		Surface.dress(body, PackedFloat32Array([Surface.GROUND, 0.0]))
+		if visual:
+			if together == null:
+				together = _merged_material()
+			var mi := MeshInstance3D.new()
+			mi.mesh = Terrain.mesh(corners, func(at: Vector3, up: Vector3) -> Color: return palette.get(paint_by.call(at, up), Color.MAGENTA))
+			mi.material_override = together
+			body.add_child(mi)
+		_geometry.add_child(body)
+
+
+## How high the ground is there.
+func ground(x: float, z: float) -> float:
+	return land.height(x, z) if land != null else 0.0
+
+
+## Paint on a floor or on the ground: the lines on a road, a number, a zebra
+## crossing. `at` is its middle, on the floor. There is nothing to it but colour.
+func marking(at: Vector3, long_x: float, long_z: float, color: String, yaw_deg := 0.0) -> void:
+	_add_marking(at, long_x, long_z, color, yaw_deg)
+	if symmetric:
+		_add_marking(Vector3(-at.x, at.y, -at.z), long_x, long_z, color, yaw_deg)
+
+
+const MARK_LIFT := 0.02
+static var _mark_mesh: ArrayMesh
+
+func _add_marking(at: Vector3, long_x: float, long_z: float, color: String, yaw_deg: float) -> void:
+	if not visual:
+		return
+	var verts := PackedVector3Array([Vector3(-0.5, 0, -0.5), Vector3(-0.5, 0, 0.5), Vector3(0.5, 0, 0.5), Vector3(0.5, 0, -0.5)])
+	var normals := PackedVector3Array([Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP])
+	if _mark_mesh == null:
+		_mark_mesh = _quads(verts, normals)
+	_stair_shapes[_mark_mesh] = [verts, normals]
+	_plain[_mark_mesh] = true
+	var stand := Node3D.new()
+	stand.position = at + Vector3(0.0, MARK_LIFT, 0.0)
+	stand.rotation.y = deg_to_rad(yaw_deg)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _mark_mesh
+	mi.scale = Vector3(long_x, 1.0, long_z)
+	mi.material_override = _material(color)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	stand.add_child(mi)
+	_geometry.add_child(stand)
+	_stairs_drawn.append(mi)
+
+
+# ------------------------------------------------------------------ round things
+
+## A block standing any way at all.
+func block(place: Transform3D, size: Vector3, color: String) -> void:
+	_add_block(place, size, color)
+	if symmetric:
+		_add_block(Transform3D(Basis(Vector3.UP, PI) * place.basis, Vector3(-place.origin.x, place.origin.y, -place.origin.z)), size, color)
+
+
+## The same, but only to be seen: nothing runs into it and no bullet notices. For
+## what is no thicker than paint, or too small to matter.
+func detail(place: Transform3D, size: Vector3, color: String) -> void:
+	_add_detail(place, size, color)
+	if symmetric:
+		_add_detail(Transform3D(Basis(Vector3.UP, PI) * place.basis, Vector3(-place.origin.x, place.origin.y, -place.origin.z)), size, color)
+
+
+func _add_detail(place: Transform3D, size: Vector3, color: String) -> void:
+	if not visual:
+		return
+	if merged:
+		# Without a body: there are thousands, and the physics engine only takes so many.
+		var stand := Node3D.new()
+		stand.transform = place
+		stand.add_child(_draw_box(size, color))
+		_geometry.add_child(stand)
+	else:
+		_add_block(place, size, color).collision_layer = 0
+	# The shadow of a wire is only a row of dots.
+	if size[size.min_axis_index()] + size[3 - size.min_axis_index() - size.max_axis_index()] < 0.08:
+		_drawn[-1].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## A flat shape given by its corners (x, y), going round and bulging outwards, made
+## `long` metres thick along Z, half of it either way: a gable, a wedge, a hull.
+func extrude(place: Transform3D, outline: Array, long: float, color: String) -> void:
+	_add_shaped(place, [place.basis, outline, long], color)
+	if symmetric:
+		var turned := Transform3D(Basis(Vector3.UP, PI) * place.basis, Vector3(-place.origin.x, place.origin.y, -place.origin.z))
+		_add_shaped(turned, [turned.basis, outline, long], color)
+
+
+## Something turned on a lathe, with `sides` flat sides, an even number: a post, a
+## drum, a tank, a cone, and pushed out of shape a boulder. `outline` goes from the
+## bottom up as (distance from the middle, height), has to bulge outwards and never
+## quite reaches the middle. `place` may lay it down, stretch it or lean it over.
+func lathe(place: Transform3D, outline: Array, sides: int, color: String) -> void:
+	_add_lathe(place, outline, sides, color)
+	if symmetric:
+		_add_lathe(Transform3D(Basis(Vector3.UP, PI) * place.basis, Vector3(-place.origin.x, place.origin.y, -place.origin.z)), outline, sides, color)
+
+
+static var _shaped := {} # what was asked for -> [shape, planes, corners, normals, mesh]
+
+func _add_lathe(place: Transform3D, outline: Array, sides: int, color: String) -> void:
+	_add_shaped(place, [place.basis, outline, sides], color)
+
+
+## `how` is [basis, outline, how many sides on a lathe or how many metres long].
+func _add_shaped(place: Transform3D, how: Array, color: String) -> void:
+	if not _shaped.has(how):
+		_shaped[how] = _shape_of(_rings(how[1], how[2]) if how[2] is int else _ends(how[1], how[2]), how[0])
+	var made: Array = _shaped[how]
+	var body := StaticBody3D.new()
+	body.collision_layer = MoveProbe.WORLD_MASK
+	body.collision_mask = 0
+	body.position = place.origin
+	var cs := CollisionShape3D.new()
+	cs.shape = made[0]
+	body.add_child(cs)
+	Surface.dress(body, _dressed(color))
+	body.set_meta(Surface.META_PLANES, [made[1]])
+	if visual:
+		if made[4] == null:
+			made[4] = _quads(made[2], made[3])
+		var mi := MeshInstance3D.new()
+		mi.mesh = made[4]
+		mi.material_override = _material(color)
+		_stair_shapes[mi.mesh] = [made[2], made[3]]
+		body.add_child(mi)
+		_stairs_drawn.append(mi)
+	_geometry.add_child(body)
+	if overhead:
+		_overhead.append(body)
+
+
+static func _rings(outline: Array, sides: int) -> Array[PackedVector3Array]:
+	var rings: Array[PackedVector3Array] = []
+	for p: Vector2 in outline:
+		var ring := PackedVector3Array()
+		for side in sides:
+			var way := Vector2.from_angle(TAU * (side + 0.5) / sides) * p.x / cos(PI / sides)
+			ring.append(Vector3(way.x, p.y, way.y))
+		rings.append(ring)
+	return rings
+
+
+static func _ends(outline: Array, long: float) -> Array[PackedVector3Array]:
+	var corners := outline.duplicate()
+	# Faces have four corners, so there have to be an even number.
+	if corners.size() % 2 == 1:
+		corners.insert(2, (corners[1] + corners[2]) * 0.5)
+	var ends: Array[PackedVector3Array] = [[], []]
+	for p: Vector2 in corners:
+		ends[0].append(Vector3(p.x, p.y, -long * 0.5))
+		ends[1].append(Vector3(p.x, p.y, long * 0.5))
+	return ends
+
+
+## A convex solid from rings of corners, one after another, each closed.
+static func _shape_of(rings: Array[PackedVector3Array], basis: Basis) -> Array:
+	var points := PackedVector3Array()
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var cuts: Array[Plane] = []
+	var middle := Vector3.ZERO
+	for ring in rings:
+		for p in ring:
+			points.append(basis * p)
+			middle += basis * p
+	middle /= points.size()
+	var sides := rings[0].size()
+	var face := func(a: int, b: int, c: int, d: int) -> void:
+		var corners := PackedVector3Array([points[a], points[b], points[c], points[d]])
+		var n := (corners[2] - corners[0]).cross(corners[3] - corners[1]).normalized()
+		if n.dot((corners[0] + corners[2]) * 0.5 - middle) < 0.0:
+			corners = PackedVector3Array([points[a], points[d], points[c], points[b]])
+			n = -n
+		verts.append_array(corners)
+		normals.append_array([n, n, n, n])
+		cuts.append(Plane(n, corners[0]))
+	for r in range(1, rings.size()):
+		for i in sides:
+			var j := (i + 1) % sides
+			face.call((r - 1) * sides + i, (r - 1) * sides + j, r * sides + j, r * sides + i)
+	for from: int in [0, points.size() - sides]:
+		for i in range(1, sides - 1, 2):
+			face.call(from, from + i, from + i + 1, from + i + 2)
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = points
+	return [shape, Surface.distinct(cuts), verts, normals, null]
+
+
+# ------------------------------------------------------------------ wire fences
+
+## Wire netting from `a` to `b`, `high` metres. It stops people. Bullets, grenades
+## and looks go through it, so there is no saying what it is made of.
+func netting(a: Vector3, b: Vector3, high: float) -> void:
+	_add_netting(a, b, high)
+	if symmetric:
+		_add_netting(Vector3(-a.x, a.y, -a.z), Vector3(-b.x, b.y, -b.z), high)
+
+
+static var _wire: ShaderMaterial
+
+func _add_netting(a: Vector3, b: Vector3, high: float) -> void:
+	var way := Vector3(b.x - a.x, 0.0, b.z - a.z)
+	var long := way.length()
+	var low := minf(a.y, b.y)
+	var shut := add_clip(Vector3((a.x + b.x) * 0.5, (low + maxf(a.y, b.y) + high) * 0.5, (a.z + b.z) * 0.5), Vector3(0.1, maxf(a.y, b.y) - low + high, long))
+	shut.basis = Basis.looking_at(way)
+	_guards.append(shut)
+	if not visual:
+		return
+	if _wire == null:
+		_wire = ShaderMaterial.new()
+		_wire.shader = preload("res://shared/maps/netting.gdshader")
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([a, a + Vector3.UP * high, b + Vector3.UP * high, b])
+	var n := Vector3.UP.cross(way).normalized()
+	arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array([n, n, n, n])
+	arrays[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2(0, 0), Vector2(0, high), Vector2(long, high), Vector2(long, 0)])
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3])
+	var mi := MeshInstance3D.new()
+	mi.mesh = ArrayMesh.new()
+	(mi.mesh as ArrayMesh).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mi.material_override = _wire
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.set_meta(&"two_sided", true)
+	add_child(mi)
 
 
 const STAIR_RISE := 0.2 ## metres, about
@@ -555,12 +906,12 @@ func _overlap(f: int, g: int) -> bool:
 	var sides := []
 	for face: int in [f, g]:
 		var body: Node3D = _drawn[face / 6].get_parent()
-		var size := (body.get_child(0) as CollisionShape3D).shape as BoxShape3D
+		var size := _drawn[face / 6].scale
 		var axis := face / 2 % 3
 		var u := (axis + 1) % 3
 		var v := (axis + 2) % 3
-		sides.append_array([body.position + body.basis[axis] * size.size[axis] * (0.5 if face % 2 == 1 else -0.5),
-				body.basis[u] * size.size[u] * 0.5, body.basis[v] * size.size[v] * 0.5])
+		sides.append_array([body.position + body.basis[axis] * size[axis] * (0.5 if face % 2 == 1 else -0.5),
+				body.basis[u] * size[u] * 0.5, body.basis[v] * size[v] * 0.5])
 	return faces_overlap(sides[0], sides[1], sides[2], sides[3], sides[4], sides[5])
 
 
@@ -583,9 +934,7 @@ func _merge_visuals() -> void:
 		if not cells.has(key):
 			cells[key] = PackedInt32Array()
 		cells[key].append(i)
-	var together := ShaderMaterial.new()
-	together.shader = SHADER
-	together.set_shader_parameter("vertex_colors", true)
+	var together := _merged_material()
 	var paints := {}
 	for key: Array in cells:
 		var verts := PackedVector3Array()
@@ -605,15 +954,19 @@ func _merge_visuals() -> void:
 				paint = paints[kind]
 			else:
 				paint.resize(many)
-				paint.fill(Color.WHITE if key[3] != null else (mi.material_override as ShaderMaterial).get_shader_parameter("base_color"))
-				if plain:
-					for k in many:
-						paint[k].a = 0.0
+				var one := Color.WHITE
+				if key[3] == null:
+					var look := mi.material_override as ShaderMaterial
+					one = look.get_shader_parameter("base_color")
+					one.a = 0.0 if plain else int(look.get_shader_parameter("pattern")) / PATTERNS
+				paint.fill(one)
 				paints[kind] = paint
 			verts.append_array(body.transform * mi.transform * (shape[0] as PackedVector3Array))
 			normals.append_array(turn * (shape[1] as PackedVector3Array))
 			colors.append_array(paint)
 			mi.free()
+			if not body is CollisionObject3D and body.get_child_count() == 0:
+				body.free()
 		if verts.is_empty():
 			continue
 		var piece := MeshInstance3D.new()
@@ -621,6 +974,13 @@ func _merge_visuals() -> void:
 		piece.material_override = together if key[3] == null else key[3]
 		piece.cast_shadow = key[2]
 		add_child(piece)
+
+
+static func _merged_material() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = SHADER
+	m.set_shader_parameter("vertex_colors", true)
+	return m
 
 
 ## The corners and normals of a unit box without the faces whose bits are set.
@@ -683,13 +1043,19 @@ static func faces_overlap(c0: Vector3, u0: Vector3, v0: Vector3, c1: Vector3, u1
 	return true
 
 
+## The lines drawn on each material (see blockout.gdshader). They go into the mesh
+## as the last number of a colour, in so many parts of 1.
+const PATTERN := {Surface.CONCRETE: 1, Surface.METAL: 2, Surface.WOOD: 3}
+const PATTERNS := 4.0
+
 func _material(color: String) -> ShaderMaterial:
 	if _materials.has(color):
 		return _materials[color]
 	var m := ShaderMaterial.new()
 	m.shader = UNLIT_SHADER if unlit.has(color) else SHADER
-	var paint: String = team_colors.get(color, color) if swapped else color
-	m.set_shader_parameter("base_color", palette.get(paint, Color.MAGENTA))
+	var shown: String = team_colors.get(color, color) if swapped else color
+	m.set_shader_parameter("base_color", palette.get(shown, Color.MAGENTA))
+	m.set_shader_parameter("pattern", PATTERN.get(made_of.get(shown, Surface.CONCRETE), 0))
 	_materials[color] = m
 	return m
 
@@ -700,12 +1066,12 @@ func bake_navigation() -> void:
 	for body in _overhead:
 		body.collision_layer = 0
 	# What stops players has to stop bots before they try.
-	for body in _ladder_guards:
+	for body in _guards:
 		body.collision_layer = MoveProbe.WORLD_MASK
 	super()
 	for body in _overhead:
 		body.collision_layer = MoveProbe.WORLD_MASK
-	for body in _ladder_guards:
+	for body in _guards:
 		body.collision_layer = CLIP_LAYER
 
 

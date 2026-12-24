@@ -383,12 +383,11 @@ func _build_shatters() -> void:
 func shatter(pane: GlassPane, at: Vector3, along: Vector3) -> void:
 	if not _enabled:
 		return
-	var u := pane.along()
-	var n := pane.normal()
-	_shatter_at(pane.position, u, n, pane.width(), pane.size.y, at, along)
+	var tint := Color(0.38, 0.64, 0.95) if pane.tint == GlassPane.CLEAR else pane.tint.lightened(0.25)
+	_shatter_at(pane.position, pane.along(), pane.up(), pane.normal(), pane.width(), pane.size.y, pane.lean, tint, at, along)
 
 
-func _shatter_at(centre: Vector3, u: Vector3, n: Vector3, width: float, height: float, at: Vector3, along: Vector3) -> void:
+func _shatter_at(centre: Vector3, u: Vector3, v: Vector3, n: Vector3, width: float, height: float, lean: Vector2, tint: Color, at: Vector3, along: Vector3) -> void:
 	var slot: Array = _shatters[_shatter_i]
 	_shatter_i = (_shatter_i + 1) % MAX_SHATTERS
 	var mi: MultiMeshInstance3D = slot[0]
@@ -411,9 +410,10 @@ func _shatter_at(centre: Vector3, u: Vector3, n: Vector3, width: float, height: 
 				p.x += _rng.randf_range(-0.38, 0.38) * width / nx
 			if j > 0 and j < ny:
 				p.y += _rng.randf_range(-0.38, 0.38) * height / ny
+			p.x += (p.y / height + 0.5) * lerpf(lean.x, lean.y, float(i) / nx)
 			pts.append(p)
 	var push := along.normalized() if along.length_squared() > 0.0001 else n
-	var hit := Vector2((at - centre).dot(u), at.y - centre.y)
+	var hit := Vector2((at - centre).dot(u), (at - centre).dot(v))
 	var count := 0
 	for j in ny:
 		for i in nx:
@@ -432,14 +432,15 @@ func _shatter_at(centre: Vector3, u: Vector3, n: Vector3, width: float, height: 
 				var near := exp(-far * 1.7)
 				var vel := push * (1.0 + 6.5 * near * _rng.randf_range(0.5, 1.2))
 				vel += n * _rng.randf_range(-0.7, 0.7)
-				vel += (u * away.x + Vector3.UP * away.y) / maxf(far, 0.05) * _rng.randf_range(0.2, 1.6) * (0.3 + near)
+				vel += (u * away.x + v * away.y) / maxf(far, 0.05) * _rng.randf_range(0.2, 1.6) * (0.3 + near)
 				var wait := minf(far * 0.055, 0.26) * _rng.randf_range(0.5, 1.1)
 				mm.set_instance_transform(count, Transform3D(
-						Basis(u * e1.x + Vector3.UP * e1.y, u * e2.x + Vector3.UP * e2.y, n),
-						centre + u * mid.x + Vector3.UP * mid.y))
+						Basis(u * e1.x + v * e1.y, u * e2.x + v * e2.y, n),
+						centre + u * mid.x + v * mid.y))
 				mm.set_instance_custom_data(count, Color(vel.x, vel.y, vel.z, wait))
 				count += 1
 	mm.visible_instance_count = count
+	mat.set_shader_parameter("tint", tint)
 	# Pieces come to rest on whatever is below each side of the window.
 	var low := centre + Vector3(0.0, -height * 0.5 + 0.1, 0.0)
 	for side: float in [1.0, -1.0]:
@@ -481,7 +482,7 @@ func prewarm(at: Vector3) -> void:
 	_blasts[0][4].global_position = at + Vector3(0.0, -0.4, 0.0)
 	_blasts[0][4].visible = true
 	_blast_i = 0
-	_shatter_at(at, Vector3.RIGHT, Vector3.BACK, 0.8, 0.5, at, Vector3.FORWARD)
+	_shatter_at(at, Vector3.RIGHT, Vector3.UP, Vector3.BACK, 0.8, 0.5, Vector2.ZERO, Color(0.38, 0.64, 0.95), at, Vector3.FORWARD)
 	_shatter_i = 0
 	brass.throw(WeaponDB.get_def(WeaponDB.primaries[0]), Transform3D(Basis.IDENTITY, at))
 	_tracer_nodes[0].global_position = at
@@ -526,6 +527,8 @@ func tracer(ev: ShotEvent, owner_pid: int, team: int, visual_from: Vector3) -> v
 	if not _enabled or _tracer_free.is_empty():
 		return
 	var b := Projectile.from_shot(ev, owner_pid, team, 0.0)
+	if client.shot_report != null and owner_pid == client.my_pid:
+		client.shot_report.follow(b)
 	var idx: int = _tracer_free.pop_back()
 	_live.append([b, idx, visual_from - ev.origin])
 
@@ -590,22 +593,23 @@ func _hit_next(b: Projectile) -> bool:
 	if not client.map.panes.is_empty():
 		for found: Array in client.probe.glass_between(from, at):
 			client.shatter(found[0].index, found[1], b.vel)
-			b.through_glass(from.distance_to(found[1]))
-			return true
+			return b.through_glass(from.distance_to(found[1]), found[0])
 	if victim != null:
 		puff(at, -dir, Color(1.0, 0.95, 0.8), 1.4)
 		b.passed.append(victim.pid)
-		return b.go_through(stop, 0.0, Hitbox.depth(victim.pos, victim.crouch_t, at, dir, victim.yaw, victim.lie_tilt) * Projectile.BODY_COST)
+		var thick := Hitbox.depth(victim.pos, victim.crouch_t, at, dir, victim.yaw, victim.lie_tilt)
+		b.note(Surface.BODY, thick, Surface.cost(Surface.BODY, thick), stop)
+		return b.go_through(stop, 0.0, Surface.cost(Surface.BODY, thick))
 	if not world.is_empty():
-		puff(at, world.normal, Color(0.78, 0.74, 0.68), 1.0)
+		var material := Surface.of(world.collider, world.shape)
+		puff(at, world.normal, Surface.DUST[material], 1.0)
 		mark(at, world.normal)
-		if not Projectile.through_walls:
-			b.dead = true
+		var solid := client.probe.through(world, dir, b.momentum())
+		b.note(material, solid.x, solid.y, stop)
+		if not b.go_through(stop, solid.x, solid.y):
 			return false
-		var depth := client.probe.depth_behind(world, dir, b.depth_left())
-		if not b.go_through(stop, depth, depth):
-			return false
-		puff(b.seg_from, client.probe.exit_normal, Color(0.78, 0.74, 0.68), 1.0)
+		# More comes out behind than flew off in front.
+		puff(b.seg_from, client.probe.exit_normal, Surface.DUST[material], 1.3)
 		mark(b.seg_from, client.probe.exit_normal)
 		return true
 	b.distance += seg

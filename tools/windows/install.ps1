@@ -476,7 +476,7 @@ $mode = Read-Choice 'When you double-click the icon:' `
     @('Start a match against bots straight away', 'Join a server', 'Open the main menu', 'Ask me every time') `
     (Get-Prop $old 'mode' 'quickplay')
 
-$players = Get-Prop $old 'players' 10
+$players = Get-Prop $old 'players' 16
 $skill = Get-Prop $old 'skill' 0.5
 $address = Get-Prop $old 'address' 'ask'
 if ($mode -eq 'quickplay' -or $mode -eq 'ask') {

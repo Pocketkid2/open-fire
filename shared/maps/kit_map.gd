@@ -73,6 +73,145 @@ func window(center: Vector3, size: Vector3) -> void:
 		super(_other(center), size)
 
 
+## Where something that stands like that is in the other half. What comes out in a
+## mirror image is reflected, so `place` has to be of something baked into its
+## shape; for blocks and panes `boxed` turns that back into a rotation.
+func _other_place(place: Transform3D, boxed := true) -> Transform3D:
+	if twin == TURNED:
+		return Transform3D(Basis(Vector3.UP, PI) * place.basis, _other(place.origin))
+	const FLIP := Basis(Vector3(-1, 0, 0), Vector3.UP, Vector3.BACK)
+	return Transform3D(FLIP * place.basis * FLIP if boxed else FLIP * place.basis, _other(place.origin))
+
+
+## Whether something there has a twin, and has not been added before.
+func _twinned(at: Vector3) -> bool:
+	return twin != ALONE and not _other(at).is_equal_approx(at)
+
+
+## Add something once, without its twin.
+func once(what: Callable) -> void:
+	var was := twin
+	twin = ALONE
+	what.call()
+	twin = was
+
+
+## Add things made of sheets `metres` thick with nothing inside, as far as a bullet
+## is concerned.
+func hollow(metres: float, what: Callable) -> void:
+	var was := skin
+	skin = metres
+	what.call()
+	skin = was
+
+
+func block(place: Transform3D, size: Vector3, color: String) -> void:
+	super(place, size, color)
+	if _twinned(place.origin):
+		super(_other_place(place), size, twin_colors.get(color, color))
+
+
+func detail(place: Transform3D, size: Vector3, color: String) -> void:
+	super(place, size, color)
+	if _twinned(place.origin):
+		super(_other_place(place), size, twin_colors.get(color, color))
+
+
+func extrude(place: Transform3D, outline: Array, long: float, color: String) -> void:
+	super(place, outline, long, color)
+	if _twinned(place.origin):
+		super(_other_place(place, false), outline, long, twin_colors.get(color, color))
+
+
+func lathe(place: Transform3D, outline: Array, sides: int, color: String) -> void:
+	super(place, outline, sides, color)
+	if _twinned(place.origin):
+		super(_other_place(place, false), outline, sides, twin_colors.get(color, color))
+
+
+## A pane of glass standing any way at all. See GlassPane.
+func pane(place: Transform3D, size: Vector3) -> void:
+	add_pane_at(place, size, tint)
+	if _twinned(place.origin):
+		add_pane_at(_other_place(place), size, tint)
+
+
+func marking(at: Vector3, long_x: float, long_z: float, color: String, yaw_deg := 0.0) -> void:
+	super(at, long_x, long_z, color, yaw_deg)
+	if _twinned(at):
+		super(_other(at), long_x, long_z, twin_colors.get(color, color), yaw_deg if twin == TURNED else -yaw_deg)
+
+
+func netting(a: Vector3, b: Vector3, high: float) -> void:
+	super(a, b, high)
+	if _twinned((a + b) * 0.5):
+		super(_other(a), _other(b), high)
+
+
+## How far a place is outside a rectangle, or 0 in it, and how far from a line that
+## goes from point to point: to shape the ground by.
+static func beyond(x: float, z: float, x0: float, x1: float, z0: float, z1: float) -> float:
+	return Vector2(maxf(maxf(x0 - x, x - x1), 0.0), maxf(maxf(z0 - z, z - z1), 0.0)).length()
+
+
+static func off_line(x: float, z: float, line: Array) -> float:
+	var p := Vector2(x, z)
+	var least := INF
+	for i in range(1, line.size()):
+		least = minf(least, Geometry2D.get_closest_point_to_segment(p, line[i - 1], line[i]).distance_to(p))
+	return least
+
+
+## `height`, made level at each of `plots`: [x0, x1, z0, z1, level, over how many
+## metres round it that wears off].
+static func levelled(height: float, x: float, z: float, plots: Array) -> float:
+	for p: Array in plots:
+		var off := beyond(x, z, p[0], p[1], p[2], p[3])
+		if off < p[5]:
+			height = lerpf(p[4], height, smoothstep(0.0, 1.0, off / p[5]))
+	return height
+
+
+## Over how many metres either side of x = 0 a landscape that is turned round is
+## blended with itself, so that the halves meet.
+const SEAM := 24.0
+
+## The ground, given for the west half (x < 0) and the same in the other. `height`
+## and `paint_by` are asked about places there, and up to SEAM beyond. Pits and holes
+## get their twins.
+func terrain(x0: float, x1: float, z0: float, z1: float, step: float, height: Callable, paint_by: Callable, pits: Array = [], holes: Array = []) -> void:
+	if twin == ALONE:
+		super(x0, x1, z0, z1, step, height, paint_by, pits, holes)
+		return
+	var west := func(x: float, z: float) -> Vector2:
+		return Vector2(x, z) if x <= 0.0 else Vector2(-x, -z if twin == TURNED else z)
+	var all_pits := pits.duplicate()
+	for p: Array in pits:
+		var a := _other(Vector3(p[0], 0.0, p[2]))
+		var b := _other(Vector3(p[1], 0.0, p[3]))
+		var deep: Variant = p[4]
+		if deep is Callable:
+			var own: Callable = p[4]
+			deep = func(x: float, z: float) -> float: return own.call(-x, -z if twin == TURNED else z)
+		all_pits.append([minf(a.x, b.x), maxf(a.x, b.x), minf(a.z, b.z), maxf(a.z, b.z), deep])
+	var all_holes := holes.duplicate()
+	for h: Array in holes:
+		var a := _other(Vector3(h[0], 0.0, h[2]))
+		var b := _other(Vector3(h[1], 0.0, h[3]))
+		all_holes.append([minf(a.x, b.x), maxf(a.x, b.x), minf(a.z, b.z), maxf(a.z, b.z)])
+	super(x0, x1, z0, z1, step,
+			func(x: float, z: float) -> float:
+				var p: Vector2 = west.call(x, z)
+				var high: float = height.call(p.x, p.y)
+				if twin == TURNED and p.x > -SEAM:
+					high = lerpf(high, height.call(-p.x, -p.y), 0.5 * smoothstep(-SEAM, 0.0, p.x))
+				return high,
+			func(at: Vector3, up: Vector3) -> String:
+				var p: Vector2 = west.call(at.x, at.z)
+				return paint_by.call(Vector3(p.x, at.y, p.y), up),
+			all_pits, all_holes)
+
+
 func vehicle(kind: String, at: Vector3, yaw_deg: float, color: String, uphill_deg := 0.0) -> void:
 	super(kind, at, yaw_deg, color, uphill_deg)
 	if twin != ALONE and not _other(at).is_equal_approx(at):
@@ -86,7 +225,36 @@ func hotspot(pos: Vector3) -> void:
 
 
 func counterpart(pos: Vector3) -> Vector3:
-	return _other(pos) if twin != ALONE else pos
+	return _other(pos) if twin != ALONE else super(pos)
+
+
+## The part of the map one can be in, by its edges, with an invisible wall round it
+## up to well above anything. Everything counts as in it that is not `overhead`.
+func edges(x0: float, x1: float, z0: float, z1: float, foot := -20.0) -> void:
+	area = Rect2(x0, z0, x1 - x0, z1 - z0)
+	once(func() -> void:
+		clip(x0 - 1.0, x0, foot, 60.0, z0 - 1.0, z1 + 1.0)
+		clip(x1, x1 + 1.0, foot, 60.0, z0 - 1.0, z1 + 1.0)
+		clip(x0, x1, foot, 60.0, z0 - 1.0, z0)
+		clip(x0, x1, foot, 60.0, z1, z1 + 1.0))
+
+
+## A lamp that comes on at dusk, or is always on with something `by_day`, and its
+## twin. See DayLight.add_lamp(): `bulb` is how large its glass is.
+func light_up(at: Vector3, reach: float, by_day: float, at_night: float, color := Color(1.0, 0.8, 0.55), bulb := Vector3.ZERO) -> void:
+	lights.append([at, reach, by_day, at_night, color, bulb])
+	if _twinned(at):
+		lights.append([_other(at), reach, by_day, at_night, color, bulb])
+
+
+## Everything light_up() was asked for. Subclasses set `mood` in build().
+var lights: Array = []
+var mood: DayLight
+
+func build_environment() -> void:
+	add_light(mood if mood != null else DayLight.new())
+	for l: Array in lights:
+		light.add_lamp(l[0], l[1], l[2], l[3], l[4], l[5])
 
 
 ## A place for the west team to come in, and the same for the east team.
@@ -96,8 +264,9 @@ func spawn(x: float, y: float, z: float, yaw_deg := -90.0) -> void:
 
 
 ## The same, facing the place (`to_x`, `to_z`) on the floor: the nearest way out.
-func spawn_to(x: float, z: float, to_x: float, to_z: float, y := 0.0) -> void:
-	spawn(x, y, z, rad_to_deg(atan2(x - to_x, z - to_z)))
+## Without a `y` it is on the ground.
+func spawn_to(x: float, z: float, to_x: float, to_z: float, y := NAN) -> void:
+	spawn(x, ground(x, z) if is_nan(y) else y, z, rad_to_deg(atan2(x - to_x, z - to_z)))
 
 
 ## Where the west team looks at the map from while it is not in it, and the same
@@ -142,6 +311,8 @@ func slab(x0: float, x1: float, z0: float, z1: float, top: float, color: String,
 		var spans := []
 		var at := x0
 		for h: Array in gaps:
+			if h[1] <= x0 or h[0] >= x1:
+				continue
 			if h[0] > at:
 				spans.append([at, minf(h[0], x1)])
 			at = maxf(at, h[1])
@@ -383,19 +554,33 @@ func lorry(x: float, y: float, z: float, yaw_deg: float, color: String) -> void:
 ## be walked through.
 func container(x: float, y: float, z: float, yaw_deg: float, color: String, open := false) -> void:
 	if not open:
-		box(Vector3(x, y + 1.3, z), Vector3(2.5, 2.6, 6.0), color, yaw_deg)
+		hollow(0.015, func() -> void: box(Vector3(x, y + 1.3, z), Vector3(2.5, 2.6, 6.0), color, yaw_deg))
+		var place := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), Vector3(x, y, z))
+		for end: float in [-1.0, 1.0]:
+			detail(place * Transform3D(Basis.IDENTITY, Vector3(0, 1.3, end * 2.96)), Vector3(2.54, 2.64, 0.12), "dark")
+			detail(place * Transform3D(Basis.IDENTITY, Vector3(0, 1.3, end * 3.0)), Vector3(2.26, 2.36, 0.06), color)
 		return
-	prop(Vector3(x, y, z), yaw_deg, [
+	hollow(0.0, func() -> void: prop(Vector3(x, y, z), yaw_deg, [
 		[Vector3(0, 0.05, 0), Vector3(2.5, 0.1, 6.0), "dark"],
-		[Vector3(-1.2, 1.3, 0), Vector3(0.1, 2.4, 6.0), ""],
-		[Vector3(1.2, 1.3, 0), Vector3(0.1, 2.4, 6.0), ""],
+		[Vector3(-1.235, 1.3, 0), Vector3(0.03, 2.4, 6.0), ""],
+		[Vector3(1.235, 1.3, 0), Vector3(0.03, 2.4, 6.0), ""],
 		[Vector3(0, 2.55, 0), Vector3(2.5, 0.1, 6.0), ""],
-	], color)
+	], color))
 
 
 ## A crate, as deep as it is wide.
-func crate(x: float, y: float, z: float, wide: float, high: float, yaw_deg := 0.0, color := "wood") -> void:
-	box(Vector3(x, y + high * 0.5, z), Vector3(wide, high, wide), color, yaw_deg)
+func crate(x: float, y: float, z: float, wide: float, high: float, yaw_deg := 0.0, color := "wood", deep := 0.0) -> void:
+	var size := Vector3(wide, high, deep if deep > 0.0 else wide)
+	hollow(BOARD, func() -> void: box(Vector3(x, y + high * 0.5, z), size, color, yaw_deg))
+	if minf(size.x, size.z) >= 0.8 and high >= 0.6:
+		var turn := Basis(Vector3.UP, deg_to_rad(yaw_deg))
+		for h: float in [0.05, high - 0.05]:
+			detail(Transform3D(turn, Vector3(x, y + h, z)), Vector3(size.x + 0.03, 0.1, size.z + 0.03), "timber" if color != "timber" else "wood")
+
+
+## How thick the boards of a crate are, for a bullet: hardly thicker than the ones
+## it is really made of, twice.
+const BOARD := 0.03
 
 
 ## A concrete road barrier, `long` metres, along Z before it is turned.
@@ -408,9 +593,14 @@ func barrier(x: float, y: float, z: float, yaw_deg: float, long := 3.0, color :=
 
 ## A tree: a trunk and two blocks of leaves.
 func tree(x: float, y: float, z: float, high: float, wide: float, yaw_deg := 0.0, leaf := "leaf", bark := "bark") -> void:
-	box(Vector3(x, y + high * 0.3, z), Vector3(0.45, high * 0.6, 0.45), bark, yaw_deg)
-	box(Vector3(x, y + high * 0.68, z), Vector3(wide, high * 0.4, wide), leaf, yaw_deg)
-	box(Vector3(x, y + high * 0.86, z), Vector3(wide * 0.66, high * 0.28, wide * 0.66), leaf, yaw_deg + 30.0)
+	lathe(Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), Vector3(x, y, z)), [Vector2(0.24, -0.3), Vector2(0.17, high * 0.6)], 6, bark)
+	hollow(LEAVES, func() -> void:
+		var turn := Basis(Vector3.UP, deg_to_rad(yaw_deg + x * 40.0 + z * 25.0))
+		lathe(Transform3D(turn, Vector3(x, y + high * 0.42, z)), [Vector2(wide * 0.3, 0.0), Vector2(wide * 0.55, high * 0.16), Vector2(wide * 0.42, high * 0.38), Vector2(wide * 0.12, high * 0.58)], 6, leaf))
+
+
+## How much wood a bullet meets in a crown or a hedge, going in and coming out.
+const LEAVES := 0.02
 
 
 ## A flat lamp under a ceiling. It gives no light by itself.

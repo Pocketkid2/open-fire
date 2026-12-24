@@ -23,7 +23,7 @@ blasts, footsteps, breaking glass and weapon-handling sounds are recordings
 
 | What | Where it comes from |
 | --- | --- |
-| Maps (Crossdock, Ridgeline, Coldstore, Vespers, Flyover, Highsteel, Terminus, Drydock, Hothouse, Range) | Boxes and ramps placed by `content/maps/*.gd` |
+| Maps (Coldstore, Crossdock, Deepwell, Drydock, Flyover, Highsteel, Hothouse, Ridgeline, Terminus, Vespers, Range, Yard) | Built from simple shapes by `content/maps/*.gd` |
 | Pictures of the maps in the vote (`assets/maps/`) | Taken in the game by `tests/map_pictures.gd` |
 | Grid surface look, window glass, sky | `shared/maps/blockout.gdshader`, `shared/maps/glass.gdshader`, `client/fx/shatter.gdshader`, `shared/maps/sky.gdshader` |
 | Weapons and first-person arms | Built from the numbers in `content/weapons/*.tres` by `client/player/gun_builder.gd` |

@@ -8,8 +8,8 @@ signal chosen(choice: int)
 signal mode_chosen(choice: int)
 
 const TITLE := "Next round"
-const COLUMNS := 3
-const PICTURE_HEIGHT := 106.0
+const COLUMNS := 4
+const PICTURE_HEIGHT := 108.0
 ## Of the frame round each card. It is lit on the one you voted for.
 const EDGE := 3
 

@@ -59,12 +59,10 @@ extends Resource
 ## than the real 9.8, because on maps a hundred metres long real bullets drop
 ## a hand's width at most and nobody would ever have to hold over.
 @export var bullet_gravity := BULLET_GRAVITY
-## Metres a bullet can go through in all before it is stuck. It slows down on the
-## way, to a quarter of its speed at the end of that depth, and its damage goes
-## down with its speed. A player in the way costs three quarters of their
-## thickness (Projectile.BODY_COST). 0 stops at the first thing it hits. Walls
-## stop every bullet for now (Projectile.through_walls).
-@export var penetration := 0.0
+## What the bullet weighs goes by `ammo_type` (Surface.MASS), and what it gets
+## through by that and the speed it still has. This multiplies the mass, for
+## ammunition that is something else in the same shell.
+@export var mass_mult := 1.0
 ## Melee weapons: how far from the eye it still hits, in metres.
 @export var reach := 0.0
 ## The space a swing goes through (see MeleeSwing): how many degrees from where it
@@ -283,6 +281,16 @@ func reload_span(count: int, from_empty: bool) -> float:
 	if not loads_singly():
 		return reload_time * (LOAD_ONE if mag_kind() == MAG_BREAK and count > 0 and count < mag_size else 1.0)
 	return reload_time * LOAD_REACH + load_each() * count + load_close(from_empty)
+
+
+## In kilograms. The pellets of a shell share what is in it.
+func bullet_mass() -> float:
+	return Surface.MASS.get(ammo_type, 0.0) * mass_mult * 0.001 / maxi(pellets, 1)
+
+
+## Of one bullet or pellet as it leaves the barrel, in N s.
+func momentum() -> float:
+	return bullet_mass() * muzzle_velocity
 
 
 func shot_interval() -> float:

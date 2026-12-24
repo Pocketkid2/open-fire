@@ -56,6 +56,10 @@ const NIGHT_FOG := Color(0.035, 0.055, 0.11)
 const MOON_COLOR := Color(0.6, 0.74, 1.0)
 const MOON_GLOW := 9.0
 
+## From how far off one still sees what a lamp lights up, in metres. Its bulb can be
+## seen from anywhere.
+const LAMP_SEEN := 60.0
+
 const SHADOWS_OFF := 0
 const SHADOWS_LOW := 1
 const SHADOWS_MEDIUM := 2
@@ -145,6 +149,11 @@ func add_lamp(pos: Vector3, reach: float, by_day: float, at_night: float, color 
 	lamp.omni_attenuation = 1.2
 	lamp.light_color = color
 	lamp.shadow_enabled = false
+	# There is a limit to how many can be lit at once, and it is not the nearest that
+	# are picked when there are more.
+	lamp.distance_fade_enabled = true
+	lamp.distance_fade_begin = LAMP_SEEN
+	lamp.distance_fade_length = LAMP_SEEN * 0.3
 	add_child(lamp)
 	var glass: StandardMaterial3D = null
 	if bulb != Vector3.ZERO:

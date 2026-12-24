@@ -30,7 +30,7 @@ static var grenade := ""
 ## Attachments chosen for each weapon: weapon name -> [sight, barrel, grip] names.
 static var attachments := {}
 static var team := -1 ## the side to ask for when joining; -1 is whichever needs a player
-static var bots := 10
+static var bots := 16
 static var bot_skill := 0.5
 static var damage := 1.0 ## quick play's GameServer.damage_mult
 static var map := "" ## the map quick play starts on, one of MapDB.ballot(), or "" for any

@@ -265,13 +265,13 @@ if ($mode -eq 'ask') {
         @('A match against bots', 'Join a server', 'Main menu') (Get-Prop $last 'mode' 'quickplay')
 }
 
-$players = Get-Prop $config 'players' 10
+$players = Get-Prop $config 'players' 16
 $skill = Get-Prop $config 'skill' 0.5
 $address = Get-Prop $config 'address' 'ask'
 if ($mode -eq 'quickplay') {
     if ("$players" -eq 'ask') {
         Start-Questions
-        $players = Read-Value 'Players in the match, 1 to 32' (Get-Prop $last 'players' 10) `
+        $players = Read-Value 'Players in the match, 1 to 32' (Get-Prop $last 'players' 16) `
             { param($t) ConvertTo-Players $t } 'Type a whole number from 1 to 32.'
     }
     if ("$skill" -eq 'ask') {

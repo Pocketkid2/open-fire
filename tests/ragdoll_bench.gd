@@ -21,7 +21,7 @@ var _after_mark := -1.0
 
 func _initialize() -> void:
 	WeaponDB.load_all()
-	_map = MapDB.instantiate("crossdock")
+	_map = MapDB.instantiate("yard")
 	root.add_child(_map)
 	physics_frame.connect(_on_tick)
 	process_frame.connect(func() -> void: _frame += 1)

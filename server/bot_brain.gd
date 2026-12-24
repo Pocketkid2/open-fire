@@ -19,6 +19,9 @@ const VIEW_RANGE := 110.0
 const FOV_DOT := 0.2 # about 78 degrees either side
 ## How often a bot looks for somebody to fight, in ticks. This is most of what a
 ## bot costs: a line has to be traced to everyone in front of it.
+const STUCK_FORGOTTEN := 240 ## ticks of getting on after being stuck
+const STEPS_STRAIGHT := 1.8 ## metres from the next place on its way
+const LISTENS_AGAIN := 180 ## ticks it goes on its way after stopping for a noise, whatever it hears
 const LOOK_EVERY := 8
 ## Someone it is fighting is watched more closely, and that takes only one line.
 const WATCH_EVERY := 4
@@ -80,6 +83,7 @@ var _chase_until := 0
 var _stuck_ref := Vector3.ZERO
 var _stuck_check_tick := 0
 var _stuck_count := 0
+var _stuck_last := 0 ## when it last was
 var _unstick_until := 0
 var _unstick_dir := 1.0
 
@@ -303,7 +307,7 @@ func on_hurt(from: Vector3, tick: int) -> void:
 
 
 func on_heard(from: Vector3, tick: int) -> void:
-	if _target == null and tick > _alert_until:
+	if _target == null and tick > _alert_until + LISTENS_AGAIN:
 		_alert_from = tick + _reaction()
 		_alert_hurt = false
 		_alert_pos = from
@@ -507,6 +511,10 @@ func think(tick: int) -> InputCmd:
 				want_yaw = atan2(-to_wp.x, -to_wp.z)
 			var facing := absf(angle_difference(_yaw, want_yaw))
 			move.y = 1.0 if facing < 1.2 else 0.25
+			if d > 0.05 and d < STEPS_STRAIGHT:
+				# Straight at it, whichever way it looks. One that turns slowly would
+				# otherwise run rings round it for ever.
+				move = _seen_from_here(to_wp / d)
 			var remaining := _path_remaining(st.pos)
 			if facing < 0.4 and remaining > 9.0 and not _ladder_down(st):
 				buttons |= InputCmd.SPRINT
@@ -1076,7 +1084,9 @@ func _climb_way(st: PlayerState) -> Vector3:
 		return Vector3.ZERO
 	var up := st.vel.y > 0.0
 	if _has_goal and _path_i < _path.size():
-		up = _path[_path_i].y > st.pos.y + 0.1
+		# The way runs a little above the floor: somebody nearly down is not to go up
+		# again for that.
+		up = _path[_path_i].y > maxf(st.pos.y + 0.1, ladder.foot.y + 0.6)
 	return -ladder.out if up else ladder.out
 
 
@@ -1120,7 +1130,7 @@ func _next_waypoint(pos: Vector3) -> Vector3:
 		var flat := Vector2(wp.x - pos.x, wp.z - pos.z).length()
 		if flat >= 0.75:
 			return wp if wp.y - pos.y < 1.6 else _foot_of_ladder(pos, wp)
-		if absf(wp.y - pos.y) >= 1.6:
+		if absf(wp.y - pos.y) >= 1.6 and not _hangs_over(wp, pos):
 			var ladder := _ladder_by(pos)
 			if ladder != null:
 				return pos + ladder.out * signf(pos.y - wp.y) - ladder.side() * (pos - ladder.foot).dot(ladder.side())
@@ -1130,6 +1140,15 @@ func _next_waypoint(pos: Vector3) -> Vector3:
 			break
 		_path_i += 1
 	return pos
+
+
+## The way across hilly ground cuts corners, and can pass well over a hollow. Whether
+## that is why `wp` is so far above: there is nothing under it but the ground here.
+func _hangs_over(wp: Vector3, pos: Vector3) -> bool:
+	if wp.y < pos.y or server == null or server.probe == null:
+		return false
+	var under := server.probe.ray(wp + Vector3.UP * 0.5, Vector3(wp.x, pos.y - 1.5, wp.z))
+	return not under.is_empty() and absf(under.position.y - pos.y) < 1.2
 
 
 func _path_remaining(pos: Vector3) -> float:
@@ -1153,8 +1172,11 @@ func _check_stuck(tick: int, st: PlayerState, move: Vector2) -> void:
 	var moved := st.pos.distance_to(_stuck_ref)
 	_stuck_ref = st.pos
 	if moved > 0.5:
-		_stuck_count = 0
+		# Stepping aside is not getting on: it may walk back into the same corner.
+		if tick - _stuck_last > STUCK_FORGOTTEN:
+			_stuck_count = 0
 		return
+	_stuck_last = tick
 	_stuck_count += 1
 	_unstick_until = tick + 28
 	_unstick_dir = 1.0 if rng.randf() < 0.5 else -1.0

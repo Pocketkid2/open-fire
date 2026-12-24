@@ -91,7 +91,7 @@ func _ready() -> void:
 	_slim(modes)
 	col.add_child(_pair(maps, modes))
 	col.add_child(UiKit.option("Players", "On both sides, with you",
-			UiKit.slider(2.0, 24.0, 1.0, float(Settings.bots), func(v: float) -> void: Settings.bots = int(v), "%.0f"), 190.0))
+			UiKit.slider(2.0, float(NetConfig.MAX_PLAYERS), 1.0, float(Settings.bots), func(v: float) -> void: Settings.bots = int(v), "%.0f"), 190.0))
 	col.add_child(UiKit.option("Bot skill", "0 is easy, 1 is hard",
 			UiKit.slider(0.0, 1.0, 0.05, Settings.bot_skill, func(v: float) -> void: Settings.bot_skill = v), 190.0))
 	col.add_child(UiKit.option("Damage", "For testing. 1 is normal",

@@ -6,20 +6,6 @@ extends RefCounted
 
 const MAX_LIFE := 3.0
 const MAX_DISTANCE := 900.0
-## Going through things costs a bullet speed, evenly with the depth. This much
-## is left of it when it has gone as deep as it can and only just gets out.
-const SPENT_SPEED := 0.25
-## A metre of player costs a bullet this much of what a metre of wall does.
-const BODY_COST := 0.75
-## Even the thinnest sheet costs something.
-const LEAST_COST := 0.005
-## A pane of glass takes this share of a bullet's speed, and none of its damage.
-const GLASS_SLOWS := 0.1
-
-## Off until walls have materials of their own: every wall stops a bullet, and
-## only players can be shot through. The thickness of walls is still measured the
-## same way when this is on. Server and clients must agree on it.
-static var through_walls := false
 
 var pos := Vector3.ZERO
 var vel := Vector3.ZERO
@@ -37,9 +23,14 @@ var dead := false
 ## The first advance() covers that as well, so the path is swept from the
 ## muzzle on and nothing standing close in front of the gun is skipped.
 var head_start := 0.0
-## Metres of wall it can go through altogether, and how many it has used up.
-var penetration := 0.0
-var used := 0.0
+## In kilograms, and the share of the momentum it left the barrel with that it still
+## has after what it went through. Its damage goes down with that.
+var mass := 0.0
+var kept := 1.0
+## Everything it met, for somebody who wants to know, or null: [material (see
+## Surface), metres to its other side, momentum it had, momentum that cost, metres
+## from the gun].
+var report: Variant = null
 ## Players it has gone through already. It hits nobody twice.
 var passed := PackedInt32Array()
 ## Players killed so far by the shot it came from. The pellets of one shell
@@ -62,7 +53,7 @@ static func from_shot(ev: ShotEvent, p_owner: int, p_team: int, p_lag: float) ->
 	p.owner = p_owner
 	p.team = p_team
 	p.lag = p_lag
-	p.penetration = def.penetration
+	p.mass = def.bullet_mass()
 	# A shot fired partway through the tick has already flown a little.
 	p.head_start = maxf(ev.sub_t, 0.0)
 	return p
@@ -87,35 +78,38 @@ func advance(dt: float) -> void:
 		dead = true
 
 
-## Share of its speed it still has after what it went through. Its damage goes
-## down with it.
-func speed_left() -> float:
-	return 1.0 if used <= 0.0 else 1.0 - (1.0 - SPENT_SPEED) * used / penetration
+## In N s. It has more the heavier it is and the faster it flies.
+func momentum() -> float:
+	return mass * vel.length()
 
 
-## Metres of wall it could still go through.
-func depth_left() -> float:
-	return penetration - used
-
-
-## `at` metres along the segment it met something. Going on costs it `cost`
-## metres of its penetration and puts it `skip` metres further along, where the
-## rest of the segment starts, shorter for the speed it lost. Returns false if
-## it cannot: it is stuck there.
+## `at` metres along the segment it met something. Going on takes `cost` N s of its
+## momentum and puts it `skip` metres further along, where the rest of the segment
+## starts, shorter for the speed it lost. Returns false if it has no more than
+## that: then it is stuck there.
 func go_through(at: float, skip: float, cost: float) -> bool:
-	cost = maxf(cost, LEAST_COST)
-	if cost > depth_left():
+	var had := momentum()
+	if cost >= had:
 		dead = true
 		return false
-	var before := speed_left()
-	used += cost
-	_carry_on(at + skip, speed_left() / before)
+	kept *= 1.0 - cost / had
+	_carry_on(at + skip, 1.0 - cost / had)
 	return true
 
 
-## It broke a pane of glass `at` metres along the segment.
-func through_glass(at: float) -> void:
-	_carry_on(at + 0.001, 1.0 - GLASS_SLOWS)
+## It broke `pane`, `at` metres along the segment.
+func through_glass(at: float, pane: GlassPane) -> bool:
+	var dir := (seg_to - seg_from).normalized()
+	var metres := pane.thickness() / maxf(absf(dir.dot(pane.normal())), 0.2)
+	note(Surface.GLASS, metres, Surface.cost(Surface.GLASS, metres), at)
+	return go_through(at, 0.001, Surface.cost(Surface.GLASS, metres))
+
+
+## Write down that it met something, `at` metres along the segment, before it goes on
+## or gets stuck.
+func note(material: int, metres: float, cost: float, at: float) -> void:
+	if report != null:
+		report.append([material, metres, momentum(), cost, distance + at])
 
 
 ## The rest of the segment starts `at` metres along it and is flown at `slower`

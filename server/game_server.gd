@@ -163,7 +163,7 @@ func _ready() -> void:
 	rng.randomize()
 	spotting.server = self
 	WeaponDB.load_all()
-	if map_name != "" and not MapDB.MAPS.has(map_name):
+	if map_name != "" and not MapDB.has(map_name):
 		print("There is no map called %s." % map_name)
 	map_name = MapDB.pick(map_name, rng)
 	clock.new_round(0, rng)
@@ -505,15 +505,14 @@ func _hit_next(b: Projectile) -> bool:
 			limit = t
 			victim = q
 			zone = Hitbox.hit_zone
-	# Glass does not stop a bullet. A pane on the way comes down and slows it a
-	# little, so what lies beyond has to be looked at again.
+	# A pane of glass on the way comes down and slows the bullet a little, so what
+	# lies beyond has to be looked at again.
 	if not map.panes.is_empty():
 		for found: Array in probe.glass_between(a, a + dir * limit):
 			_shatter(found[0], found[1], b.vel)
-			b.through_glass(a.distance_to(found[1]))
-			return true
+			return b.through_glass(a.distance_to(found[1]), found[0])
 	if victim != null:
-		var dmg := def.damage_at(b.distance + limit) * b.speed_left()
+		var dmg := def.damage_at(b.distance + limit) * b.kept
 		if zone == Hitbox.ZONE_HEAD:
 			dmg *= def.head_mult
 		elif zone == Hitbox.ZONE_LEGS:
@@ -525,13 +524,13 @@ func _hit_next(b: Projectile) -> bool:
 			return false
 		# It carries on from where it went in, so a wall they lean on still counts.
 		b.passed.append(victim.pid)
-		return b.go_through(limit, 0.0, Hitbox.depth(victim.hist_pos, victim.hist_crouch, a + dir * limit, dir, victim.hist_yaw, victim.hist_tilt) * Projectile.BODY_COST)
+		var thick := Hitbox.depth(victim.hist_pos, victim.hist_crouch, a + dir * limit, dir, victim.hist_yaw, victim.hist_tilt)
+		b.note(Surface.BODY, thick, Surface.cost(Surface.BODY, thick), limit)
+		return b.go_through(limit, 0.0, Surface.cost(Surface.BODY, thick))
 	if not world.is_empty():
-		if not Projectile.through_walls:
-			b.dead = true
-			return false
-		var depth := probe.depth_behind(world, dir, b.depth_left())
-		return b.go_through(limit, depth, depth)
+		var solid := probe.through(world, dir, b.momentum())
+		b.note(Surface.of(world.collider, world.shape), solid.x, solid.y, limit)
+		return b.go_through(limit, solid.x, solid.y)
 	b.distance += seg_len
 	return false
 
@@ -1459,6 +1458,8 @@ func _on_hello(peer: int, r: StreamPeerBuffer) -> void:
 	w.put_u8(1 if map.swapped else 0)
 	clock.write(w)
 	_put_rules(w)
+	for t in Surface.toughness:
+		w.put_float(t)
 	w.put_u8(players.size())
 	for p: ServerPlayer in players.values():
 		Protocol.roster_entry(w, p.pid, p.team, p.is_bot, p.name, p.score, p.kills, p.deaths, p.state)

@@ -11,6 +11,7 @@ extends Node
 ##     --bots=10              bots top the match up to this many players
 ##     --skill=0.5            bot difficulty, 0 easy .. 1 hard
 ##     --damage=1.0           multiply all damage, 0.5 to 2, for testing
+##     --toughness=wood:0.2   how hard things are to shoot through (see Surface)
 ##     --map=vespers          the first map (any of them otherwise); players vote on the
 ##                            ones after it
 ##     --mode=hill            the first mode: deathmatch, point or hill (any of them
@@ -25,6 +26,7 @@ extends Node
 ##     --map=vespers --mode=hill
 ##                            (the menu's pickers otherwise)
 ##     --damage=1.0           (the menu's slider otherwise)
+##     --toughness=wood:0.2
 ##     --no-day-cycle
 ##     --name=Player
 ##     --team=orange          the side to ask for (orange or blue)
@@ -49,11 +51,12 @@ extends Node
 ##   --screenshot=out.png --screenshot-at=5
 ##                            (--screenshot-at=score waits for the first points earned)
 ##   --menu-shot=out.png      screenshot the main menu and quit (--menu-page=3 for the graphics page)
+##   --shot-report            say what each shot of yours went through, as on the Range
 ##   --hitch-log              print every frame that takes longer than 30 ms
 
 const QUICKPLAY_PORT_BASE := 27600
 ## Behind the menu: small, so that it costs an old machine little.
-const BACKDROP_MAP := "crossdock"
+const BACKDROP_MAP := MapDB.YARD
 ## What a dedicated server uses when an option is left out.
 const SERVER_MAX_PLAYERS := 16
 const SERVER_SKILL := 0.5
@@ -190,6 +193,8 @@ func _start_server() -> void:
 	server.bot_mode = CmdArgs.get_string("bot-mode")
 	server.bot_team = CmdArgs.get_int("bot-team", -1)
 	server.lag_compensation = not CmdArgs.has("no-lagcomp")
+	for entry in Surface.use(CmdArgs.get_string("toughness")):
+		push_warning("--toughness: '%s' is not <material>:<number>. The materials are %s." % [entry, ", ".join(Surface.NAMES)])
 	add_child(server)
 	var duration := CmdArgs.get_float("duration")
 	if duration > 0.0:
@@ -247,6 +252,9 @@ static func server_help() -> String:
 		"",
 		"Testing",
 		row.call("--damage=X", "1.0", "Multiply all damage, %.1f to %.1f" % [GameServer.DAMAGE_LEAST, GameServer.DAMAGE_MOST]),
+		row.call("--toughness=LIST", "", "How hard things are to shoot through, in N s for each cm:"),
+		row.call("", "", "--toughness=concrete:%s,metal:%s,wood:%s,glass:%s" % [Surface.TOUGHNESS[Surface.CONCRETE], Surface.TOUGHNESS[Surface.METAL], Surface.TOUGHNESS[Surface.WOOD], Surface.TOUGHNESS[Surface.GLASS]]),
+		row.call("", "", "is how it comes; see docs/WALLBANG.md"),
 		row.call("--net-lag=MS", "0", "Delay everything the server sends by this much"),
 		row.call("--net-jitter=MS", "0", "Vary that delay by up to this much"),
 		row.call("--net-loss=X", "0", "Drop this share of what it sends, 0 to 1"),
@@ -313,6 +321,8 @@ func _quick_play(players: int, skill: float, damage: float) -> void:
 			"--map=%s" % CmdArgs.get_string("map", Settings.map), "--mode=%s" % CmdArgs.get_string("mode", Settings.mode), "--quit-when-empty"])
 	if CmdArgs.has("no-day-cycle"):
 		args.append("--no-day-cycle")
+	if CmdArgs.has("toughness"):
+		args.append("--toughness=%s" % CmdArgs.get_string("toughness"))
 	_server_pid = OS.create_instance(args)
 	if _server_pid <= 0:
 		_server_pid = -1
