@@ -29,7 +29,7 @@ extends RefCounted
 ##          "Bipod"    its legs, folded back; pose_bipod() puts them down
 ##          "UnderBarrel", "UnderRound", "UnderPump", "UnderMuzzle"  the same of a
 ##                     launcher or a shotgun under it: the barrel slides
-##                     forward to load, and the grenade is for the hand
+##                     forward to load, and the round is for the hand
 ##          "Barrels"  the front half of a gun that breaks open, at its hinge,
 ##                     with its front sight and any choke on it
 ##          "Barrels/Ladder"  a launcher's sight, lying flat; pose_ladder()
@@ -1201,6 +1201,9 @@ static func _hung(m: GunMesh, def: WeaponDef, front: float, guard: float, y: flo
 		m.box(Vector3(0.0, cy - wall * 0.6, back - tube + 0.012), Vector3(0.014, wall * 2.2, 0.014), 0.002)
 		m.paint(HOLE, GunMesh.POLYMER)
 		m.rod(Vector3(0.0, cy + 0.003, end + 0.002), Vector3(0.0, cy + 0.003, end - 0.0005), r * 0.8, 10)
+		# Shells go in at the back of the tube, from below.
+		var mouth := Vector3(0.0, cy - wall * 1.5, back)
+		m.rod(mouth + Vector3(0.0, 0.0, 0.0005), mouth + Vector3(0.0, 0.0, -0.002), wall * 0.78, 12)
 		var pump := GunMesh.new(_plain)
 		var half := len * 0.23
 		pump.paint(dark, GunMesh.POLYMER)
@@ -1213,7 +1216,10 @@ static func _hung(m: GunMesh, def: WeaponDef, front: float, guard: float, y: flo
 		if _plain:
 			m.add(pump.moved(at))
 		else:
-			parts = [{"name": "UnderPump", "mesh": pump.commit(), "at": at}]
+			var shell := GunMesh.new()
+			_shell(shell, Vector3(0.0, 0.0, 0.029), Vector3(0.0, 0.0, -0.029), 0.0098, _shell_color(gun))
+			parts = [{"name": "UnderPump", "mesh": pump.commit(), "at": at},
+					{"name": "UnderRound", "mesh": shell.commit(), "at": mouth + Vector3(0.0, 0.0, -0.031), "shown": false}]
 	var made := {"parts": parts, "cases": cases, "support": holds, "muzzle": Vector3(0.0, cy, end - 0.01)}
 	if not launcher:
 		made.port = Vector3(wall + 0.012, cy + 0.003, back + 0.03)

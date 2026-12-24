@@ -40,9 +40,9 @@ static var grenade_id := -1
 static var attachments: Array = [[null], [null], [null], [null], [null]]
 
 const MAGAZINE_DRUM := 2 ## AttachmentDef.shape
-## How many magazines somebody leaves at home to carry a second gun under the
-## first. They are magazines of the usual size, whichever is fitted.
-const UNDER_COST := 2
+## How many magazines somebody with a second gun under the first has to change to,
+## besides the one in it. The rest stay at home.
+const UNDER_SPARE := 2
 
 static var _built := {}
 
@@ -305,7 +305,7 @@ static func _build(base: WeaponDef, mods: int) -> WeaponDef:
 					_:
 						d.mag_dims.y = minf(d.mag_dims.y * 1.32, maxf(d.mag_dims.y, 0.3)) if att.shape == 1 else d.mag_dims.y * 0.74
 	if d.grip != null and d.grip.gun != null:
-		d.reserve = maxi(d.reserve - UNDER_COST * base.mag_size, 0)
+		d.reserve = mini(d.reserve, UNDER_SPARE * d.mag_size)
 		d.under = _hung_under(d, d.grip.gun)
 	return d
 

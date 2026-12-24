@@ -774,7 +774,7 @@ func _pose_hands(st: PlayerState, delta: float) -> void:
 		_reload.break_off()
 		_last_reload_p = p
 	_last_count = shells
-	if firing != def and firing.launches():
+	if firing != def:
 		_reload.pose_under(p)
 	else:
 		_reload.pose(p, chambering, shells)
@@ -822,6 +822,10 @@ static func throws_after(def: WeaponDef) -> float:
 	if def.action == 0:
 		return 0.0
 	var back := BOLT_BACK if def.action == WeaponDef.ACTION_BOLT else PUMP_BACK
+	if def.mag_size == 1:
+		# It is only worked with the next one in.
+		var from := ReloadMotion.worked_at(def)
+		return def.shot_interval() + def.reload_time * (from + back * (0.99 - from))
 	return CYCLE_START * def.shot_interval() + back * minf(cycle_seconds(def), (0.95 - CYCLE_START) * def.shot_interval())
 
 

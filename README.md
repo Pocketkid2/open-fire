@@ -9,7 +9,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.51, first playable.** Three modes on eight maps, with 25 guns
+Status: **0.52, first playable.** Three modes on eight maps, with 25 guns
 and their attachments, six melee weapons, eight kinds of grenade, bots, ledges and
 windows to vault, and glass that breaks.
 
@@ -219,8 +219,10 @@ what is left after one player hit in the middle of the chest.
 | Nettle Pocket Shotgun | 300 m/s | 167 ms | 37 cm | 143 cm | |
 
 The assault and marksman rifles can carry a **grenade launcher** or a **shotgun**
-under the barrel, with two rounds in place of two magazines. The grenades go off on
-whatever they hit; the marks under the crosshair are for 25, 50 and 75 m.
+under the barrel, and then come with three magazines in all. The launcher has two
+grenades, which go off on whatever they hit; the marks under the crosshair are for
+25, 50 and 75 m. The shotgun has four shells, one in the chamber and three to load
+by hand.
 
 The **Bullfrog Launcher** is a gun of its own and breaks open for one 40 mm grenade
 at a time. As a primary it comes with twelve, as a sidearm with five. Aim it and a
@@ -325,7 +327,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.51.0-2791a05f`: the version, then a fingerprint of the scripts,
+it starts (`0.52.0-2791a05f`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message that names both and says which is older. To fix it,
 run `git pull` and `godot --headless --path . --import` on both machines, and

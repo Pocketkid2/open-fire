@@ -60,8 +60,8 @@ const STANDARD_NAMES: Array[String] = ["Iron sights", "Standard barrel", "Nothin
 @export var lying_recoil := 1.0
 @export var lying_spread := 1.0
 ## A second gun that hangs under the first and is fired in place of it (one with
-## slot_type "Under a gun"). It costs WeaponDB.UNDER_COST magazines of the first
-## one's ammunition.
+## slot_type "Under a gun"). It leaves room for WeaponDB.UNDER_SPARE magazines
+## besides the one in the first.
 @export var gun: WeaponDef
 
 @export_group("Ammunition")

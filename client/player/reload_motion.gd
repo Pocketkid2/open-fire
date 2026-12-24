@@ -21,6 +21,8 @@ extends RefCounted
 ##               same with one fat grenade, whose empty case comes out
 ##   launcher    under a gun: its barrel slid forward, which leaves the empty
 ##               case behind for a spring to throw out, a grenade in, slid back
+##   shotgun     under a gun: a shell pushed into the tube from below, then the
+##               pump, which throws out the empty one
 
 const COVER_OPEN := -1.15
 const BARRELS_OPEN := -0.72
@@ -58,6 +60,16 @@ const IN_CHAMBER := 0.033 ## metres before one is out
 
 ## How far forward the barrel of a launcher slides.
 const LAUNCHER_OPENS := 0.1
+## A shotgun under a gun: when the shell is all the way in, when the pump is worked,
+## and how steeply the shell comes to the tube.
+const SHELL_HOME := 0.53
+const UNDER_PUMPED := 0.7
+const SHELL_TIPPED := 0.7
+## Its tube is just ahead of the magazine, so the muzzle goes up to see past that.
+const MUZZLE_UP := Vector3(40, 16, -74)
+const MUZZLE_UP_AT := Vector3(-0.06, 0.06, -0.03)
+## The hand from a shell held by its end.
+const PALM_SHELL := Vector3(-0.1, -0.03, 0.065)
 ## A reload that is broken off gets this long to look like it.
 const SETTLE := 0.16
 
@@ -119,6 +131,8 @@ func _init(def: WeaponDef, gun: Node3D, rest: Vector3, rest_rot: Vector3) -> voi
 static func cues(def: WeaponDef, chambers: bool, shells: int) -> Array:
 	if def.launches() and def.slot_type == WeaponDef.SLOT_UNDER:
 		return [[0.14, "mag_out", -5.0, 0.5], [0.24, "ammo", -10.0, 0.2], [0.61, "shell", -3.0, 0.4], [0.82, "cylinder", -1.0, 1.2]]
+	if def.slot_type == WeaponDef.SLOT_UNDER:
+		return [[SHELL_HOME - 0.03, "shell", -4.0, 0.4], [worked_at(def) - 0.01, "action", -3.0, 0.5]]
 	match def.mag_kind():
 		WeaponDef.MAG_TUBE:
 			var out: Array = []
@@ -150,6 +164,8 @@ static func cues(def: WeaponDef, chambers: bool, shells: int) -> Array:
 
 ## When the bolt or the pump starts to be worked at the end of a reload from empty.
 static func worked_at(def: WeaponDef, shells := 1) -> float:
+	if def.slot_type == WeaponDef.SLOT_UNDER:
+		return UNDER_PUMPED
 	if def.loads_singly():
 		return _from_end(def, 0.16, shells, true)
 	if def.action != WeaponDef.ACTION_BOLT:
@@ -253,10 +269,17 @@ func _since(p: float, at: float) -> float:
 
 # ---------------------------------------------------------------- each kind
 
-## The launcher under the gun, whatever that is loaded with itself. The gun is
-## turned on its side and lifted, so that the open breech is in view.
+## The gun under the gun, whatever that is loaded with itself.
 func pose_under(p: float) -> void:
 	rest()
+	if _def.under.launches():
+		_under_launcher(p)
+	else:
+		_under_shotgun(p)
+
+
+## The gun is turned on its side and lifted, so that the open breech is in view.
+func _under_launcher(p: float) -> void:
 	var over := track(p, [0.0, Vector3.ZERO, 0.14, Vector3.ONE, 0.72, Vector3.ONE, 0.86, Vector3.ONE * 0.3, 1.0, Vector3.ZERO]).x
 	gun_rot = _deg(OVER_ON_ITS_SIDE) * over
 	gun_pos = OVER_AT * over
@@ -282,10 +305,38 @@ func pose_under(p: float) -> void:
 		_show("Case0", true)
 	elif p >= UNDER_POPS and _home.has("Case0"):
 		var from: Transform3D = Transform3D(Basis.from_euler(_deg(OVER_ON_ITS_SIDE)), OVER_AT) * _home["Case0"]
-		_toss(0, from, Vector3(-0.35, 1.25, 0.55), Vector3(-7.0, 3.0, 2.0), _since(p, UNDER_POPS))
+		_toss(0, from, Vector3(-0.35, 1.25, 0.55), Vector3(-7.0, 3.0, 2.0), (p - UNDER_POPS) * _def.under.reload_time)
 	if p > 0.37 and p < 0.83:
 		_show("UnderRound", true)
 		_move("UnderRound", hand - grip if p < 0.62 else Vector3.ZERO)
+
+
+## Turned the same way, with the back of the tube in view. It is most of the way
+## upright again for the pump, which whoever plays this moves (see Viewmodel).
+func _under_shotgun(p: float) -> void:
+	var over := track(p, [0.0, Vector3.ZERO, 0.16, Vector3.ONE, 0.56, Vector3.ONE, UNDER_PUMPED, Vector3.ONE * 0.3, 0.84, Vector3.ONE * 0.25, 1.0, Vector3.ZERO]).x
+	gun_rot = _deg(MUZZLE_UP) * over
+	gun_pos = MUZZLE_UP_AT * over
+	regrip = over
+	gun_rot.x += 0.04 * smoothstep(0.44, SHELL_HOME, p) * (1.0 - smoothstep(SHELL_HOME, 0.62, p))
+	var upright := Basis.from_euler(gun_rot).inverse()
+	fist = Transform3D(upright, Vector3.ZERO)
+	var arm := upright * Basis.looking_at(-ELBOW_LEFT, Vector3.UP)
+	# The shell comes from below with its nose up, past the guard of the trigger, and
+	# levels out as it goes in. The hand has it by the brass and stays outside.
+	var home: Vector3 = _home["UnderRound"].origin if _home.has("UnderRound") else _rest + Vector3(0.0, 0.03, 0.12)
+	var mouth := home + Vector3(0.0, 0.0, 0.031)
+	var tipped := Vector3(0.0, -sin(SHELL_TIPPED), cos(SHELL_TIPPED))
+	var in_ := smoothstep(0.42, SHELL_HOME, p)
+	var by := arm * PALM_SHELL
+	var at_mouth := mouth + tipped * 0.033
+	var away := at_mouth + by + upright * Vector3(-0.2, -0.38, 0.12)
+	hand = track(p, [0.0, _rest, 0.05, _rest, 0.2, away, 0.26, away, 0.4, at_mouth + by, 0.42, at_mouth + by, SHELL_HOME, mouth + by, 0.56, mouth + by, UNDER_PUMPED - 0.02, _rest])
+	_reach(arm, smoothstep(0.04, 0.18, p) * (1.0 - smoothstep(0.56, UNDER_PUMPED - 0.02, p)))
+	if p > 0.22 and p < SHELL_HOME:
+		_show("UnderRound", true)
+		var at := hand - by if p < 0.42 else at_mouth.lerp(home, in_)
+		_move("UnderRound", at - home, Vector3(SHELL_TIPPED * (1.0 - in_), 0.0, 0.0))
 
 
 func _box(p: float, chambers: bool) -> void:

@@ -4018,9 +4018,16 @@ func _test_under() -> void:
 			if not rifle:
 				continue
 			var fitted := WeaponDB.get_def(def.id, WeaponDB.with_mod(0, att.slot, att.index))
-			if fitted.reserve != def.reserve - def.mag_size * 2 or fitted.reserve < def.mag_size or fitted.mag_size != def.mag_size:
+			if fitted.mag_size != def.mag_size or fitted.reserve != def.mag_size * 2:
 				wrong.append("%s carries %d + %d" % [def.display_name, fitted.mag_size, fitted.reserve])
-			if fitted.under == null or fitted.under.mag_size + fitted.under.reserve != 2:
+			for mag: AttachmentDef in WeaponDB.attachments[AttachmentDef.SLOT_MAGAZINE]:
+				if mag == null or not WeaponDB.fits(def, mag):
+					continue
+				var alone := WeaponDB.get_def(def.id, WeaponDB.with_mod(0, mag.slot, mag.index))
+				var both := WeaponDB.get_def(def.id, WeaponDB.with_mod(alone.mods, att.slot, att.index))
+				if both.mag_size != alone.mag_size or both.reserve != mini(alone.reserve, alone.mag_size * 2):
+					wrong.append("%s with a %s carries %d + %d" % [def.display_name, mag.display_name, both.mag_size, both.reserve])
+			if fitted.under == null or fitted.under.mag_size != 1 or fitted.under.reserve != (1 if att == launcher else 3):
 				wrong.append("%s has the wrong number of rounds under it" % def.display_name)
 			var gun := GunBuilder.build(fitted)
 			var muzzle := gun.get_node("Muzzle") as Node3D
@@ -4028,7 +4035,7 @@ func _test_under() -> void:
 			if under == null or under.position.z < muzzle.position.z or under.position.y > muzzle.position.y - 0.03:
 				wrong.append("%s: it is not under the barrel" % def.display_name)
 			gun.free()
-	check(wrong.is_empty(), "they fit assault and marksman rifles, hold two rounds and cost two magazines %s" % [wrong])
+	check(wrong.is_empty(), "they fit assault and marksman rifles, which then have three magazines, and come with two grenades or four shells %s" % [wrong])
 	check(WeaponDB.primaries.all(func(id: int) -> bool: return WeaponDB.get_def(id).slot_type == 0) and not WeaponDB.sidearms.has(launcher.gun.id) and not WeaponDB.grenades.has(launcher.gun.id), "and cannot be chosen as a gun of their own")
 	var bots := RandomNumberGenerator.new()
 	bots.seed = 5
@@ -4128,15 +4135,55 @@ func _test_under() -> void:
 	run(st, 20)
 	shots.clear()
 	run(st, 1, 0, 0, FIRE, shots)
-	check(shots.size() == shotgun.gun.pellets and not shots[0].throw and st.ammo_u == 1, "the shotgun fires %d pellets" % shots.size())
-	run(st, 10, 0, 0, 0, shots)
-	run(st, 1, 0, 0, FIRE, shots)
-	check(shots.size() == shotgun.gun.pellets, "then has to be worked")
-	run(st, ceili(shotgun.gun.shot_interval() * 60.0))
-	run(st, 1, 0, 0, FIRE, shots)
-	check(shots.size() == shotgun.gun.pellets * 2 and st.reload_left == 0.0, "and fires the other")
+	check(shots.size() == shotgun.gun.pellets and not shots[0].throw and st.ammo_u == 0 and st.reserve_u == 3, "the shotgun fires %d pellets, the only shell in it" % shots.size())
+	var each := ceili((shotgun.gun.shot_interval() + shotgun.gun.reload_time) * 60.0) + 2
+	var loads: Array = []
+	for i in 3:
+		run(st, each - 10)
+		shots.clear()
+		run(st, 1, 0, 0, FIRE, shots)
+		loads.append(shots.is_empty() and st.reload_left > 0.0 and st.ammo_u == 0)
+		run(st, 10)
+		loads.append(st.under and st.ammo_u == 1 and st.reserve_u == 2 - i and st.reload_left == 0.0)
+		run(st, 1, 0, 0, FIRE, shots)
+		loads.append(shots.size() == shotgun.gun.pellets)
+	check(not loads.has(false), "each of the other three has to be loaded first %s" % [loads])
 	run(st, 60)
 	check(not st.under and st.ammo_a == rifle.mag_size, "and that was all")
+	st = _holding(id, WeaponDB.with_mod(0, shotgun.slot, shotgun.index))
+	run(st, 1, 0, 0, X)
+	run(st, 20)
+	run(st, 1, 0, 0, FIRE)
+	run(st, 60)
+	run(st, 1, 0, 0, X)
+	check(not st.under and st.ammo_u == 0 and st.reserve_u == 3, "X leaves it unloaded")
+	run(st, 20)
+	run(st, 1, 0, 0, X)
+	run(st, each + 20)
+	check(st.under and st.ammo_u == 1 and st.reserve_u == 2, "and next time that is made up for")
+	# The hand brings the shell to the back of the tube, and it goes in there.
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	var vm := Viewmodel.new()
+	cam.add_child(vm)
+	vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
+	var shell := vm.gun.get_node("UnderRound") as Node3D
+	var home := shell.position
+	var pump := vm.gun.get_node("UnderPump") as Node3D
+	var forward := pump.position.z
+	var seen := 0.0
+	var pulled := 0.0
+	var last := INF
+	run(st, 1, 0, 0, FIRE)
+	for i in each:
+		run(st, 1)
+		vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
+		if shell.visible:
+			seen += DT
+			last = shell.position.distance_to(home)
+		pulled = maxf(pulled, pump.position.z - forward)
+	check(seen > 0.35 and last < 0.01 and pulled > 0.07 and not shell.visible and is_equal_approx(pump.position.z, forward), "the shell is seen going in (%.2f s, to %.1f mm), then the pump is worked" % [seen, last * 1000.0])
+	cam.free()
 
 	# --- on the ground
 	var owner_ := _holding(id, WeaponDB.with_mod(0, launcher.slot, launcher.index))
@@ -4156,7 +4203,7 @@ func _test_under() -> void:
 	var refill := AmmoDrop.from_state(_holding(taker.wpn_a), 4, 0)
 	refill.rounds = PackedInt32Array([999, 0])
 	refill.take(taker)
-	check(taker.ammo_a + taker.reserve_a == WeaponDB.get_def(taker.wpn_a, taker.mods_a).max_rounds(), "ammunition on the ground does not bring back the two magazines")
+	check(taker.ammo_a + taker.reserve_a == WeaponDB.get_def(taker.wpn_a, taker.mods_a).max_rounds(), "ammunition on the ground does not bring back the magazines left at home")
 
 
 ## The launcher that is a gun of its own.
@@ -5733,8 +5780,10 @@ func _test_gun_sounds() -> void:
 			continue
 		var working := sfx.action_name(def)
 		var stream := load("%s/%s.wav" % [Sfx.AUDIO_DIR, working]) as AudioStreamWAV
-		if def.shot_interval() * Viewmodel.CYCLE_START + stream.get_length() > def.shot_interval() + 0.1:
-			late.append("%s %.2f s in %.2f s" % [def.display_name, stream.get_length(), def.shot_interval()])
+		# With room for one round it is worked at the end of loading that.
+		var time := def.shot_interval() * (1.0 - Viewmodel.CYCLE_START) if def.mag_size > 1 else def.reload_time * (1.0 - ReloadMotion.worked_at(def))
+		if stream.get_length() > time + 0.1:
+			late.append("%s %.2f s in %.2f s" % [def.display_name, stream.get_length(), time])
 	sfx.free()
 	check(late.is_empty(), "a bolt or pump has been worked by the time the gun can fire again %s" % [late])
 
