@@ -1132,11 +1132,12 @@ func _on_hello(peer: int, r: StreamPeerBuffer) -> void:
 	if _peer_pid.has(peer):
 		return
 	var version := r.get_u16()
-	if version != NetConfig.PROTOCOL_VERSION:
-		# The rest of the message may not be laid out the way we expect.
-		_refuse_build(peer, "protocol %d" % version)
-		return
+	# The build id comes next whatever the protocol. The rest of the message may
+	# not be laid out the way we expect.
 	var build := BuildInfo.tidy(r.get_utf8_string())
+	if version != NetConfig.PROTOCOL_VERSION:
+		_refuse_build(peer, build)
+		return
 	var pname := r.get_utf8_string().strip_edges().left(20)
 	if build != BuildInfo.id():
 		_refuse_build(peer, build)
@@ -1252,7 +1253,7 @@ func _award(p: ServerPlayer, reason: int, points: int, about: ServerPlayer, flow
 func _refuse_build(peer: int, theirs: String) -> void:
 	total_refused += 1
 	print("refused a client running %s (this server is %s)" % [theirs, BuildInfo.id()])
-	_reject(peer, "Different game version. This server runs %s and you have %s. Update both to the same version and try again." % [BuildInfo.id(), theirs])
+	_reject(peer, BuildInfo.refusal(BuildInfo.id(), theirs))
 
 
 func _reject(peer: int, reason: String) -> void:

@@ -292,10 +292,11 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.35.1-2791a05f`: the version, then a fingerprint of the scripts,
+it starts (`0.35.2-2791a05f`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
-turned away with a message naming both. To fix it, run `git pull` and
-`godot --headless --path . --import` on both machines.
+turned away with a message that names both and says which is older. To fix it,
+run `git pull` and `godot --headless --path . --import` on both machines, and
+start both again.
 
 ## Development
 

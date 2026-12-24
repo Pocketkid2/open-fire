@@ -395,6 +395,7 @@ func _build_pause() -> void:
 	var space := Control.new()
 	space.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(space)
+	col.add_child(UiKit.label(BuildInfo.text(), 13, UiKit.MUTED))
 	var ways_out := HBoxContainer.new()
 	ways_out.add_theme_constant_override("separation", 8)
 	col.add_child(ways_out)

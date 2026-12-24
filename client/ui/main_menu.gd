@@ -10,6 +10,7 @@ const OPTIONS_WIDTH := 800.0
 
 var options: OptionsTabs
 var _status: Label
+var _scroll: ScrollContainer
 var _name: LineEdit
 var _address: LineEdit
 var _buttons: Array[Button] = []
@@ -35,9 +36,10 @@ func _ready() -> void:
 	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.add_child(col)
 	_panel(0.0, 20.0, 424.0).add_child(scroll)
+	_scroll = scroll
 
 	col.add_child(UiKit.label("OPEN FIRE", 36))
-	col.add_child(UiKit.label("Open-source movement shooter · build %s" % BuildInfo.id(), 13, UiKit.ACCENT))
+	col.add_child(UiKit.label(BuildInfo.text(), 16, UiKit.ACCENT))
 
 	_heading(col, "You", "The name others see, and the side you would like.")
 	_name = LineEdit.new()
@@ -147,6 +149,11 @@ func set_status(text: String, busy := false) -> void:
 	_status.text = text
 	for b in _buttons:
 		b.disabled = busy
+	# In a small window a long message goes past the end of the panel. It takes a
+	# frame or two to be laid out.
+	for i in 3:
+		await get_tree().process_frame
+	_scroll.scroll_vertical = int(_scroll.get_v_scroll_bar().max_value) if text != "" else 0
 
 
 func _commit() -> void:

@@ -43,6 +43,35 @@ static func id() -> String:
 	return _id
 
 
+## The same for people to read: "Version 0.4.1 (build 3fa91c07)".
+static func text(of := "") -> String:
+	var it := of if of != "" else id()
+	return "Version %s (build %s)" % [it.get_slice("-", 0), it.get_slice("-", 1)] if it.contains("-") else "Version " + it
+
+
+## What to tell somebody with the copy `theirs` who tries to join a server with
+## the copy `ours`: what each of them has, and which of them is to be updated.
+static func refusal(ours: String, theirs: String) -> String:
+	var out := "This server and your game are not the same.\nThe server has: %s\nYou have: %s\n" % [text(ours), text(theirs)]
+	match _newer(ours.get_slice("-", 0), theirs.get_slice("-", 0)):
+		1:
+			return out + "Yours is older. Close it, run \"git pull\" and \"godot --headless --path . --import\" in its folder and start it again. The icon the Windows installer makes does all that by itself."
+		-1:
+			return out + "Yours is newer. Whoever runs the server has to update it with \"git pull\" and start it again."
+	return out + "They have the same number but not the same files, so one of them was changed or is only half updated. In its folder \"git status\" lists what was changed."
+
+
+## 1 if version `a` is newer than `b`, -1 if it is older, or 0.
+static func _newer(a: String, b: String) -> int:
+	var x := a.split(".")
+	var y := b.split(".")
+	for i in maxi(x.size(), y.size()):
+		var by := (x[i].to_int() if i < x.size() else 0) - (y[i].to_int() if i < y.size() else 0)
+		if by != 0:
+			return signi(by)
+	return 0
+
+
 ## Eight hex digits that change whenever any file of the game does, or "" if
 ## the files cannot be read (an exported build).
 static func fingerprint() -> String:

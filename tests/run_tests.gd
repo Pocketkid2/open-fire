@@ -3360,6 +3360,12 @@ func _test_build_id() -> void:
 		if f.begins_with("res://tests/") or f.begins_with("res://tools/") or f.begins_with("res://assets/") or f.ends_with(".import"):
 			strays += 1
 	check(strays == 0, "and leaves out tests, tools and sound files")
+	check(BuildInfo.text("0.4.1-3fa91c07") == "Version 0.4.1 (build 3fa91c07)" and BuildInfo.text("unknown") == "Version unknown", "people get to read it in words")
+	var told := func(theirs: String) -> String: return BuildInfo.refusal("0.10.1-3fa91c07", theirs)
+	var older: String = told.call("0.9.4-0badc0de")
+	check(older.contains("server has: Version 0.10.1 (build 3fa91c07)") and older.contains("You have: Version 0.9.4 (build 0badc0de)") and older.contains("Yours is older"), "whoever is turned away reads what each side has, and that theirs is the older one")
+	check(told.call("0.10.2-0badc0de").contains("Yours is newer") and told.call("1.0-0badc0de").contains("Yours is newer"), "or the newer one")
+	check(told.call("0.10.1-0badc0de").contains("not the same files"), "or that the files differ though the number does not")
 	check(BuildInfo.tidy("0.1.0-ab12\n[b]x[/b] \u001b[31m") == "0.1.0-ab12bxb31m", "an id from a stranger is stripped to plain characters")
 	check(BuildInfo.tidy("") == "unknown" and BuildInfo.tidy("x".repeat(500)).length() == 40, "and cut to a sane length")
 
