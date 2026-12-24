@@ -11,8 +11,8 @@ extends RefCounted
 ##
 ##   box, drum   magazine out and away, a new one up, rocked in and seated;
 ##               from empty the charging handle or the bolt is worked
-##   pistol      the magazine drops out by itself; the slide, locked back when
-##               the gun is empty, is let go at the end
+##   pistol      canted over so that the magazine shows; it drops out by itself;
+##               the slide, locked back when the gun is empty, is let go at the end
 ##   belt box    feed cover up, box off and on, belt laid across, cover down
 ##   tube        shells pushed in one at a time
 ##   cylinder    swung out, emptied, filled all at once, swung in
@@ -25,8 +25,20 @@ const FALL := 9.8
 ## Turn of the arm, in degrees, when the hand works at the gun: it comes in
 ## from the left, so it does not hide what it is doing.
 const FROM_SIDE := Vector3(48, -60, 0)
-## The hand from the middle of an open cylinder, when it has just filled it.
-const LOADER := Vector3(-0.055, -0.01, 0.05)
+## How a pistol is held to change its magazine, in degrees and metres, and which
+## way the elbows go meanwhile, as seen by whoever is holding it.
+const CANTED := Vector3(20, 24, -64)
+const CANTED_AT := Vector3(-0.05, 0.1, 0.02)
+const ELBOW_OUT := Vector3(6, 18, 0)
+## The arm is as thick as the grip is long, so it lets go of all but the back of it.
+const GRIP_FREE := Vector3(0.09, -0.05, 0.05)
+const ELBOW := Vector3(-0.5, -0.9, 0.35)
+## The free hand from what it holds at the end of the arm.
+const PALM := Vector3(-0.03, -0.03, 0.04)
+## The same when it comes to the side of a revolver or a shotgun: from further
+## out, holding things off the corner of its end.
+const ELBOW_LEFT := Vector3(-0.75, -0.65, 0.3)
+const PALM_SIDE := Vector3(-0.09, -0.02, 0.03)
 
 ## Set by pose(): how the gun is held away from its usual place (metres,
 ## radians) and where the free hand is.
@@ -34,6 +46,8 @@ var gun_pos := Vector3.ZERO
 var gun_rot := Vector3.ZERO
 var hand := Vector3.ZERO
 var hand_rot := Vector3.ZERO
+## How far the hand on the grip has moved and turned against the gun.
+var fist := Transform3D.IDENTITY
 
 var _def: WeaponDef
 var _kind := 0
@@ -67,7 +81,7 @@ func _init(def: WeaponDef, gun: Node3D, rest: Vector3, rest_rot: Vector3) -> voi
 		WeaponDef.MAG_CYLINDER, WeaponDef.MAG_BREAK, WeaponDef.MAG_TUBE:
 			_grab = _mag
 		_:
-			_grab = _mag + Vector3(-0.012, -down * 0.72 - 0.03, 0.0) + Vector3(0.0, 0.0, down * -0.1 if def.stock_length > 0.0 else down * 0.16)
+			_grab = _mag + Vector3(-0.012, -down * 0.72 - 0.03, down * -0.1)
 
 
 ## The moments of a reload that make a noise and knock the gun, in order:
@@ -125,6 +139,7 @@ func rest() -> void:
 	gun_rot = Vector3.ZERO
 	hand = _rest
 	hand_rot = _rest_rot
+	fist = Transform3D.IDENTITY
 	for n: String in _part:
 		_part[n].transform = _home[n]
 		_part[n].visible = n != "Mag" or _kind != WeaponDef.MAG_TUBE
@@ -185,33 +200,41 @@ func _box(p: float, chambers: bool) -> void:
 
 
 func _pistol(p: float, chambers: bool) -> void:
-	gun_rot = _deg(track(p, [0.0, Vector3.ZERO, 0.12, Vector3(26, 12, -16), 0.3, Vector3(30, 15, -22), 0.52, Vector3(24, 12, -18), 0.6, Vector3(30, 12, -18), 0.7, Vector3(16, 8, -10),
-			0.8, Vector3(8, 8, -6) if chambers else Vector3(5, 2, -3), 1.0, Vector3.ZERO]))
-	gun_pos = track(p, [0.0, Vector3.ZERO, 0.14, Vector3(-0.03, 0.03, 0.05), 0.5, Vector3(-0.035, 0.035, 0.06), 0.6, Vector3(-0.03, 0.05, 0.055), 0.8, Vector3(-0.02, 0.02, 0.04), 1.0, Vector3.ZERO])
-	var away := _mag + Vector3(-0.14, -0.4, 0.16)
-	var keys: Array = [0.0, _rest, 0.18, away, 0.34, away, 0.51, _grab + Vector3(-0.01, -0.11, 0.02), 0.6, _grab, 0.66, _grab]
-	var turns: Array = [0.0, _rest_rot, 0.18, _deg(Vector3(52, -28, 0)), 0.66, _deg(Vector3(64, -18, 0))]
+	# Canted right over, so that the open end of the grip and what goes in and
+	# out of it are in plain view on the left.
+	var over := track(p, [0.0, Vector3.ZERO, 0.14, Vector3.ONE, 0.67, Vector3.ONE, 0.8, Vector3.ONE * 0.22 if chambers else Vector3.ONE * 0.08, 0.88, Vector3.ONE * 0.16 if chambers else Vector3.ZERO, 1.0, Vector3.ZERO]).x
+	gun_rot = _deg(CANTED) * over
+	gun_pos = CANTED_AT * over
+	# The new magazine goes home with a push.
+	var push := smoothstep(0.57, 0.62, p) * (1.0 - smoothstep(0.62, 0.7, p))
+	gun_pos += Vector3(0.012, 0.004, 0.0) * push
+	gun_rot.z += 0.05 * push
+	# All of that is the wrist: the forearm stays where it was.
+	var upright := Basis.from_euler(gun_rot).inverse()
+	fist = Transform3D(upright * Basis.from_euler(_deg(ELBOW_OUT) * over), upright * GRIP_FREE * over)
+	var well: Vector3 = _home["Mag"].basis * Vector3.DOWN
+	# The hand has the new one by its foot, with the arm in line behind it.
+	var down := _def.mag_dims.y
+	var arm := upright * Basis.looking_at(-ELBOW, Vector3.UP)
+	var hold := _mag + well * down + arm * PALM
+	var away := hold + upright * Vector3(-0.2, -0.34, 0.12)
+	hand = track(p, [0.0, _rest, 0.16, away, 0.34, away, 0.48, hold + well * (down + 0.03), 0.57, hold + well * down * 0.45, 0.62, hold, 0.67, hold, 0.82, _rest])
+	_reach(arm, smoothstep(0.02, 0.16, p) * (1.0 - smoothstep(0.67, 0.82, p)))
 	if chambers:
-		# Reaching across from the side to let the slide go.
-		var beside := Vector3(-0.072, _def.body_size.y * 0.8, 0.075)
-		keys += [0.77, beside, 0.83, beside + Vector3(0.0, 0.0, 0.012), 0.87, beside + Vector3(-0.03, 0.0, 0.05), 0.97, _rest]
-		turns += [0.77, _deg(FROM_SIDE), 0.87, _deg(FROM_SIDE), 0.97, _rest_rot]
-		var travel: float = _slide_travel()
-		_move("Slide", Vector3(0.0, 0.0, travel * (1.0 - smoothstep(0.83, 0.845, p)) + 0.006 * smoothstep(0.78, 0.82, p) * (1.0 - smoothstep(0.83, 0.84, p))))
-	else:
-		keys += [0.84, _rest]
-		turns += [0.84, _rest_rot]
-	hand = track(p, keys)
-	hand_rot = track(p, turns)
+		# Locked back until the thumb lets it go.
+		_move("Slide", Vector3(0.0, 0.0, _slide_travel() * (1.0 - smoothstep(0.83, 0.845, p))))
 	if p < 0.15:
 		return
 	if p < 0.42:
+		# Flicked out along the grip, and once it is clear it falls.
 		var t := _since(p, 0.15)
-		var fallen := 0.5 * FALL * t * t
-		_show("Mag", fallen < 0.9)
-		_move("Mag", Vector3(0.0, -fallen, minf(fallen, 0.1) * 0.19), Vector3(-0.8 * maxf(t - 0.12, 0.0), 0.0, 0.0))
-	elif p < 0.6:
-		_move("Mag", hand - _grab)
+		var out := 1.15 * t
+		var clear := maxf(t - down / 1.15, 0.0)
+		var fallen := 0.5 * FALL * clear * clear
+		_show("Mag", fallen < 0.7)
+		_move("Mag", well * out + upright * Vector3(0.0, -fallen, 0.0), Vector3(-2.0 * clear, 0.0, 1.2 * clear))
+	elif p < 0.62:
+		_move("Mag", hand - hold)
 
 
 func _belt(p: float, chambers: bool) -> void:
@@ -272,8 +295,12 @@ func _tube(p: float, chambers: bool, shells: int) -> void:
 
 
 func _cylinder(p: float) -> void:
-	gun_rot = _deg(track(p, [0.0, Vector3.ZERO, 0.1, Vector3(20, 4, 14), 0.2, Vector3(52, 6, 10), 0.3, Vector3(50, 6, 10), 0.44, Vector3(-4, 10, -8), 0.6, Vector3(-9, 10, -10), 0.74, Vector3(4, 6, 4), 0.82, Vector3(9, 2, 12), 1.0, Vector3.ZERO]))
-	gun_pos = track(p, [0.0, Vector3.ZERO, 0.2, Vector3(-0.05, 0.03, 0.05), 0.44, Vector3(-0.05, 0.02, 0.05), 0.62, Vector3(-0.05, 0.03, 0.05), 0.82, Vector3(-0.02, 0.0, 0.03), 1.0, Vector3.ZERO])
+	# Muzzle up to let the empties drop, then down and over, so that the back of
+	# the cylinder is seen as the new ones go in.
+	gun_rot = _deg(track(p, [0.0, Vector3.ZERO, 0.1, Vector3(20, 4, 14), 0.2, Vector3(52, 6, 10), 0.3, Vector3(50, 6, 10), 0.44, Vector3(-18, 26, -28), 0.62, Vector3(-20, 26, -28), 0.76, Vector3(4, 10, 0), 0.82, Vector3(9, 2, 12), 1.0, Vector3.ZERO]))
+	gun_pos = track(p, [0.0, Vector3.ZERO, 0.2, Vector3(-0.05, 0.03, 0.05), 0.3, Vector3(-0.05, 0.03, 0.05), 0.44, Vector3(-0.05, 0.08, 0.05), 0.62, Vector3(-0.05, 0.08, 0.05), 0.82, Vector3(-0.02, 0.0, 0.03), 1.0, Vector3.ZERO])
+	var upright := Basis.from_euler(gun_rot).inverse()
+	fist = Transform3D(upright, upright * GRIP_FREE * smoothstep(0.32, 0.44, p) * (1.0 - smoothstep(0.62, 0.76, p)))
 	var open := smoothstep(0.08, 0.15, p) * (1.0 - smoothstep(0.76, 0.82, p))
 	# It swings on an arm at the bottom left of the frame.
 	var pivot := Vector3(-0.006, _def.body_size.y * 0.04, _mag.z)
@@ -281,10 +308,13 @@ func _cylinder(p: float) -> void:
 	var at := pivot + swing * (_mag - pivot)
 	_part["Mag"].transform = Transform3D(swing, at)
 	var out := pivot + Basis(Vector3.BACK, CYLINDER_OPEN) * (_mag - pivot)
-	var away := out + Vector3(-0.12, -0.36, 0.2)
-	hand = track(p, [0.0, _rest, 0.08, _mag + Vector3(-0.05, -0.01, 0.01), 0.15, out + Vector3(-0.035, -0.01, 0.01), 0.2, out + Vector3(-0.02, 0.0, -0.11), 0.24, out + Vector3(-0.02, 0.0, -0.075), 0.28, out + Vector3(-0.03, -0.01, -0.1),
-			0.37, away, 0.42, away, 0.53, out + LOADER + Vector3(0.0, 0.0, 0.05), 0.6, out + LOADER, 0.66, out + LOADER + Vector3(-0.03, -0.01, 0.03), 0.75, out + Vector3(-0.045, 0.0, 0.0), 0.82, _mag + Vector3(-0.05, 0.0, 0.0), 0.94, _rest])
-	hand_rot = track(p, [0.0, _rest_rot, 0.2, _deg(Vector3(44, -50, 0)), 0.42, _deg(Vector3(48, -40, 0)), 0.53, _deg(FROM_SIDE), 0.66, _deg(FROM_SIDE), 0.94, _rest_rot])
+	var arm := upright * Basis.looking_at(-ELBOW_LEFT, Vector3.UP)
+	var beside := arm * PALM_SIDE + upright * Vector3(-0.03, -0.055, 0.0)
+	var full := out + beside + Vector3(0.0, 0.0, 0.03)
+	var away := out + beside + upright * Vector3(-0.2, -0.4, 0.1)
+	hand = track(p, [0.0, _rest, 0.08, _mag + beside, 0.15, out + beside, 0.2, out + beside + Vector3(0.0, 0.0, -0.1), 0.24, out + beside + Vector3(0.0, 0.0, -0.07), 0.28, out + beside + Vector3(0.0, 0.0, -0.1),
+			0.37, away, 0.42, away, 0.52, full + Vector3(0.0, 0.0, 0.06), 0.6, full, 0.66, full + upright * Vector3(-0.03, 0.0, 0.0), 0.76, out + beside, 0.82, _mag + beside, 0.94, _rest])
+	_reach(arm, smoothstep(0.0, 0.08, p) * (1.0 - smoothstep(0.82, 0.94, p)))
 	if not _part.has("Mag/Rounds"):
 		return
 	var rounds: Node3D = _part["Mag/Rounds"]
@@ -294,7 +324,7 @@ func _cylinder(p: float) -> void:
 		rounds.position = Vector3(0.0, 0.0, 0.034 * smoothstep(0.21, 0.25, p) + 0.35 * t) + swing.inverse() * Vector3(0.0, -0.5 * FALL * t * t, 0.0)
 		rounds.visible = t < 0.42
 	elif p >= 0.45 and p < 0.6:
-		rounds.position = swing.inverse() * (hand - (out + LOADER))
+		rounds.position = swing.inverse() * (hand - full)
 
 
 func _break(p: float) -> void:
@@ -306,6 +336,13 @@ func _break(p: float) -> void:
 		var near := smoothstep(0.08, 0.26, p) * (1.0 - smoothstep(0.6, 0.8, p))
 		gun_pos += Vector3(0.02, 0.02, 0.1) * near
 		gun_rot += _deg(Vector3(6, 10, -10)) * near
+	else:
+		# A short one comes down again, and the shells go in from above.
+		var tipped := smoothstep(0.26, 0.42, p) * (1.0 - smoothstep(0.58, 0.74, p))
+		gun_rot += _deg(Vector3(-24, 14, -8)) * tipped
+		gun_pos += Vector3(0.0, -0.02, 0.0) * tipped
+		fist.origin = GRIP_FREE * tipped
+	var upright := Basis.from_euler(gun_rot).inverse()
 	var open := smoothstep(0.05, 0.12, p) * (1.0 - smoothstep(0.71, 0.78, p))
 	var barrels: Node3D = _part["Barrels"]
 	var home: Transform3D = _home["Barrels"]
@@ -317,12 +354,20 @@ func _break(p: float) -> void:
 	var away := _mag + Vector3(-0.15, -0.4, 0.14)
 	var ready := breech * Vector3(-0.07, 0.0, 0.1)
 	var seated := breech * Vector3(-0.07, 0.0, 0.025)
-	if long:
+	var arm := upright * Basis.looking_at(-ELBOW_LEFT, Vector3.UP)
+	if not long:
+		fist = Transform3D(upright, upright * fist.origin)
+		seated = breech * Vector3(0.0, 0.0, 0.03) + arm * PALM_SIDE + upright * Vector3(-0.03, -0.085, 0.0)
+		ready = seated + breech.basis.z * 0.09
+		away = seated + upright * Vector3(-0.2, -0.45, 0.1)
+	else:
 		# From underneath, so the shells show over the hand.
 		seated = breech.origin + Vector3(-0.055, -0.06, 0.065)
 		ready = seated + breech.basis.z * 0.09
 	hand = track(p, [0.0, _rest, 0.04, with_barrels, 0.14, with_barrels, 0.26, away, 0.36, away, 0.47, ready, 0.57, seated, 0.62, seated + Vector3(-0.03, 0.02, 0.04), 0.7, with_barrels, 0.9, with_barrels, 1.0, _rest])
 	hand_rot = track(p, [0.0, _rest_rot, 0.16, _rest_rot, 0.3, _deg(Vector3(48, -40, 0)), 0.46, _deg(FROM_SIDE), 0.6, _deg(FROM_SIDE), 0.72, _rest_rot])
+	if not long:
+		_reach(arm, smoothstep(0.16, 0.3, p) * (1.0 - smoothstep(0.6, 0.72, p)))
 	var shells: Node3D = _part["Mag"]
 	shells.transform = breech
 	if p >= 0.13 and p < 0.4:
@@ -339,6 +384,11 @@ func _break(p: float) -> void:
 func _handle_at() -> Vector3:
 	var h: Transform3D = _home.get("Handle", Transform3D(Basis.IDENTITY, Vector3(-0.03, _def.body_size.y * 0.7, -0.1)))
 	return h.origin + Vector3(-0.055, -0.012, -0.012)
+
+
+## Turn the free arm a part of the way from its rest to `arm`.
+func _reach(arm: Basis, amount: float) -> void:
+	hand_rot = Basis(Quaternion.from_euler(_rest_rot).slerp(arm.get_rotation_quaternion(), amount)).get_euler()
 
 
 func _slide_travel() -> float:

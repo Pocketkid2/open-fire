@@ -739,6 +739,9 @@ func _apply_hand() -> void:
 	if _left_arm != null:
 		_left_arm.position = _reload.hand
 		_left_arm.rotation = _reload.hand_rot
+	if _right_arm != null:
+		_right_arm.position = RIGHT_REST + _reload.fist.origin
+		_right_arm.basis = _reload.fist.basis * Basis.from_euler(RIGHT_TURN)
 
 
 ## How long it takes to work the bolt or the pump of `def`. A bolt as big as a

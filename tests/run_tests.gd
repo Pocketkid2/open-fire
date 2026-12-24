@@ -68,6 +68,7 @@ func _run() -> void:
 	_test_teams()
 	_test_spotting()
 	_test_pointing()
+	_test_sidearm_reloads()
 	_test_spawning()
 	_test_name_tags()
 	_test_stats_bar()
@@ -3492,6 +3493,42 @@ func _test_pointing() -> void:
 	vm.on_spot(st)
 	vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
 	check(not vm._point_arm.visible, "a hand that is reloading goes on reloading")
+	cam.free()
+
+
+## What comes out of a sidearm and what goes in: in view, and not behind an arm.
+func _test_sidearm_reloads() -> void:
+	print("sidearm reloads")
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	var vm := Viewmodel.new()
+	cam.add_child(vm)
+	for id: int in WeaponDB.sidearms:
+		var st := PlayerState.new()
+		PlayerSim.spawn(st, Vector3.ZERO, 0.0, WeaponDB.primaries[0], id)
+		st.slot = 1
+		st.equip_left = 0.0
+		for i in 30:
+			vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
+		var def := WeaponDB.get_def(id)
+		var part := vm.gun.get_node("Mag/Rounds" if vm.gun.has_node("Mag/Rounds") else "Mag") as MeshInstance3D
+		var seen := [0.0, 0.0]
+		var steps := int(def.reload_time / DT)
+		for i in steps:
+			var p := float(i) / steps
+			st.reload_left = def.reload_time * (1.0 - p)
+			vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
+			if p < 0.15 or p > 0.62 or not part.is_visible_in_tree():
+				continue
+			var at := cam.global_transform.affine_inverse() * part.global_transform * part.get_aabb().get_center()
+			var clear := at.z < -0.05 and absf(at.y / at.z) < t_half(80.0) and absf(at.x / at.z) < t_half(80.0) * 16.0 / 9.0
+			for arm: Node3D in [vm._left_arm, vm._right_arm]:
+				var block := AABB(Vector3(-0.5 * Viewmodel.ARM, Viewmodel.ARM_TOP - Viewmodel.ARM, -0.055), Vector3(Viewmodel.ARM, Viewmodel.ARM, 0.75))
+				var to_arm := arm.global_transform.affine_inverse()
+				clear = clear and block.intersects_segment(to_arm * cam.global_position, to_arm * cam.global_transform * at) == null
+			if clear:
+				seen[0 if p < 0.4 else 1] += DT
+		check(seen[0] > 0.12 and seen[1] > 0.12, "%s: seen coming out for %.2f s and going in for %.2f s" % [def.display_name, seen[0], seen[1]])
 	cam.free()
 
 

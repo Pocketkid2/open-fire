@@ -6,7 +6,8 @@ extends SceneTree
 ## in every pose, and --hitboxes to draw the server's hitboxes over each figure.
 ## --guns shows every weapon bare and fitted out, --held shows them in hand,
 ## --reloads shows each kind of reload in twelve steps. For --guns and --reloads,
-## --gun=<name> picks one gun, and --reloads takes --attach="<name>, <name>" too.
+## --gun=<name> picks one gun, and --reloads takes --attach="<name>, <name>" too,
+## --moments=0.2,0.5 to pick them and --loaded for a gun that was not empty.
 ## --glass shows a window on every map that has them, whole and breaking,
 ## --ragdoll is a time-lapse of figures falling and their guns landing.
 
@@ -315,8 +316,11 @@ func _reload_sheet() -> void:
 		var id := WeaponDB.find(n)
 		var fitted := CmdArgs.get_string("attach", "")
 		var mods := _mods(id, Array(fitted.split(", "))) if fitted != "" else 0
-		for p: float in [0.06, 0.14, 0.2, 0.28, 0.38, 0.5, 0.58, 0.66, 0.76, 0.81, 0.87, 0.95]:
-			await _weapon_pose(id, mods, {"reload": p, "empty": true})
+		var moments := PackedFloat64Array([0.06, 0.14, 0.2, 0.28, 0.38, 0.5, 0.58, 0.66, 0.76, 0.81, 0.87, 0.95])
+		if CmdArgs.has("moments"):
+			moments = CmdArgs.get_string("moments", "").split_floats(",")
+		for p in moments:
+			await _weapon_pose(id, mods, {"reload": p, "empty": not CmdArgs.has("loaded")})
 
 
 ## Every weapon close up: both sides bare, then two ways of fitting it out.
