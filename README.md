@@ -256,9 +256,9 @@ from behind in one blow.
 | Grenade | Carried | Fuse | What it does |
 | --- | --- | --- | --- |
 | Frag | 3 | 2.6 s | Bounces. Kills up close, wounds out to 7 m |
-| Mini | 5 | 2.6 s | Bounces almost twice as far as a frag. A small blast, 4 m |
-| Impact | 3 | none | Goes off on contact. A smaller blast than a frag, 4.8 m |
-| Sticky Charge | 2 | 3.0 s | Holds on to walls, ceilings and enemies. 6.2 m |
+| Mini | 5 | 2.6 s | Thrown harder than a frag, and bounces about twice as far. A small blast, 4 m |
+| Impact | 3 | none | Goes off on contact. A smaller blast than a frag, 4.8 m, but a harder one |
+| Sticky Charge | 2 | 3.0 s | Holds on to walls, ceilings and enemies. The widest blast, 8 m |
 | Flash | 3 | 1.6 s | Blinds for up to 3.6 s: longest up close and looking at it. The Game page has a black flash instead of a white one |
 | Smoke | 4 | 3.0 s | 15 seconds of cloud that nobody can see, spot or be spotted through, bots included. Puts out fires |
 | Incendiary | 2 | 4.0 s | Bounces. 10 seconds of burning floor, 4.1 m around, 28 damage a second |
@@ -294,7 +294,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.40.0-2791a05f`: the version, then a fingerprint of the scripts,
+it starts (`0.40.1-2791a05f`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message that names both and says which is older. To fix it,
 run `git pull` and `godot --headless --path . --import` on both machines, and

@@ -1621,6 +1621,19 @@ func _test_grenade_kinds() -> void:
 	check(hops["Mini Grenade"][1] > hops["Frag Grenade"][1] + 5.0 and mini.bounce > frag.bounce, "a mini grenade bounces further than a frag (%.0f m against %.0f, %d bounces against %d)" % [hops["Mini Grenade"][1], hops["Frag Grenade"][1], hops["Mini Grenade"][0], hops["Frag Grenade"][0]])
 	check(mini.range_far < frag.range_far and mini.reserve > frag.reserve, "with a smaller blast, and more of them")
 
+	# How near one has to go off to kill somebody unhurt.
+	var kills_within := func(def: WeaponDef) -> float:
+		var metres := 0.0
+		while Grenade.blast_damage(def, metres) >= PlayerState.MAX_HEALTH:
+			metres += 0.05
+		return metres
+	var impact := WeaponDB.get_def(WeaponDB.find("Impact Grenade"))
+	var sticky := WeaponDB.get_def(WeaponDB.find("Sticky Charge"))
+	var deadly := [kills_within.call(frag), kills_within.call(impact)]
+	check(impact.damage_near > frag.damage_near and impact.range_far < frag.range_far and deadly[1] > 2.2 and deadly[1] < deadly[0], "an impact grenade hits harder than a frag over a smaller distance, and kills almost as far out (%.1f m against %.1f)" % [deadly[1], deadly[0]])
+	check(sticky.range_far > frag.range_far, "a sticky charge has the widest blast (%.0f m)" % sticky.range_far)
+	check(mini.throw_speed > frag.throw_speed + 4.0 and bottle.throw_speed > burner.throw_speed + 3.0, "a mini grenade is thrown faster than a frag, and a Molotov than an incendiary")
+
 	var flash := WeaponDB.get_def(WeaponDB.find("Flash Grenade"))
 	var eye := Vector3(0, 1.6, 0)
 	var ahead := Vector3(0, 1.6, -5.0)
