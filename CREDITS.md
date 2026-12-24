@@ -29,7 +29,7 @@ blasts, footsteps, breaking glass and weapon-handling sounds are recordings
 | Weapons and first-person arms | Built from the numbers in `content/weapons/*.tres` by `client/player/gun_builder.gd` |
 | Player characters | `client/player/character_model.gd`, `client/player/helmet_mesh.gd` |
 | Gunshots, blasts, bouncing grenades, footsteps, breaking glass, and everything done to a gun by hand | Recordings in `assets/audio/sfx/`, cut and mixed by `tools/make_sfx.py` |
-| The low note and the hiss in each blast and in the heavy rifle's shot, the knocks in the sounds of working it, the knock under each window, the notes and the knock in the kill sounds | Synthesized by `tools/make_sfx.py` and mixed with the recordings |
+| The low note and the hiss in each blast and in the heavy rifle's shot, the knocks in the sounds of working it, the knock under each window, the notes and the knock in the kill sounds, the knock in each landing, and all of sliding (`slide_*.wav`) | Synthesized by `tools/make_sfx.py` and mixed with the recordings |
 | Every other sound (hits, moving about, knife, throwing, interface) | Synthesized at startup by `client/audio/sfx.gd`, which also stands in for any recording that is missing |
 | Interface | Godot's built-in font, laid out in `client/ui/` |
 
@@ -58,7 +58,7 @@ Add a row to the table below for every file or pack that you did not make.
 | `assets/audio/sfx/pump.wav` | zer0_sol, *Shotgun Reload Sound Effects* | CC0 1.0 | <https://opengameart.org/content/shotgun-reload-sound-effects> |
 | `assets/audio/sfx/bolt.wav` | Sound effects by DailySounds (<https://dailysounds.org>), *Real Foley SFX* (Rifle Cocking) | CC BY 4.0 | <https://dailysounds.org> |
 | `assets/audio/sfx/bolt_light.wav`, `bolt_action.wav`, `cylinder.wav`, `shell_*.wav`, `dry_*.wav`, `equip.wav`, `ammo.wav` | Gary, *Handling Guns* (made for PARPG, submitted by qubodup) | CC BY-SA 3.0, adapted here under CC BY-SA 4.0 | <https://opengameart.org/content/handling-guns> |
-| `assets/audio/sfx/step_*.wav`, `run_*.wav`, `land_*.wav`, `slide_*.wav` (boots walking, running, landing and sliding) | USC Cinema and/or Sunset Editorial Collection, *Red Library: Footsteps 1, 2 and 4* (R10-07, R10-54, R17-25, R27-45) | CC0 1.0 | <https://archive.org/details/Red_Library_Footsteps_1>, <https://archive.org/details/Red_Library_Footsteps_2>, <https://archive.org/details/Red_Library_Footsteps_4> |
+| `assets/audio/sfx/step_*.wav`, `run_*.wav`, `land_*.wav` (boots walking, running and landing) | USC Cinema and/or Sunset Editorial Collection, *Red Library: Footsteps 2 and 4* (R10-50, R30-17) | CC0 1.0 | <https://archive.org/details/Red_Library_Footsteps_2>, <https://archive.org/details/Red_Library_Footsteps_4> |
 | `assets/audio/sfx/glass_*.wav` (windows breaking) | USC Cinema and/or Sunset Editorial Collection, *Red Library: Crashes* (R28-11, R28-12, R28-13) | CC0 1.0 | <https://archive.org/details/Red_Library_Crashes> |
 | the same files: the glass close by and the falling pieces | USC Cinema and/or Sunset Editorial Collection, *SSE Library: GLASS* (Small and medium glass breaking) | CC0 1.0 | <https://archive.org/details/SSE_Library_GLASS> |
 | `assets/audio/sfx/explosion_*.wav` (grenades, near and far) | USC Cinema and/or Sunset Editorial Collection, *SSE Library: EXPLOSIONS* (Grenade explodes, Hand grenade, Explosion good, Dynamite explosion, Single heavy explosions 1, Heavy explosions 2 takes, Incoming shells explosions) | CC0 1.0 | <https://archive.org/details/SSE_Library_EXPLOSIONS> |

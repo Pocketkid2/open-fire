@@ -471,62 +471,77 @@ def build_handling(sources, out_dir):
         print("%s  %.2f s from %s" % (name, len(whole) / RATE, os.path.basename(path)))
 
 
-# Boots on a solid floor. The weight of each step is one recording, a man treading
-# hard, and the sole meeting the ground another, hard leather on stone: the first
-# alone sounds like a floor of boards, the second alone like a ballroom.
+# Boots on a solid floor. Each step is two recordings of one, hitting at the same
+# moment: hard soles on stone for the contact, and a heavy boot for the weight.
 # Where each starts, in seconds.
-STEP_WEIGHTS = [52.74, 53.40, 53.96, 55.37, 56.33, 57.26, 58.19, 59.36]
-STEP_SOLES = [0.69, 1.53, 3.01, 3.71, 4.35, 7.26, 7.80, 10.43]
+STEP_STONES = [2.24, 3.63, 5.09, 4.35, 8.26, 9.66, 11.73, 27.55]
+STEP_BOOTS = [0.71, 1.71, 3.36, 4.45, 22.49, 38.66]
 STEP_LOUDNESS = -21.0
-# A drop: the heaviest steps there are, and both feet, one just after the other.
-LANDINGS = [(4.15, 25.15), (1.00, 33.63), (4.15, 52.74)]
 LANDING_LOUDNESS = -15.0
-# A slide: something heavy dragged over a hard floor, from where in the tape. It
-# starts with the weight coming down.
-SLIDES = [27.98, 19.24, 23.28]
+# A slide is a low rush of noise that dies away.
 SLIDE_SECONDS = 1.25
-SLIDE_LOUDNESS = -15.0
+SLIDE_LOUDNESS = -17.0
 
 
-def tread(tapes, weight, sole, hard):
-    """One boot coming down. `hard` is how hard the sole strikes, 0 to 1."""
-    a = silence(0.3)
-    # Boards boom around 400 Hz. Concrete does not.
-    boards = "bass=g=3:f=130,equalizer=f=400:t=o:w=1.4:g=-8,lowpass=f=1300"
-    body = film(tapes, "R10-54", weight, 0.24, "aresample=%d,highpass=f=55,%s" % (RATE, boards))
-    lay(a, shaped(body, lambda t: math.exp(-max(t - 0.03, 0.0) / 0.055)), 0.0, 1.0)
-    top = film(tapes, "R27-45", sole, 0.2, "aresample=%d,highpass=f=350,equalizer=f=900:t=o:w=1.2:g=-3,treble=g=4:f=3500,lowpass=f=9000" % RATE)
-    lay(a, shaped(top, lambda t: math.exp(-max(t - 0.02, 0.0) / 0.05)), 0.0, 0.35 + 0.65 * hard)
-    return a
+def stone(tapes, start, seconds, filters, holds=0.02, dies=0.05):
+    a = film(tapes, "R10-50", start, seconds, "aresample=%d,%s" % (RATE, filters))
+    return shaped(a, lambda t: math.exp(-max(t - holds, 0) / dies))
+
+
+def boot(tapes, start, filters, dies):
+    # The small room it was recorded in booms at 400 Hz.
+    room = "highpass=f=45,bass=g=5:f=110,equalizer=f=420:t=o:w=1.2:g=-7"
+    a = film(tapes, "R30-17", start, 0.3, "aresample=%d,%s,%s" % (RATE, room, filters))
+    return shaped(a, lambda t: math.exp(-max(t - 0.03, 0) / dies))
+
+
+def as_one(top, under, stronger, seconds):
+    """Two impacts as one: `under` is `stronger` dB stronger, and moved by up to 3 ms
+    and turned over if need be, so that they add up instead of cancelling."""
+
+    def hits(a):
+        return next(i for i, x in enumerate(a) if abs(x) > peak(a) / 3)
+
+    def strength(a):
+        return math.sqrt(sum(x * x for x in a))
+
+    lead = int(0.004 * RATE)
+    a = top[max(hits(top) - lead, 0) :]
+    start = max(hits(under) - lead, 0)
+    most, shift, sign = 0.0, 0, 1
+    for by in range(-int(0.003 * RATE), int(0.003 * RATE), 2):
+        alike = sum(a[i] * under[start + by + i] for i in range(0, int(0.05 * RATE), 4) if 0 <= start + by + i < len(under) and i < len(a))
+        if abs(alike) > most:
+            most, shift, sign = abs(alike), by, 1 if alike > 0 else -1
+    b = under[max(start + shift, 0) :]
+    out = silence(seconds)
+    lay(out, a, 0.0, 1.0)
+    lay(out, b, 0.0, sign * strength(a) / strength(b) * 10 ** (stronger / 20))
+    return out
 
 
 def build_steps(tapes, out_dir):
     """Walking (step_*), running (run_*), landing (land_*) and sliding (slide_*)."""
-    n = len(STEP_WEIGHTS)
+    n = len(STEP_STONES)
     for i in range(n):
-        # Running, the whole foot strikes at once.
-        a = tread(tapes, STEP_WEIGHTS[i], STEP_SOLES[i], 1.0)
-        lay(a, level(tread(tapes, STEP_WEIGHTS[(i + 3) % n], STEP_SOLES[(i + 5) % n], 0.6)), 0.028, 0.35)
-        write_to_momentary(os.path.join(out_dir, "run_%d.wav" % (i + 1)), fade(a, 0.001, 0.08), STEP_LOUDNESS)
-        # Walking, the heel lands and the ball of the foot follows it down.
-        a = level(tread(tapes, STEP_WEIGHTS[i], STEP_SOLES[(i + 2) % n], 0.35))
-        lay(a, level(tread(tapes, STEP_WEIGHTS[(i + 4) % n], STEP_SOLES[(i + 1) % n], 0.5)), 0.085 + 0.004 * (i % 4), 0.38)
-        write_to_momentary(os.path.join(out_dir, "step_%d.wav" % (i + 1)), fade(a, 0.001, 0.06), STEP_LOUDNESS)
-    for i, (heavy, other) in enumerate(LANDINGS):
-        a = silence(0.42)
-        thump = film(tapes, "R10-07", heavy, 0.36, "aresample=%d,highpass=f=45,equalizer=f=400:t=o:w=1.4:g=-6,lowpass=f=2500" % RATE)
-        lay(a, shaped(thump, lambda t: math.exp(-max(t - 0.05, 0.0) / 0.09)), 0.0, 1.0)
-        lay(a, level(tread(tapes, other, STEP_SOLES[i], 1.0)), 0.004, 0.55)
-        lay(a, level(tread(tapes, STEP_WEIGHTS[i + 4], STEP_SOLES[i + 3], 1.0)), 0.052 + 0.007 * i, 0.5)
+        heavy = STEP_BOOTS[i % len(STEP_BOOTS)]
+        a = as_one(stone(tapes, STEP_STONES[i], 0.26, "highpass=f=170:p=1,lowpass=f=4000"), boot(tapes, heavy, "lowpass=f=1100:p=1", 0.045), 0, 0.27)
+        write_to_momentary(os.path.join(out_dir, "step_%d.wav" % (i + 1)), fade(a, 0.001, 0.05), STEP_LOUDNESS)
+        # Running, both are harder.
+        hard = stone(tapes, STEP_STONES[(i + 3) % n], 0.26, "highpass=f=150:p=1,bass=g=3:f=250,lowpass=f=7000")
+        a = as_one(hard, boot(tapes, heavy, "lowpass=f=1500:p=1", 0.05), 1, 0.28)
+        write_to_momentary(os.path.join(out_dir, "run_%d.wav" % (i + 1)), fade(a, 0.001, 0.05), STEP_LOUDNESS)
+    for i in range(3):
+        # Both feet, one just after the other, and the weight coming down.
+        first, second = (stone(tapes, STEP_STONES[k], 0.3, "highpass=f=60,bass=g=6:f=220", 0.03, 0.07) for k in (i, i + 4))
+        a = as_one(first, boot(tapes, STEP_BOOTS[i], "anull", 0.1), 2, 0.45)
+        lay(a, second, 0.045, 0.5)
+        lay(a, punch(0.45, 115, 56, 0.018, 0.07, 1.3, 0.0025), 0.0, 0.3)
         write_to_momentary(os.path.join(out_dir, "land_%d.wav" % (i + 1)), fade(a, 0.001, 0.12), LANDING_LOUDNESS)
-    for i, start in enumerate(SLIDES):
-        a = silence(SLIDE_SECONDS)
-        # What hisses in a drag is grit and old tape. The scrape is lower.
-        drag = film(tapes, "R17-25", start, SLIDE_SECONDS, "aresample=%d,highpass=f=90,bass=g=5:f=260,lowpass=f=3800,lowpass=f=6000" % RATE)
-        lay(a, shaped(dense(drag, 1.8), lambda t: min(t / 0.05, 1.0) * (1.0 - t / SLIDE_SECONDS) ** 0.7), 0.0, 1.0)
-        lay(a, level(tread(tapes, STEP_WEIGHTS[i], STEP_SOLES[i], 0.5)), 0.0, 0.8)
-        lay(a, level(tread(tapes, STEP_WEIGHTS[i + 3], STEP_SOLES[i + 2], 0.3)), 0.075, 0.5)
-        write_to_momentary(os.path.join(out_dir, "slide_%d.wav" % (i + 1)), fade(a, 0.001, 0.35), SLIDE_LOUDNESS)
+    for i in range(3):
+        a = burst(SLIDE_SECONDS, random.Random(20 + i), 1100, 260, 0.35, 0.42, 0.25)
+        a = shaped(a, lambda t: min(t / 0.05, 1))
+        write_to_momentary(os.path.join(out_dir, "slide_%d.wav" % (i + 1)), fade(a, 0.001, 0.3), SLIDE_LOUDNESS)
 
 
 # Windows. Each is thick glass: a real window being smashed (an old film-library
@@ -850,7 +865,7 @@ def main():
     ap.add_argument("--fifty", help="the DVIDS film of an M107 on a range; needs --firearms and --film-guns")
     ap.add_argument("--range-films", help="a folder with the other DVIDS films, by the names they are downloaded with; needs --firearms")
     ap.add_argument("--suppressor", choices=SUPPRESSORS, default="blend", help="how suppressed shots are made; the game has the first")
-    ap.add_argument("--film-footsteps", help="a folder with these Red Library Footsteps recordings (flac): R10-07, R10-54, R17-25, R27-45")
+    ap.add_argument("--film-footsteps", help="a folder with these Red Library Footsteps recordings (flac): R10-50, R30-17")
     ap.add_argument("--pieces", help="the folder of rubberduck's 75 CC0 breaking / falling / hit sfx")
     ap.add_argument("--film-crashes", help="a folder with the Red Library Crashes recordings (flac); needs --film-glass")
     ap.add_argument("--film-glass", help="a folder with the SSE Library GLASS recordings (wav); needs --film-crashes")
