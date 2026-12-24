@@ -92,9 +92,19 @@ static func cues(def: WeaponDef, chambers: bool, shells: int) -> Array:
 				out.append([0.88, "action", -3.0, 0.8])
 			return out
 	var out: Array = [[0.15, "mag_out", -5.0, 0.35], [0.62, "mag_in", -4.0, 1.0]]
+	if def.sound_set == "heavy":
+		# Rounds as long as a hand shift in a magazine.
+		out.insert(1, [0.42, "ammo", -9.0, 0.0])
 	if chambers:
-		out.append([0.83, "action", -3.0, 0.8])
+		out.append([worked_at(def) - 0.01, "action", -3.0, 0.8])
 	return out
+
+
+## When the bolt or the pump starts to be worked at the end of a reload from empty.
+static func worked_at(def: WeaponDef) -> float:
+	if def.action != WeaponDef.ACTION_BOLT:
+		return 0.84
+	return clampf(0.99 - Viewmodel.cycle_seconds(def) / def.reload_time, 0.72, 0.84)
 
 
 ## Rounds a reload of `def` puts in one at a time. 1 for everything else.

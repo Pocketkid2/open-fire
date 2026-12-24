@@ -215,11 +215,17 @@ func action_name(def: WeaponDef) -> String:
 		return "pump"
 	if def.action == WeaponDef.ACTION_BOLT:
 		# Whichever is done by the time the rifle can fire again.
-		var seconds := def.shot_interval()
-		return "bolt_light" if seconds < 1.0 else ("bolt_heavy" if seconds > 1.6 else "bolt_action")
+		return "bolt_light" if def.shot_interval() < 1.0 else handling("bolt_action", def)
 	if def.mag_style == 4:
 		return "cylinder" # a revolver just snaps shut
 	return "bolt" if def.stock_length > 0.0 else "rack"
+
+
+## The sound of something done to `def` by hand: its sound set can have its own, as
+## the heavy rifle does in "mag_out_heavy".
+func handling(sound: String, def: WeaponDef) -> String:
+	var own := "%s_%s" % [sound, def.sound_set]
+	return own if def.sound_set != "" and _streams.has(own) else sound
 
 
 ## Several guns share one recording of a magazine or a slide. A hair lower on the
@@ -382,9 +388,8 @@ func _build() -> void:
 		[K, 0.0, 0.5, 1500.0, 6000.0, 0.008, 0.3], [S, 0.09, 0.1, 0.45, 2400.0, 1400.0, 0.0],
 		[K, 0.19, 0.6, 900.0, 4500.0, 0.01, 0.5], [S, 0.31, 0.09, 0.45, 1400.0, 2600.0, 0.0],
 		[K, 0.4, 0.8, 800.0, 5000.0, 0.012, 0.65], [K, 0.49, 0.6, 1200.0, 6000.0, 0.009, 0.4]]))
-	for other: String in ["bolt_light", "bolt_heavy"]:
-		if not _streams.has(other):
-			_streams[other] = _streams["bolt_action"]
+	if not _streams.has("bolt_light"):
+		_streams["bolt_light"] = _streams["bolt_action"]
 	_synth("cylinder", func() -> AudioStream: return _mech(0.2, [
 		[S, 0.0, 0.04, 0.3, 2200.0, 3000.0, 260.0], [K, 0.045, 0.9, 900.0, 6500.0, 0.01, 0.5]]))
 	# One shell pushed up into a tube or a chamber.

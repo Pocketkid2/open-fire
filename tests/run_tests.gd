@@ -4442,12 +4442,17 @@ func _test_gun_sounds() -> void:
 			take += 1
 	check(cut.is_empty(), "a muffled shot is as long as the plain one it was made from %s" % [cut])
 	var missing: Array[String] = []
-	for n: String in ["mag_out", "mag_in", "rack", "pump", "bolt", "bolt_light", "bolt_action", "bolt_heavy", "cylinder", "shell_1", "dry_1", "equip", "ammo"]:
+	for n: String in ["mag_out", "mag_in", "rack", "pump", "bolt", "bolt_light", "bolt_action", "bolt_action_heavy", "mag_out_heavy", "mag_in_heavy", "cylinder", "shell_1", "dry_1", "equip", "ammo"]:
 		if not ResourceLoader.exists("%s/%s.wav" % [Sfx.AUDIO_DIR, n]):
 			missing.append(n)
 	check(missing.is_empty(), "the sounds of handling them are recordings too %s" % [missing])
 	# A bolt that is still being worked when the next shot goes off sounds wrong.
 	var sfx := Sfx.new()
+	sfx._load_files()
+	var condor := WeaponDB.get_def(WeaponDB.primaries.filter(func(id: int) -> bool: return WeaponDB.get_def(id).sound_set == "heavy")[0])
+	var kestrel := WeaponDB.get_def(WeaponDB.primaries[0])
+	check(sfx.action_name(condor) == "bolt_action_heavy" and sfx.handling("mag_in", condor) == "mag_in_heavy" and sfx.handling("ammo", condor) == "ammo", "the heavy rifle is worked with sounds of its own")
+	check(sfx.handling("mag_in", kestrel) == "mag_in", "and the others share theirs")
 	var late: Array[String] = []
 	for id in WeaponDB.defs.size():
 		var def := WeaponDB.get_def(id)

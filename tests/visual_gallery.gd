@@ -286,7 +286,7 @@ func _weapon_pose(weapon: int, mods: int, opts: Dictionary) -> void:
 		st.mantle_left = PlayerMotor.vault_duration(st) * (1.0 - float(opts["vault"]))
 	if opts.has("cycle"):
 		# Part-way through working the bolt or pump after a shot.
-		var after: float = Viewmodel.CYCLE_START + Viewmodel.CYCLE_SECONDS[def.action] * float(opts["cycle"])
+		var after: float = Viewmodel.CYCLE_START + Viewmodel.cycle_seconds(def) * float(opts["cycle"])
 		st.cooldown = 60.0 / def.rpm - after
 	var base := Settings.fov
 	_cam.fov = lerpf(base, def.ads_fov * base / 80.0, st.aim_t)

@@ -42,9 +42,8 @@ const ARM := 0.2
 const ARM_TOP := 0.051
 
 ## Bolt and pump guns are worked between shots: the cycle starts this far
-## into the gap before the next shot and takes CYCLE_SECONDS.
+## into the gap before the next shot and takes cycle_seconds().
 const CYCLE_START := 0.16
-const CYCLE_SECONDS: Array[float] = [0.0, 0.62, 0.4] # by WeaponDef.action
 
 var def: WeaponDef
 var gun: Node3D
@@ -708,7 +707,7 @@ func _pose_hands(st: PlayerState) -> void:
 		var cycle := -1.0
 		if def.action != 0 and st.cooldown > 0.0 and st.ammo() > 0 and st.equip_left <= 0.0:
 			var interval := def.shot_interval()
-			var span := minf(CYCLE_SECONDS[def.action] / interval, 0.95 - CYCLE_START)
+			var span := minf(cycle_seconds(def) / interval, 0.95 - CYCLE_START)
 			cycle = (1.0 - st.cooldown / interval - CYCLE_START) / span
 		_work_action(cycle)
 		if _slide != null:
@@ -726,7 +725,8 @@ func _pose_hands(st: PlayerState) -> void:
 	_hold_pos = _reload.gun_pos
 	_hold_rot = _reload.gun_rot
 	_apply_hand()
-	_work_action((p - 0.84) / 0.15 if chambering and def.action != 0 else -1.0)
+	var from := ReloadMotion.worked_at(def)
+	_work_action((p - from) / (0.99 - from) if chambering and def.action != 0 else -1.0)
 	# Whatever makes a noise also gives the gun a knock.
 	for cue: Array in ReloadMotion.cues(def, chambering, shells):
 		if _last_reload_p < cue[0] and p >= cue[0]:
@@ -739,6 +739,17 @@ func _apply_hand() -> void:
 	if _left_arm != null:
 		_left_arm.position = _reload.hand
 		_left_arm.rotation = _reload.hand_rot
+
+
+## How long it takes to work the bolt or the pump of `def`. A bolt as big as a
+## wrist takes longer.
+static func cycle_seconds(def: WeaponDef) -> float:
+	match def.action:
+		WeaponDef.ACTION_BOLT:
+			return 1.1 if def.shot_interval() > 1.6 else 0.62
+		WeaponDef.ACTION_PUMP:
+			return 0.4
+	return 0.0
 
 
 ## Work a pump or a bolt. `t` runs 0..1 through the motion; outside that the

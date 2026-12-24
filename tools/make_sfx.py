@@ -17,7 +17,8 @@ source libraries unpacked somewhere (see CREDITS.md for where they come from):
         --pieces /path/to/sfx_breaking_and_falling \
         --film-crashes /path/to/Red_Library_Crashes \
         --film-glass /path/to/SSE_Library_GLASS \
-        --film-explosions /path/to/SSE_Library_EXPLOSIONS
+        --film-explosions /path/to/SSE_Library_EXPLOSIONS \
+        --film-guns /path/to/SSE_Library_GUNS
 
 Any source left out is skipped, and the game synthesizes whatever has no file.
 The output is plain 16-bit mono .wav: these are short, and uncompressed sound
@@ -147,14 +148,17 @@ FILM_CURVES = {
 # The .50 calibre rifle is not in the library. This is an M107 filmed on a range,
 # where each shot lies in the film: a crack, a quarter of a second in which the
 # camera turned itself down, and three seconds of the hills answering. The body
-# the camera missed is a big rifle from the library, right next to it.
+# the camera missed is a big rifle from the library, right next to it. Neither
+# has the weight of the real thing, which is felt more than heard: that is a very
+# big gun from an old film library, with its top off, and a note falling under it.
 FIFTY_SHOTS = [108.27, 121.11, 129.47, 163.15]
 FIFTY_BODY = ("1917/B_24P.wav", "Mosin Nagant/M_26P.wav")
 FIFTY_SECONDS = 2.9
 FIFTY_LOW = 0.55
 # How loud the film is at each moment after the crack: (seconds, gain).
 FIFTY_CURVE = [(0.0, 1.0), (0.06, 1.0), (0.25, 0.95), (0.5, 0.8), (1.2, 0.72), (FIFTY_SECONDS, 0.6)]
-FIFTY_LOUDNESS = -14.0
+FIFTY_BOOM = ("GUNShotg_Gun_Shot_very_big", 0.03, "highpass=f=36,bass=g=5:f=110,lowpass=f=1500")
+FIFTY_LOUDNESS = -10.5
 
 # sound name -> (source option, file, [(start, end), ...]); pieces are played one after another
 HANDLING = {
@@ -165,9 +169,8 @@ HANDLING = {
     # A rifle's charging handle, pulled back and let go.
     "bolt": ("foley", "DailySounds_Rifle_Cocking.wav", [(0.18, 0.86)]),
     "bolt_action": ("handling_guns", "30-06_bolt.wav", [(3.93, 5.04)]),
-    # A small one worked fast, and the first one opened and shut without hurry.
+    # A small one worked fast.
     "bolt_light": ("handling_guns", "22_mag.wav", [(2.72, 3.4)]),
-    "bolt_heavy": ("handling_guns", "30-06_bolt.wav", [(0.5, 1.14), (2.08, 2.8)]),
     "cylinder": ("handling_guns", "30-06_load.wav", [(13.84, 14.2)]),
     "shell_1": ("handling_guns", "12ga_load_chamber.wav", [(0.58, 0.86)]),
     "shell_2": ("handling_guns", "30-06_load.wav", [(4.28, 4.56)]),
@@ -177,6 +180,26 @@ HANDLING = {
     "equip": ("handling_guns", "30-06_accessories.wav", [(0.05, 0.4)]),
     "ammo": ("handling_guns", "45_add_rounds.wav", [(3.42, 4.2)]),
 }
+
+
+# What is done to the heavy rifle by hand: big pieces of steel, which no recording of
+# an ordinary rifle has the weight of. Each is an old film recording of a rifle being
+# worked, cut up so that it keeps time with the animation, with a short low knock under
+# every place where something stops. "_heavy" is the sound set they belong to.
+# name -> (seconds, loudness, [(recording, where it starts, seconds, when, gain), ...],
+#          [(knock when, gain), ...])
+HEAVY_HANDLING = {
+    # The catch, then the magazine coming away.
+    "mag_out_heavy": (0.95, -17.0, [("GUNMech_Loading_a_clip", 1.34, 0.3, 0.0, 0.55), ("GUNMech_Cock_and", 0.28, 0.62, 0.12, 0.9)],
+            [(0.012, 0.15), (0.32, 0.36)]),
+    # Up against the well, and home.
+    "mag_in_heavy": (1.0, -15.5, [("GUNMech_Loading_a_clip", 4.58, 0.3, 0.0, 0.5), ("GUNMech_Loading_a_clip", 5.78, 0.5, 0.17, 1.0), ("GUNMech_Cock_and", 4.04, 0.5, 0.18, 0.45)],
+            [(0.01, 0.15), (0.19, 0.5)]),
+    # The handle up, the bolt back against its stop, forward, and the handle down.
+    "bolt_action_heavy": (1.55, -15.0, [("GUNMech_Cocking_bolt", 0.21, 0.32, 0.14, 0.8), ("GUNMech_Cocking_bolt", 0.60, 0.42, 0.42, 0.95), ("GUNMech_Cocking_bolt", 2.42, 0.55, 0.60, 0.95), ("GUNMech_Cocking_bolt", 3.27, 0.5, 0.96, 1.0)],
+            [(0.15, 0.3), (0.55, 0.65), (0.87, 0.6), (0.97, 0.7)]),
+}
+HEAVY_EQ = "highpass=f=110,equalizer=f=320:t=o:w=1.6:g=6,equalizer=f=5000:t=o:w=2:g=-3"
 
 
 def decode(path, start=0.0, seconds=None, filters="", rate=RATE):
@@ -386,7 +409,7 @@ def clean_shots(path):
     return [t for t, x in zip(found, loud) if x > max(loud) * 0.6]
 
 
-def build_fifty(film_path, lib, out_dir, way, films):
+def build_fifty(film_path, lib, tapes, out_dir, way, films):
     lead = 0.004
     body_path, low_path = (os.path.join(lib, f) for f in FIFTY_BODY)
     body_starts, low_starts = clean_shots(body_path), clean_shots(low_path)
@@ -404,9 +427,27 @@ def build_fifty(film_path, lib, out_dir, way, films):
             roar[j] += body[j]
         for j in range(len(low)):
             roar[j] += low[j] * FIFTY_LOW
+        name, start, eq = FIFTY_BOOM
+        boom = dense(cut(tapes, name, start + 0.02 * i, 2.3, eq), 1.6)
+        lay(roar, shaped(boom, lambda t: min(t / 0.004, 1) * (0.75 * math.exp(-t / 0.22) + 0.35 * math.exp(-t / 0.8))), 0.004, 1.0)
+        lay(roar, punch(1.2, 105, 36, 0.07, 0.2, 1.8, 0.006), 0.004, 0.7)
+        crack = decode(low_path, low_starts[i % len(low_starts)] - 0.003, 0.12, "highpass=f=1400,treble=g=8:f=4000")
+        lay(roar, level(fade(crack, 0.0004, 0.08)), 0.0, 1.0)
+        lay(roar, burst(0.3, random.Random(700 + i), 14000, 2500, 0.05, 0.05, 0.2), 0.0, 0.9)
         fade(roar, 0.002, FIFTY_SECONDS * 0.6)
         write_to_momentary(os.path.join(out_dir, "shot_heavy_%d.wav" % (i + 1)), roar, FIFTY_LOUDNESS)
         suppressed(roar, FIFTY_LOUDNESS, i, os.path.join(out_dir, "shot_heavy_sup_%d.wav" % (i + 1)), way, films)
+
+
+def build_heavy_handling(tapes, out_dir):
+    for name, (seconds, loudness, pieces, knocks) in HEAVY_HANDLING.items():
+        a = silence(seconds)
+        for recording, start, length, when, gain in pieces:
+            lay(a, cut(tapes, recording, start, length, HEAVY_EQ), when, gain)
+        for when, gain in knocks:
+            lay(a, punch(0.12, 210, 80, 0.016, 0.019, 1.5), when, gain)
+        fade(a, 0.001, 0.25)
+        write_to_momentary(os.path.join(out_dir, name + ".wav"), a, loudness)
 
 
 def build_handling(sources, out_dir):
@@ -763,7 +804,7 @@ def main():
     ap.add_argument("--shotgun-rack", help="Rack.mp3 from zer0_sol's Shotgun Reload Sound Effects")
     ap.add_argument("--handling-guns", help="the folder of Gary's Handling Guns")
     ap.add_argument("--foley", help="the WAV folder of DailySounds' Real Foley SFX")
-    ap.add_argument("--fifty", help="the DVIDS film of an M107 on a range; needs --firearms")
+    ap.add_argument("--fifty", help="the DVIDS film of an M107 on a range; needs --firearms and --film-guns")
     ap.add_argument("--range-films", help="a folder with the other DVIDS films, by the names they are downloaded with; needs --firearms")
     ap.add_argument("--suppressor", choices=SUPPRESSORS, default="blend", help="how suppressed shots are made; the game has the first")
     ap.add_argument("--footsteps", help="the flac folder of Fantozzi's footsteps (the stone ones are used)")
@@ -771,13 +812,14 @@ def main():
     ap.add_argument("--film-crashes", help="a folder with the Red Library Crashes recordings (flac); needs --film-glass")
     ap.add_argument("--film-glass", help="a folder with the SSE Library GLASS recordings (wav); needs --film-crashes")
     ap.add_argument("--film-explosions", help="a folder with the SSE Library EXPLOSIONS recordings (wav); needs --firearms")
+    ap.add_argument("--film-guns", help="a folder with the SSE Library GUNS recordings (wav)")
     ap.add_argument("--out", default=os.path.join(here, "..", "assets", "audio", "sfx"))
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     if args.firearms:
         build_shots(args.firearms, args.out, args.suppressor, args.range_films)
-    if args.fifty and args.firearms:
-        build_fifty(args.fifty, args.firearms, args.out, args.suppressor, args.range_films)
+    if args.fifty and args.firearms and args.film_guns:
+        build_fifty(args.fifty, args.firearms, args.film_guns, args.out, args.suppressor, args.range_films)
     if args.range_films and args.firearms:
         build_film_shots(args.range_films, args.firearms, args.out, args.suppressor)
     if args.footsteps:
@@ -789,6 +831,8 @@ def main():
         build_windows(args.film_crashes, args.film_glass, args.out)
     if args.film_explosions and args.firearms:
         build_blasts(args.film_explosions, args.firearms, args.out)
+    if args.film_guns:
+        build_heavy_handling(args.film_guns, args.out)
     build_handling(
         {"handgun_reload": args.handgun_reload, "shotgun_rack": args.shotgun_rack, "handling_guns": args.handling_guns, "foley": args.foley},
         args.out,

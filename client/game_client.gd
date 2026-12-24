@@ -701,7 +701,7 @@ func _after_tick(cmd: InputCmd) -> void:
 		var p0 := 1.0 - prev.reload_left / def.reload_time if prev.reload_left > 0.0 else 0.0
 		for cue: Array in ReloadMotion.cues(def, WeaponSim.reload_chambers(st), ReloadMotion.shells_for(def, st)):
 			if p0 < cue[0] and p >= cue[0]:
-				sfx.play(sfx.action_name(def) if cue[1] == "action" else cue[1], cue[2], handling)
+				sfx.play(sfx.action_name(def) if cue[1] == "action" else sfx.handling(cue[1], def), cue[2], handling)
 	elif def.action != 0 and st.cooldown > 0.0 and st.ammo() > 0 and st.equip_left <= 0.0:
 		# Bolt and pump guns are worked by hand between shots.
 		var interval := def.shot_interval()

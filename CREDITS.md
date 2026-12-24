@@ -29,7 +29,7 @@ blasts, footsteps, breaking glass and weapon-handling sounds are recordings
 | Weapons and first-person arms | Built from the numbers in `content/weapons/*.tres` by `client/player/gun_builder.gd` |
 | Player characters | `client/player/character_model.gd`, `client/player/helmet_mesh.gd` |
 | Gunshots, blasts, bouncing grenades, footsteps, breaking glass, and everything done to a gun by hand | Recordings in `assets/audio/sfx/`, cut and mixed by `tools/make_sfx.py` |
-| The low note and the hiss in each blast, the knock under each window, the notes and the knock in the kill sounds | Synthesized by `tools/make_sfx.py` and mixed with the recordings |
+| The low note and the hiss in each blast and in the heavy rifle's shot, the knocks in the sounds of working it, the knock under each window, the notes and the knock in the kill sounds | Synthesized by `tools/make_sfx.py` and mixed with the recordings |
 | Every other sound (hits, moving about, knife, throwing, interface) | Synthesized at startup by `client/audio/sfx.gd`, which also stands in for any recording that is missing |
 | Interface | Godot's built-in font, laid out in `client/ui/` |
 
@@ -47,6 +47,7 @@ Add a row to the table below for every file or pack that you did not make.
 | --- | --- | --- | --- |
 | `assets/audio/sfx/shot_*.wav` (all gunshots, plain and suppressed, except as below) | Still North Media: Ben Jaszczak et al., *The Free Firearm Sound Library* | CC0 1.0 | <https://opengameart.org/content/the-free-firearm-sound-library> |
 | `assets/audio/sfx/shot_heavy_*.wav` (the heavy rifle: four shots of a real .50, with a rifle from the library above mixed in close by) | U.S. Marine Corps video by Lance Cpl. Oscar Ocampo, *V28 M107 .50-Caliber Rifle Range* (DOD_111640193). The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement | Public domain | <https://www.dvidshub.net/video/1003081/v28-m107-50-caliber-rifle-range> |
+| the same files: the boom under each shot; and `mag_out_heavy.wav`, `mag_in_heavy.wav`, `bolt_action_heavy.wav` (the heavy rifle worked by hand) | USC Cinema and/or Sunset Editorial Collection, *SSE Library: GUNS* (Gun Shot very big, Loading a clip into a rifle, Cocking bolt action rifle indoors, Cock and fire empty rifle many takes) | CC0 1.0 | <https://archive.org/details/SSE_Library_GUNS> |
 | `assets/audio/sfx/shot_carbine_short_*.wav` and `shot_pistol_heavy_*.wav` (the Swift and the Bison: an M4A1 and a .45 pistol) | U.S. Marine Corps video by Lance Cpl. Alexis B. Betances, *The 31st MEU's Force Reconnaissance Platoon Sends Rounds Down Range* (DOD_105856239). The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement | Public domain | <https://www.dvidshub.net/video/615204> |
 | `assets/audio/sfx/shot_rifle_heavy_*.wav` (the Rook: an M110A1) | U.S. Air Force video by Airman 1st Class Delanie Brown, *M110A1 Squad Designated Marksmanship Rifle range day B-Roll* (DOD_110419343). The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement | Public domain | <https://www.dvidshub.net/video/929446> |
 | `assets/audio/sfx/shot_rifle_long_*.wav` (the Kite: an M16A4) | U.S. Marine Corps video by Lance Cpl. Daniel Lobo, *India Company Table 2 Range* (DOD_103603126). The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement | Public domain | <https://www.dvidshub.net/video/480517> |
@@ -56,7 +57,7 @@ Add a row to the table below for every file or pack that you did not make.
 | `assets/audio/sfx/mag_out.wav`, `mag_in.wav`, `rack.wav` | zer0_sol, *Handgun Reload Sound Effect* | CC0 1.0 | <https://opengameart.org/content/handgun-reload-sound-effect> |
 | `assets/audio/sfx/pump.wav` | zer0_sol, *Shotgun Reload Sound Effects* | CC0 1.0 | <https://opengameart.org/content/shotgun-reload-sound-effects> |
 | `assets/audio/sfx/bolt.wav` | Sound effects by DailySounds (<https://dailysounds.org>), *Real Foley SFX* (Rifle Cocking) | CC BY 4.0 | <https://dailysounds.org> |
-| `assets/audio/sfx/bolt_light.wav`, `bolt_action.wav`, `bolt_heavy.wav`, `cylinder.wav`, `shell_*.wav`, `dry_*.wav`, `equip.wav`, `ammo.wav` | Gary, *Handling Guns* (made for PARPG, submitted by qubodup) | CC BY-SA 3.0, adapted here under CC BY-SA 4.0 | <https://opengameart.org/content/handling-guns> |
+| `assets/audio/sfx/bolt_light.wav`, `bolt_action.wav`, `cylinder.wav`, `shell_*.wav`, `dry_*.wav`, `equip.wav`, `ammo.wav` | Gary, *Handling Guns* (made for PARPG, submitted by qubodup) | CC BY-SA 3.0, adapted here under CC BY-SA 4.0 | <https://opengameart.org/content/handling-guns> |
 | `assets/audio/sfx/step_*.wav` (footsteps) | Fantozzi, *Fantozzi's Footsteps (Grass/Sand & Stone)*, the stone steps (submitted by qubodup) | CC0 1.0 | <https://opengameart.org/content/fantozzis-footsteps-grasssand-stone> |
 | `assets/audio/sfx/glass_*.wav` (windows breaking) | USC Cinema and/or Sunset Editorial Collection, *Red Library: Crashes* (R28-11, R28-12, R28-13) | CC0 1.0 | <https://archive.org/details/Red_Library_Crashes> |
 | the same files: the glass close by and the falling pieces | USC Cinema and/or Sunset Editorial Collection, *SSE Library: GLASS* (Small and medium glass breaking) | CC0 1.0 | <https://archive.org/details/SSE_Library_GLASS> |
@@ -105,7 +106,8 @@ does vary by up to 4%, so that repeats do not sound alike.)
 | Nettle Pocket Shotgun | `shotgun_short` | Mossberg Model 190 from further away, 12 gauge |
 | Ridgeback Revolver | `revolver` | Smith & Wesson 642, .38 Special |
 
-The thump under the Condor, the Ridgeback and the Bison comes from the Mosin Nagant,
+The boom under the Condor is a very big gun out of an old film library. The thump
+under it, under the Ridgeback and under the Bison comes from the Mosin Nagant,
 under the Shrike, the Swift and the Kite from the AR-15, under the Rook from the
 Tikka T3, under the Hornet from the Carl Gustav and under the Gorse from the Benelli
 Nova.
