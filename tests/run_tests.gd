@@ -5432,7 +5432,10 @@ func _test_maps() -> void:
 				print("          ", h)
 		check(unreachable == 0, "%s: every hotspot can be walked to (%d of %d cannot)" % [map_name, unreachable, map.hotspots.size()])
 		_check_routes(map_name, map)
+		if map is KitMap:
+			_check_doorways(map_name, map)
 		if blocks:
+			_check_beside_stairs(map_name, blocks)
 			_check_faces(map_name, blocks)
 			_check_merging(map_name, blocks)
 			await _check_stairs(map_name, blocks, world)
@@ -5467,6 +5470,84 @@ func _check_routes(map_name: String, map: MapBase) -> void:
 					off += 1
 	check(short == 0, "%s: from each of %d places one can walk to all the others (%d ways stop short)" % [map_name, places.size(), short])
 	check(off * 200 <= points, "%s: the ways lie on the floor (%d of %d corners do not)" % [map_name, off, points])
+
+
+## Nothing stands in a doorway or right behind it: somebody a metre wide gets
+## from the doorway to both sides, straight on or round a corner.
+func _check_doorways(map_name: String, map: KitMap) -> void:
+	const CELL := 0.1
+	const BEYOND := 1.0 # how far on the other side counts as through
+	var space := map.get_world_3d().direct_space_state
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.collision_mask = MoveProbe.WORLD_MASK
+	var body := CapsuleShape3D.new()
+	body.height = PlayerMotor.STAND_HEIGHT - PlayerMotor.STEP_HEIGHT - 0.04
+	query.shape = body
+	var blocked: Array[String] = []
+	for door: Array in map.doorways:
+		var sill: Vector3 = door[0]
+		var half: float = door[1] * 0.5
+		var along := Vector3.RIGHT if door[3] else Vector3.BACK
+		var through := Vector3.BACK if door[3] else Vector3.RIGHT
+		body.radius = minf(0.5, half - 0.03)
+		var side := ceili((half + 1.5) / CELL)
+		var deep := roundi((BEYOND + 0.4) / CELL)
+		var open: Array[Vector2i] = []
+		var seen := {}
+		for i in range(-side, side + 1):
+			if absf(i * CELL) < half:
+				open.append(Vector2i(i, 0))
+		var out := {}
+		while not open.is_empty() and out.size() < 2:
+			var at: Vector2i = open.pop_back()
+			if seen.has(at) or absi(at.x) > side or absi(at.y) > deep:
+				continue
+			seen[at] = true
+			# The floor may rise towards the door or behind it, in steps.
+			var here := sill + along * at.x * CELL + through * at.y * CELL
+			var ground := space.intersect_ray(PhysicsRayQueryParameters3D.create(here + Vector3.UP * 1.2, here, MoveProbe.WORLD_MASK))
+			var up: float = 0.0 if ground.is_empty() else ground.position.y - sill.y
+			if up > 0.45 and absf(ground.normal.y) > 0.999:
+				continue # the top of something, not a slope
+			query.transform = Transform3D(Basis.IDENTITY, here + Vector3.UP * (up + PlayerMotor.STEP_HEIGHT + 0.02 + body.height * 0.5))
+			if not space.intersect_shape(query, 1).is_empty():
+				continue
+			var far := absf(at.y * CELL)
+			if far >= BEYOND or (far > body.radius and absf(at.x * CELL) > half + body.radius):
+				out[signi(at.y)] = true
+			for step: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+				open.append(at + step)
+		if out.size() < 2:
+			blocked.append("%s, %.1f m wide" % [sill, door[1]])
+	check(blocked.is_empty(), "%s: nothing stands in the way in any of %d doorways (%d have something)" % [map_name, map.doorways.size(), blocked.size()])
+	for line in blocked:
+		print("          ", line)
+
+
+## Stairs and ramps that run along a wall or a rail go right up to it.
+func _check_beside_stairs(map_name: String, map: BlockoutMap) -> void:
+	const INSIDE := 0.1
+	var space := map.get_world_3d().direct_space_state
+	var gaps: Array[String] = []
+	for slope: Array in map.slopes:
+		var way := Vector3(slope[1].x - slope[0].x, 0.0, slope[1].z - slope[0].z)
+		if absf(slope[1].y - slope[0].y) < 0.5 or slope[2] < 0.7:
+			continue
+		var across := Vector3.UP.cross(way.normalized())
+		for side: float in [1.0, -1.0]:
+			var beside := 0
+			var widest := 0.0
+			for t: float in [0.1, 0.25, 0.4, 0.55, 0.7, 0.85]:
+				var from: Vector3 = slope[0].lerp(slope[1], t) + across * side * (slope[2] * 0.5 - INSIDE) + Vector3.UP * 0.6
+				var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + across * side * (INSIDE + 0.6), MoveProbe.WORLD_MASK))
+				if not hit.is_empty():
+					beside += 1
+					widest = maxf(widest, hit.position.distance_to(from) - INSIDE)
+			if beside >= 4 and widest > 0.05:
+				gaps.append("%s to %s: %.2f m on the %s side" % [slope[0], slope[1], widest, across * side])
+	check(gaps.is_empty(), "%s: no gap between a slope and the wall beside it (%d have one)" % [map_name, gaps.size()])
+	for line in gaps:
+		print("          ", line)
 
 
 ## No two blocks of different colours are drawn with a face in the same place,

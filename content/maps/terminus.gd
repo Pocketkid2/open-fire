@@ -180,7 +180,7 @@ func _staff_rooms() -> void:
 func _entrance_hall() -> void:
 	for s: float in [-1.0, 1.0]:
 		# Up to the gallery, along the outer wall.
-		flight(Vector3(-59.4, 0, 24.9 * s), Vector3(-51.4, GALLERY, 24.9 * s), 2.4, "terrazzo", "iron", [1 if s > 0.0 else -1])
+		flight(Vector3(-59.4, 0, 25.1 * s), Vector3(-51.4, GALLERY, 25.1 * s), 2.8, "terrazzo", "iron", [1 if s > 0.0 else -1])
 		fill(-51.4, -46.5, GALLERY - 0.3, GALLERY, 18.6 * s, 26.5 * s, "terrazzo")
 		rail_x(18.66 * s, -51.4, -47.1, GALLERY, "iron")
 		rail_z(-51.34, minf(18.6 * s, 23.6 * s), maxf(18.6 * s, 23.6 * s), GALLERY, "iron")
@@ -220,7 +220,7 @@ func _concourse() -> void:
 		stairs(Vector3(-23, DEEP, z), Vector3(-33, 0, z), 2.6, "steel")
 	rail(Vector3(-23, DEEP, 0), Vector3(-33, 0, 0), "iron", 0.95, 0.4, 1.6)
 	for s: float in [-1.0, 1.0]:
-		rail(Vector3(-23, DEEP, 3.58 * s), Vector3(-33, 0, 3.58 * s), "iron", 0.95, 0.6, 0.24)
+		rail(Vector3(-23, DEEP, 3.55 * s), Vector3(-33, 0, 3.55 * s), "iron", 0.95, 0.6, 0.3)
 	guard([-33, -23, -3.7, 3.7], 0, "iron", ["x0"])
 	guard([-18, -8, -4.2, 4.2], 0, "iron")
 	fill(-20.9, -20.1, 0, 1.0, -3.4, 3.4, "oak")
@@ -303,7 +303,7 @@ func _north_side() -> void:
 	# The bookshop.
 	for x: float in [-43.6, -39.6, -36.0]:
 		fill(x - 0.35, x + 0.35, 0, 1.9, 21.0, 24.6, "oak")
-	fill(-46.4, -45.6, 0, 2.6, 20.0, 26.0, "oak")
+	fill(-46.4, -45.6, 0, 2.6, 22.6, 26.0, "oak") # clear of the door from the hall
 	# The café: a counter, tables, stools.
 	fill(-32.6, -26.0, 0, 1.05, 22.6, 23.4, "oak")
 	fill(-32.0, -29.6, 0, 0.85, 19.6, 20.8, "white")
@@ -412,7 +412,7 @@ func _tracks() -> void:
 		overhead = true
 		fill(-65, -46, -2.2, VAULT, 7.0 * s, 12.0 * s, "stone")
 		overhead = false
-		stairs(Vector3(-62.5, BED, 10.2 * s), Vector3(-62.5, DEEP, 12.2 * s), 4.6, "stone")
+		stairs(Vector3(-62.6, BED, 10.2 * s), Vector3(-62.6, DEEP, 12.2 * s), 4.8, "stone")
 		rail(Vector3(-60.14, BED, 10.2 * s), Vector3(-60.14, DEEP, 12.2 * s), "iron")
 		fill(-49.6, -48.4, BED, BED + 1.2, 10.4 * s, 11.6 * s, "oak")
 		lamp(-55.0, -2.2, 9.5 * s, 3.0, 0.2)

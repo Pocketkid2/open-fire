@@ -121,7 +121,7 @@ func _ground() -> void:
 
 func _pit() -> void:
 	fill(-28, -14, BASEMENT - 0.4, BASEMENT, -12, 4, "mud")
-	incline(Vector3(-28, BASEMENT, -9.5), Vector3(-40, 0, -9.5), 4.76, "dirt", "pile", [1])
+	incline(Vector3(-28, BASEMENT, -9.56), Vector3(-40, 0, -9.56), 4.88, "dirt", "pile", [1])
 	# Sheet piles hold the sides back.
 	fill(-40, -14, BASEMENT - 0.4, -0.4, -12.4, -12, "pile")
 	wall_z(-28.2, -7, 4.4, BASEMENT - 0.4, -0.4, "pile", [[-4.3, 2.4, 3.2]], 0.4)
@@ -155,7 +155,8 @@ func _basement() -> void:
 	twin = TURNED
 	# Its outer walls, open to the pit.
 	fill(-HX, HX, BASEMENT, -0.4, 11.7, 12, "slab")
-	wall_z(-13.85, -11.7, 11.7, BASEMENT, -0.4, "slab", [[-9.2, 3.4, 3.0], [-1.2, 3.0, 3.0]])
+	# The second way in comes out under the high end of the stairs.
+	wall_z(-13.85, -11.7, 11.7, BASEMENT, -0.4, "slab", [[-9.2, 3.4, 3.0], [2.0, 2.6, 3.0]])
 	# Half-built walls and what is stored between them.
 	fill(-8.0, -7.7, BASEMENT, -0.4, 3.0, 11.7, "block")
 	fill(-7.6, -7.3, BASEMENT, BASEMENT + 2.4, -8.6, -4.6, "block")
@@ -558,7 +559,7 @@ func _base() -> void:
 	fill(-46.4, -45.0, BASEMENT, BASEMENT + 1.1, -5.5, -4.5, "wood")
 	fill(-37.0, -35.4, BASEMENT, BASEMENT + 1.0, -3.9, -3.1, "block")
 	# Up to the bridge.
-	flight(Vector3(-54.6, 0, 21.4), Vector3(-54.6, 3.1, 15.6), 1.9, "scaffold", "rail", [1])
+	flight(Vector3(-54.45, 0, 21.4), Vector3(-54.45, 3.1, 15.6), 2.2, "scaffold", "rail", [1])
 	fill(-56.0, -50.0, 2.9, 3.1, 12.4, 15.6, "scaffold")
 	rail_z(-55.94, 12.4, 15.6, 3.1, "rail")
 	rail_x(12.46, -56.0, -53.35, 3.1, "rail")

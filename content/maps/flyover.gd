@@ -184,18 +184,18 @@ func _flyover() -> void:
 
 func _slip_road() -> void:
 	# From the street up to the freeway, against the side of its embankment.
-	var foot := Vector3(-12.3, 0, 40)
-	var head := Vector3(-12.3, FREEWAY, 18)
-	ramp(foot, head, 6.2, "asphalt", 0.5)
-	embank(foot, head, 6.0, "pier", 0.0, 14, 0.2)
-	rail(foot + Vector3(-3.0, 0, 0), head + Vector3(-3.0, 0, 0), "parapet", 0.95, 0.5, 0.3)
+	var foot := Vector3(-12.2, 0, 40)
+	var head := Vector3(-12.2, FREEWAY, 18)
+	ramp(foot, head, 6.4, "asphalt", 0.5)
+	embank(foot, head, 6.2, "pier", 0.0, 14, 0.2)
+	rail(foot + Vector3(-3.1, 0, 0), head + Vector3(-3.1, 0, 0), "parapet", 0.95, 0.5, 0.3)
 	fill(-15.4, -9, FREEWAY - 0.8, FREEWAY, 12, 18, "asphalt")
 	rail_x(12.15, -15.4, -9, FREEWAY, "parapet", [], 0.95, 0.3)
 	rail_z(-15.25, 12, 18, FREEWAY, "parapet", [[16.9, 2.2]], 0.95, 0.3)
 	for z: float in [12.7, 17.3]:
 		fill(-15.0, -14.0, 0, FREEWAY - 0.8, z - 0.5, z + 0.5, "pier")
 	car(-13.6, 1.9 - 0.05, 32.6, 180.0, "white")
-	barrier(-10.6, 4.2, 24.0, 90.0, 2.6)
+	barrier(-10.5, 4.2, 24.0, 90.0, 2.6)
 
 
 func _stair_tower() -> void:
@@ -451,7 +451,7 @@ func _depot() -> void:
 	wall_x(-25.0, -87, -78.35, 0, DEPOT, "tile", [[-84.2, 2.6, 2.6]], 0.3, "orange")
 	wall_x(7.2, -87, -78.35, 0, DEPOT, "tile", [[-80.6, 2.6, 2.6]], 0.3, "orange")
 	# Upstairs, across the lobby and over the street to the car park.
-	flight(Vector3(-79.6, 0, 33.4), Vector3(-79.6, PARK_1, 27.6), 1.9, "steel", "yellow", [1])
+	flight(Vector3(-79.45, 0, 33.4), Vector3(-79.45, PARK_1, 27.6), 2.2, "steel", "yellow", [1])
 	fill(-81.0, -75.0, PARK_1 - 0.2, PARK_1, 24.4, 27.6, "steel")
 	rail_z(-80.94, 24.4, 27.6, PARK_1, "yellow")
 	rail_x(24.46, -81.0, -78.35, PARK_1, "yellow")

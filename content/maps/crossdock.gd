@@ -80,7 +80,7 @@ func _office() -> void:
 	box(Vector3(-18.2, 4.05, 22), Vector3(0.4, 1.1, 12), "teal")
 	box(Vector3(-22, 4.05, 16.2), Vector3(8, 1.1, 0.4), "teal")
 	# Outside ramp along the south face, with a landing at the top.
-	ramp(Vector3(-17, 0, 14.6), Vector3(-26, 3.5, 14.6), 2.4, "concrete")
+	ramp(Vector3(-17, 0, 14.7), Vector3(-26, 3.5, 14.7), 2.6, "concrete")
 	box(Vector3(-28, 3.35, 14.7), Vector3(4, 0.3, 2.6), "concrete")
 	box(Vector3(-28, 1.6, 13.6), Vector3(0.4, 3.2, 0.4), "dark")
 	# A desk-height block inside for cover.

@@ -129,7 +129,7 @@ func _dock() -> void:
 		fill(x - 0.5, x + 0.5, LEDGE, -0.6, WIDE - 0.25, WIDE, "trim")
 	# From the quay to the ledge, and on from there to the floor.
 	fill(-LONG, -50, -0.3, 0, FLOOR_WIDE, WIDE, "steel")
-	flight(Vector3(-42, LEDGE, 13.75), Vector3(-50, 0, 13.75), 2.2, "steel", "crane", [-1])
+	flight(Vector3(-42, LEDGE, 13.825), Vector3(-50, 0, 13.825), 2.35, "steel", "crane", [-1])
 	rail_x(FLOOR_WIDE + 0.06, -LONG, -50, 0, "crane")
 	fill(-33, -30, LEDGE - 0.3, LEDGE, 10.0, FLOOR_WIDE, "steel")
 	flight(Vector3(-22, DOCK, 11.2), Vector3(-30, LEDGE, 11.2), 2.2, "steel", "crane", [1, -1])
@@ -318,7 +318,7 @@ func _sun_deck() -> void:
 	twin = TURNED
 	rail_x(BEAM - 0.06, -32, 32, SUN, "ship", [], 1.05)
 	rail_z(-31.94, -BEAM, BEAM, SUN, "ship", [], 1.05)
-	for x: float in [-31.5, -20.0, -8.0, 8.0, 20.0, 31.5]:
+	for x: float in [-31.5, -22.0, -8.0, 8.0, 20.0, 31.5]: # the gangway comes in at -20
 		fill(x - 0.12, x + 0.12, SALOON, SUN - 0.3, BEAM - 0.3, BEAM - 0.06, "ship")
 	# A funnel over each engine, in the colours of the side it stands on.
 	fill(-19.6, -16.0, SUN, SUN + 4.4, 0.6, 3.8, "orange")
@@ -360,9 +360,9 @@ func _sun_deck() -> void:
 
 
 ## Holes in the decks for the stairs on the west side of the casing.
-const STEPS_DOWN := [-10.6, -3.0, -2.3, -0.1]
-const STEPS_UP := [-10.8, -3.0, -2.3, -0.1]
-const STEPS_TOP := [-9.4, -3.0, -2.3, -0.1]
+const STEPS_DOWN := [-10.6, -3.0, -2.3, 0.0]
+const STEPS_UP := [-10.8, -3.0, -2.3, 0.0]
+const STEPS_TOP := [-9.4, -3.0, -2.3, 0.0]
 
 
 func _turned(hole: Array) -> Array:
@@ -372,9 +372,9 @@ func _turned(hole: Array) -> Array:
 func _stair_casing() -> void:
 	# Three flights straight over one another on each side of the ship's middle,
 	# in a casing 26 m long: engine room, car deck, saloon, sun deck.
-	stairs(Vector3(-3.0, ENGINE, -1.2), Vector3(-10.6, 0, -1.2), 2.2, "steel")
-	stairs(Vector3(-3.0, 0, -1.2), Vector3(-10.8, SALOON, -1.2), 2.2, "steel")
-	stairs(Vector3(-3.0, SALOON, -1.2), Vector3(-9.4, SUN, -1.2), 2.2, "steel")
+	stairs(Vector3(-3.0, ENGINE, -1.15), Vector3(-10.6, 0, -1.15), 2.3, "steel")
+	stairs(Vector3(-3.0, 0, -1.15), Vector3(-10.8, SALOON, -1.15), 2.3, "steel")
+	stairs(Vector3(-3.0, SALOON, -1.15), Vector3(-9.4, SUN, -1.15), 2.3, "steel")
 	# Walls round them, with a door at the foot and one at the head.
 	wall_x(-2.45, -13, 0, ENGINE, -0.4, "ship", [[-1.5, 2.0, 2.5]], 0.3)
 	wall_x(-2.45, -13, 0, 0, SALOON - 0.4, "ship", [[-1.5, 2.0, 2.5], [-11.8, 2.0, 2.5]], 0.3, "crane")
@@ -388,11 +388,11 @@ func _stair_casing() -> void:
 	fill(-12.7, 0, SALOON, SUN - 0.3, 0.0, 0.15, "ship")
 	# On the sun deck, a hut over the head of the stairs.
 	wall_x(-2.45, -12.4, -2.6, SUN, SUN + 2.7, "ship", [], 0.3)
-	wall_x(0.08, -12.4, -2.6, SUN, SUN + 2.7, "ship", [[-11.2, 1.9, 2.3]], 0.3)
-	wall_z(-2.75, -2.3, -0.15, SUN, SUN + 2.7, "ship", [], 0.3)
-	wall_z(-12.25, -2.3, -0.15, SUN, SUN + 2.7, "ship", [[-1.2, 1.9, 2.3]], 0.3)
+	wall_x(0.15, -12.4, -2.6, SUN, SUN + 2.7, "ship", [[-11.2, 1.9, 2.3]], 0.3)
+	wall_z(-2.75, -2.3, 0.0, SUN, SUN + 2.7, "ship", [], 0.3)
+	wall_z(-12.25, -2.3, 0.0, SUN, SUN + 2.7, "ship", [[-1.2, 1.9, 2.3]], 0.3)
 	overhead = true
-	fill(-12.6, -2.4, SUN + 2.7, SUN + 2.95, -2.8, 0.3, "ship")
+	fill(-12.6, -2.4, SUN + 2.7, SUN + 2.95, -2.8, 0.37, "ship")
 	overhead = false
 	for y: float in [-0.4, SALOON - 0.4, SUN - 0.3]:
 		lamp(-1.4, y, -1.2, 0.3, 1.6)

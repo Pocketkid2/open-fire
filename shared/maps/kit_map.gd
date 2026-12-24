@@ -24,6 +24,9 @@ const RAIL_HIGH := 1.0
 const RAIL_WIDE := 0.12
 
 var _laid := {}
+## Every opening one can walk through in a wall or a rail, for the tests:
+## [middle of its sill, width, height, whether the wall runs along X].
+var doorways: Array = []
 
 
 func _other(p: Vector3) -> Vector3:
@@ -173,7 +176,11 @@ func _wall(along_x: bool, at: float, a0: float, a1: float, y0: float, y1: float,
 		var hi: float = o[0] + o[1] * 0.5
 		piece.call(from, lo, y0, y1, color)
 		piece.call(lo, hi, y0 + o[2], y1, trim if trim != "" else color)
-		if o.size() > 3:
+		if o.size() <= 3:
+			var sill := Vector3(o[0], y0, at) if along_x else Vector3(at, y0, o[0])
+			for p: Vector3 in ([sill] if twin == ALONE else [sill, _other(sill)]):
+				doorways.append([p, o[1], o[2], along_x])
+		else:
 			piece.call(lo, hi, y0, y0 + o[3], color)
 			if o.size() == 4:
 				var middle := Vector3(o[0], y0 + (o[2] + o[3]) * 0.5, at)
