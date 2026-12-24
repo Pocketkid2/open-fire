@@ -45,19 +45,6 @@ const RACK_LEVELS := [2.5, 4.2, 5.9]
 const RACK_TOP := 7.7
 const RACK_LOADS := ["wood", "cream", "white", "wood", "cream", "teal", "white", "rust"]
 
-## Parts are [offset, size, colour] in the prop's own frame, +Z forward.
-const FORKLIFT := [
-	[Vector3(0, 0.6, -0.2), Vector3(1.2, 1.0, 1.9), "yellow"],
-	[Vector3(0, 0.95, -1.3), Vector3(1.2, 1.5, 0.5), "dark"],
-	[Vector3(0, 2.2, -0.3), Vector3(1.15, 0.1, 1.4), "dark"],
-	[Vector3(0, 1.5, 0.85), Vector3(1.0, 3.0, 0.16), "dark"],
-	[Vector3(0, 0.12, 1.55), Vector3(1.0, 0.08, 1.3), "steel"],
-]
-const PALLET_TRUCK := [
-	[Vector3(0, 0.12, 0.2), Vector3(0.7, 0.14, 1.5), "rust"],
-	[Vector3(0, 0.6, -0.65), Vector3(0.12, 1.1, 0.12), "dark"],
-]
-
 
 func build() -> void:
 	display_name = "Coldstore"
@@ -285,14 +272,6 @@ func _rack_piece(along_x: bool, pos: float, a0: float, a1: float, y0: float, y1:
 
 func _load_color(rng: RandomNumberGenerator) -> String:
 	return RACK_LOADS[rng.randi() % RACK_LOADS.size()]
-
-
-## A prop built from boxes (see FORKLIFT), standing at `origin` and turned by
-## `yaw_deg`. Mirrored like everything else.
-func _prop(origin: Vector3, yaw_deg: float, parts: Array) -> void:
-	var turn := Basis(Vector3.UP, deg_to_rad(yaw_deg))
-	for p: Array in parts:
-		_mbox(origin + turn * (p[0] as Vector3), p[1], p[2], yaw_deg)
 
 
 ## A ceiling lamp: a flat strip, `long_x` by `long_z`, hung under `ceiling`.
@@ -704,14 +683,14 @@ func _hall_floor() -> void:
 	_m(-48.7, -47.2, 0, 2.6, -1.5, 1.5, "steel")
 	# South lobby: a forklift on charge, charger cabinets on the wall.
 	_m(-41.5, -38.5, 0, 2.0, -39.8, -39.0, "green")
-	_prop(Vector3(-40.5, 0, -34.5), 15.0, FORKLIFT)
+	vehicle("forklift", Vector3(-40.5, 0, -34.5), 15.0, "yellow")
 	_m(-44.6, -43.4, 0, 1.6, -29.0, -27.8, "wood")
 	_m(-37.6, -36.4, 0, 1.3, -31.6, -29.2, "white")
 	# North lobby.
 	_m(-29.6, -28.4, 0, 1.4, 31.0, 33.4, "cream")
-	_prop(Vector3(-36.5, 0, 23.4), -80.0, PALLET_TRUCK)
+	vehicle("pallet_truck", Vector3(-36.5, 0, 23.4), -80.0, "rust")
 	# The main aisle: things left in the way.
-	_prop(Vector3(-36.0, 0, 1.4), 75.0, FORKLIFT)
+	vehicle("forklift", Vector3(-36.0, 0, 1.4), 75.0, "yellow")
 	_m(-37.2, -36.0, 0, 1.2, 2.9, 4.1, "wood")
 	_m(-26.0, -24.0, 0, 2.4, 2.8, 5.6, "cream")
 	_m(-28.6, -27.4, 0, 1.7, -1.6, -0.4, "white")

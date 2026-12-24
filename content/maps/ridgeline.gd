@@ -132,6 +132,12 @@ func window(center: Vector3, size: Vector3) -> void:
 		super.window(Vector3(-center.x, center.y, center.z), size)
 
 
+func vehicle(kind: String, at: Vector3, yaw_deg: float, color: String, uphill_deg := 0.0) -> void:
+	super(kind, at, yaw_deg, color, uphill_deg)
+	if mirror and absf(at.x) > 0.001:
+		super(kind, Vector3(-at.x, at.y, at.z), -yaw_deg, color, uphill_deg)
+
+
 func _spawn_both(pos: Vector3, yaw_deg: float) -> void:
 	add_spawn(0, pos, yaw_deg)
 	add_spawn(1, Vector3(-pos.x, pos.y, pos.z), -yaw_deg)
@@ -270,16 +276,14 @@ func _part(origin: Vector3, yaw_deg: float, offset: Vector3, size: Vector3, colo
 	box(origin + Basis(Vector3.UP, deg_to_rad(yaw_deg)) * offset, size, color, yaw_deg)
 
 
+## An old truck facing -X, before it is turned.
 func _truck(x: float, z: float, yaw_deg: float, color := "rust") -> void:
-	var o := Vector3(x, 0, z)
-	_part(o, yaw_deg, Vector3(-1.9, 1.1, 0), Vector3(2.0, 2.2, 2.3), color)
-	_part(o, yaw_deg, Vector3(1.15, 1.35, 0), Vector3(4.1, 2.7, 2.4), "canvas")
+	vehicle("truck", Vector3(x, 0, z), yaw_deg - 90.0, color)
 
 
+## A cart with its shafts to +X.
 func _cart(x: float, z: float, yaw_deg: float) -> void:
-	var o := Vector3(x, 0, z)
-	_part(o, yaw_deg, Vector3(0, 0.65, 0), Vector3(2.8, 1.3, 1.5), "wood")
-	_part(o, yaw_deg, Vector3(2.2, 0.75, 0), Vector3(1.6, 0.2, 0.3), "bark")
+	vehicle("cart", Vector3(x, 0, z), yaw_deg + 90.0, "wood")
 
 
 func _crates(x: float, z: float, yaw_deg := 0.0, y := 0.0) -> void:

@@ -208,7 +208,7 @@ func _slip_road() -> void:
 	rail_z(-15.25, 12, 18, FREEWAY, "parapet", [[16.9, 2.2]], 0.95, 0.3)
 	for z: float in [12.7, 17.3]:
 		fill(-15.0, -14.0, 0, FREEWAY - 0.8, z - 0.5, z + 0.5, "pier")
-	car(-13.6, 1.9 - 0.05, 32.6, 180.0, "white")
+	car(-13.6, 2.03, 32.6, 180.0, "white", 15.25)
 	barrier(-10.5, 4.2, 24.0, 90.0, 2.6)
 
 

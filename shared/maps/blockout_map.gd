@@ -19,7 +19,7 @@ var palette := {
 	"navy": Color(0.14, 0.2, 0.36),
 	"cream": Color(0.58, 0.52, 0.4),
 	"wood": Color(0.5, 0.34, 0.18),
-}
+}.merged(VehicleKit.COLORS)
 
 ## Names from the palette drawn at full brightness whatever the light: lamps, or
 ## the sky seen through a roof.
@@ -57,6 +57,7 @@ var _drawn: Array[MeshInstance3D] = [] # every block to be seen
 var _stairs_drawn: Array[MeshInstance3D] = [] # and ladders
 var _stair_meshes := {}
 var _stair_shapes := {} # mesh -> [corners, normals], four corners to a face
+var _plain := {} # mesh -> true, for those without the lines of the metre grid
 
 
 func _ready() -> void:
@@ -303,6 +304,43 @@ func _add_block(xform: Transform3D, size: Vector3, color: String, drawn := true)
 	if overhead:
 		_overhead.append(body)
 	return body
+
+
+## A vehicle of a VehicleKit kind standing at `at`, facing +Z before it is
+## turned. On a slope it is `uphill_deg` higher in front.
+func vehicle(kind: String, at: Vector3, yaw_deg: float, color: String, uphill_deg := 0.0) -> void:
+	_add_vehicle(kind, at, yaw_deg, color, uphill_deg)
+	if symmetric:
+		_add_vehicle(kind, Vector3(-at.x, at.y, -at.z), yaw_deg + 180.0, color, uphill_deg)
+
+
+func _add_vehicle(kind: String, at: Vector3, yaw_deg: float, color: String, uphill_deg: float) -> void:
+	var made := VehicleKit.make(kind)
+	var body := StaticBody3D.new()
+	body.collision_layer = MoveProbe.WORLD_MASK
+	body.collision_mask = 0
+	body.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)) * Basis(Vector3.RIGHT, -deg_to_rad(uphill_deg)), at)
+	for shape in made.solids:
+		var cs := CollisionShape3D.new()
+		cs.shape = shape
+		body.add_child(cs)
+	if visual:
+		for flat: bool in [false, true]:
+			var shapes := made.patches if flat else made.faces
+			for paint: String in shapes:
+				var key := [paint, flat]
+				if not made.meshes.has(key):
+					made.meshes[key] = _quads(shapes[paint][0], shapes[paint][1])
+				var mi := MeshInstance3D.new()
+				mi.mesh = made.meshes[key]
+				mi.material_override = _material(color if paint == "" else paint)
+				if flat:
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				_stair_shapes[mi.mesh] = shapes[paint]
+				_plain[mi.mesh] = true
+				body.add_child(mi)
+				_stairs_drawn.append(mi)
+	_geometry.add_child(body)
 
 
 const STAIR_RISE := 0.2 ## metres, about
@@ -561,12 +599,16 @@ func _merge_visuals() -> void:
 			var turn := Transform3D(body.basis * mi.basis.orthonormalized(), Vector3.ZERO)
 			var paint := PackedColorArray()
 			var many: int = shape[0].size()
-			var kind := [mi.material_override, many]
+			var plain := stairs_mesh and _plain.has(mi.mesh)
+			var kind := [mi.material_override, many, plain]
 			if paints.has(kind):
 				paint = paints[kind]
 			else:
 				paint.resize(many)
 				paint.fill(Color.WHITE if key[3] != null else (mi.material_override as ShaderMaterial).get_shader_parameter("base_color"))
+				if plain:
+					for k in many:
+						paint[k].a = 0.0
 				paints[kind] = paint
 			verts.append_array(body.transform * mi.transform * (shape[0] as PackedVector3Array))
 			normals.append_array(turn * (shape[1] as PackedVector3Array))

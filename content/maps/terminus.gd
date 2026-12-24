@@ -453,6 +453,13 @@ func _train(x0: float, x1: float, s: float, doors: Array, windows: Array) -> voi
 		gaps.append([x, 2.6, 2.05, 0.95])
 	for z: float in [7.3, 11.7]:
 		wall_x(z * s, x0, x1, floor_y, floor_y + 2.6, "train", gaps, 0.2, "train_band")
+	# A stripe along both sides, from door to door.
+	var from := x0 + 0.02
+	for i in doors.size() + 1:
+		var to: float = doors[i] - 0.95 if i < doors.size() else x1 - 0.02
+		for z: float in [7.19, 11.81]:
+			fill(from, to, floor_y + 0.42, floor_y + 0.66, (z - 0.02) * s, (z + 0.02) * s, "train_band")
+		from = to + 1.9
 	overhead = true
 	fill(x0, x1, floor_y + 2.6, floor_y + 2.8, 7.2 * s, 11.8 * s, "train")
 	fill(x0 + 0.6, x1 - 0.6, floor_y + 2.8, floor_y + 3.0, 8.2 * s, 10.8 * s, "steel")
@@ -465,6 +472,7 @@ func _trains() -> void:
 	_train(-20, 20, 1.0, [-16.6, -9.6, -2.6, 2.6, 9.6, 16.6], [-13.1, -6.1, 6.1, 13.1])
 	twin = MIRRORED
 	fill(-20.0, -19.8, DEEP, DEEP + 2.6, 7.4, 11.6, "train")
+	vehicle("train_front", Vector3(-20.0, DEEP, 9.5), -90.0, "train")
 	# Ends of the carriages, with a way through on alternate sides.
 	fill(-6.6, -6.4, DEEP, DEEP + 2.6, 7.4, 9.3, "train")
 	fill(-13.6, -13.4, DEEP, DEEP + 2.6, 9.7, 11.6, "train")
@@ -473,9 +481,11 @@ func _trains() -> void:
 		fill(x + 0.6, x + 1.3, DEEP, DEEP + 0.4, 10.9, 11.5, "seat")
 	fill(-0.9, 0, DEEP, DEEP + 1.0, 9.0, 10.0, "steel")
 	# One at either end of the south track.
-	_train(-42.6, -15.0, -1.0, [-39.4, -32.4, -25.4, -18.4], [-35.9, -28.9, -21.9])
-	fill(-42.6, -42.4, DEEP, DEEP + 2.6, -11.6, -7.4, "train")
+	_train(-42.2, -15.0, -1.0, [-39.4, -32.4, -25.4, -18.4], [-35.9, -28.9, -21.9])
+	fill(-42.2, -42.0, DEEP, DEEP + 2.6, -11.6, -7.4, "train")
 	fill(-15.2, -15.0, DEEP, DEEP + 2.6, -11.6, -7.4, "train")
+	vehicle("train_front", Vector3(-42.2, DEEP, -9.5), -90.0, "train")
+	vehicle("train_front", Vector3(-15.0, DEEP, -9.5), 90.0, "train")
 	fill(-36.2, -36.0, DEEP, DEEP + 2.6, -9.3, -7.4, "train")
 	fill(-28.9, -28.7, DEEP, DEEP + 2.6, -11.6, -9.7, "train")
 	fill(-21.9, -21.7, DEEP, DEEP + 2.6, -9.3, -7.4, "train")

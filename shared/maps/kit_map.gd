@@ -73,6 +73,12 @@ func window(center: Vector3, size: Vector3) -> void:
 		super(_other(center), size)
 
 
+func vehicle(kind: String, at: Vector3, yaw_deg: float, color: String, uphill_deg := 0.0) -> void:
+	super(kind, at, yaw_deg, color, uphill_deg)
+	if twin != ALONE and not _other(at).is_equal_approx(at):
+		super(kind, _other(at), yaw_deg + 180.0 if twin == TURNED else -yaw_deg, twin_colors.get(color, color), uphill_deg)
+
+
 func hotspot(pos: Vector3) -> void:
 	super(pos)
 	if twin != ALONE and _other(pos).distance_to(pos) > 0.5:
@@ -356,51 +362,21 @@ func prop(at: Vector3, yaw_deg: float, parts: Array, color := "") -> void:
 		box(at + turn * (p[0] as Vector3), p[1], p[2] if p[2] != "" else color, yaw_deg)
 
 
-const CAR := [
-	[Vector3(0, 0.62, 0), Vector3(1.8, 0.64, 4.3), ""],
-	[Vector3(0, 1.18, -0.25), Vector3(1.55, 0.5, 2.2), "dark"],
-	[Vector3(0, 1.46, -0.25), Vector3(1.5, 0.08, 1.9), ""],
-	[Vector3(0, 0.31, 1.35), Vector3(1.84, 0.62, 0.66), "tyre"],
-	[Vector3(0, 0.31, -1.35), Vector3(1.84, 0.62, 0.66), "tyre"],
-]
-const VAN := [
-	[Vector3(0, 1.4, -0.5), Vector3(2.0, 2.0, 4.0), ""],
-	[Vector3(0, 0.95, 2.0), Vector3(1.96, 1.1, 1.1), ""],
-	[Vector3(0, 1.8, 1.9), Vector3(1.8, 0.7, 0.8), "dark"],
-	[Vector3(0, 0.35, 1.7), Vector3(2.04, 0.7, 0.74), "tyre"],
-	[Vector3(0, 0.35, -1.6), Vector3(2.04, 0.7, 0.74), "tyre"],
-]
-const BUS := [
-	[Vector3(0, 0.95, 0), Vector3(2.5, 1.3, 10.6), ""],
-	[Vector3(0, 2.05, 0), Vector3(2.44, 0.9, 10.5), "dark"],
-	[Vector3(0, 2.72, 0), Vector3(2.5, 0.44, 10.6), ""],
-	[Vector3(0, 0.48, 3.4), Vector3(2.54, 0.96, 1.0), "tyre"],
-	[Vector3(0, 0.48, -3.2), Vector3(2.54, 0.96, 1.0), "tyre"],
-]
-const LORRY := [
-	[Vector3(0, 2.5, -1.6), Vector3(2.5, 2.6, 8.0), ""],
-	[Vector3(0, 0.95, -1.6), Vector3(2.4, 0.5, 8.2), "tyre"],
-	[Vector3(0, 0.45, -4.4), Vector3(2.4, 0.9, 1.9), "tyre"],
-	[Vector3(0, 1.75, 4.0), Vector3(2.4, 2.5, 2.0), "dark"],
-	[Vector3(0, 0.45, 3.4), Vector3(2.4, 0.9, 1.0), "tyre"],
-	[Vector3(0, 0.75, 4.95), Vector3(2.3, 0.6, 0.2), "steel"],
-]
-
-
-func car(x: float, y: float, z: float, yaw_deg: float, color: String) -> void:
-	prop(Vector3(x, y, z), yaw_deg, CAR, color)
+## Every third car or so is an estate. It goes by where it stands.
+func car(x: float, y: float, z: float, yaw_deg: float, color: String, uphill_deg := 0.0) -> void:
+	vehicle("estate" if posmod(roundi(x * 3.0 + z * 5.0), 3) == 0 else "car", Vector3(x, y, z), yaw_deg, color, uphill_deg)
 
 
 func van(x: float, y: float, z: float, yaw_deg: float, color: String) -> void:
-	prop(Vector3(x, y, z), yaw_deg, VAN, color)
+	vehicle("van", Vector3(x, y, z), yaw_deg, color)
 
 
 func bus(x: float, y: float, z: float, yaw_deg: float, color: String) -> void:
-	prop(Vector3(x, y, z), yaw_deg, BUS, color)
+	vehicle("bus", Vector3(x, y, z), yaw_deg, color)
 
 
 func lorry(x: float, y: float, z: float, yaw_deg: float, color: String) -> void:
-	prop(Vector3(x, y, z), yaw_deg, LORRY, color)
+	vehicle("lorry", Vector3(x, y, z), yaw_deg, color)
 
 
 ## A shipping container, 6 m long, along Z before it is turned. An open one can

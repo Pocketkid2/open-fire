@@ -59,6 +59,7 @@ func _run() -> void:
 	_test_bot_trigger()
 	_test_bot_shotgun_range()
 	_test_bot_ranges()
+	_test_vehicles()
 	_test_bot_looking()
 	_test_bot_routes()
 	_test_bot_skills()
@@ -5687,6 +5688,78 @@ func _test_bot_shotgun_range() -> void:
 	check(slugs[0] > 0 and slugs[1] == 0 and slugs[2] > 100, "with slugs it shoots from 40 m, sights up, without running in (%d pulls)" % slugs[0])
 	var point_blank: Array = face_off.call("", 4.0)
 	check(point_blank[0] > 0 and point_blank[2] == 0, "up close it fires from the hip")
+
+
+## Vehicles are as solid as they look, do not flicker, and stay light.
+func _test_vehicles() -> void:
+	print("vehicles")
+	var most := 0
+	var heaviest := ""
+	var inside_out := 0
+	var flickers: Array[String] = []
+	var ghosts: Array[String] = []
+	var unknown: Array[String] = []
+	for kind in VehicleKit.kinds():
+		var made := VehicleKit.make(kind)
+		if made.triangles() > most:
+			most = made.triangles()
+			heaviest = kind
+		var solid := AABB(made.solids[0].points[0], Vector3.ZERO)
+		for shape in made.solids:
+			for p in shape.points:
+				solid = solid.expand(p)
+		# Every face as [colour, corners], by the plane it is in.
+		var planes := {}
+		var drawn := AABB(solid.get_center(), Vector3.ZERO)
+		for group: Dictionary in [made.faces, made.patches]:
+			for color: String in group:
+				if color != "" and not VehicleKit.COLORS.has(color):
+					unknown.append("%s on the %s" % [color, kind])
+				var corners: PackedVector3Array = group[color][0]
+				var normals: PackedVector3Array = group[color][1]
+				for i in range(0, corners.size(), 4):
+					var n := normals[i]
+					inside_out += int((corners[i + 2] - corners[i]).cross(corners[i + 3] - corners[i + 1]).dot(n) <= 0.0)
+					for k in 4:
+						drawn = drawn.expand(corners[i + k])
+					var key := Vector3i((n * 50.0).round())
+					if not planes.has(key):
+						planes[key] = []
+					planes[key].append([color, corners.slice(i, i + 4), n.dot(corners[i]), n])
+		for faces: Array in planes.values():
+			for i in faces.size():
+				for j in i:
+					var f: Array = faces[i]
+					var g: Array = faces[j]
+					if f[0] != g[0] and absf(f[2] - g[2]) < 0.004 and _quads_overlap(f[1], g[1], f[3]):
+						flickers.append("%s: %s on %s at %s" % [kind, f[0], g[0], f[1][0]])
+		# Mirrors, bumpers and such stick out a little and stop nothing.
+		if not solid.grow(0.36).encloses(drawn):
+			ghosts.append("%s: %s solid, %s drawn" % [kind, solid, drawn])
+	check(most <= 700, "none of the %d vehicles has more than 700 triangles (the %s has %d)" % [VehicleKit.kinds().size(), heaviest, most])
+	check(unknown.is_empty(), "every colour on them is one there is %s" % ", ".join(unknown))
+	check(inside_out == 0, "they are drawn from the outside")
+	check(flickers.is_empty(), "nothing on them flickers into anything else (%d places)" % flickers.size())
+	for line in flickers.slice(0, 12):
+		print("          ", line)
+	check(ghosts.is_empty(), "and they are about as large as they are solid %s" % ", ".join(ghosts))
+	check(VehicleKit.make("van") == VehicleKit.make("van"), "each is made once")
+
+
+## Whether two four-cornered faces in one plane overlap by more than an edge.
+func _quads_overlap(a: PackedVector3Array, b: PackedVector3Array, n: Vector3) -> bool:
+	for pair: Array in [[a, b], [b, a]]:
+		for i in 4:
+			var edge: Vector3 = pair[0][(i + 1) % 4] - pair[0][i]
+			if edge.length() < 0.0001:
+				continue
+			var out := edge.cross(n).normalized()
+			var beyond := true
+			for p: Vector3 in pair[1]:
+				beyond = beyond and (p - pair[0][i]).dot(out) > -0.002
+			if beyond:
+				return false
+	return true
 
 
 ## Bots use a gun at the range it is for, and do not dance about in a fight.
