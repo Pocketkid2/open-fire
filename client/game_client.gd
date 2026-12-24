@@ -24,6 +24,8 @@ signal closed(reason: String)
 const DT := NetConfig.TICK_DT
 const TICK_RATE := NetConfig.TICK_RATE
 const CONNECT_TIMEOUT := 8.0
+## Seconds without a word from the server after which the player is told.
+const SILENCE_SHOWN := 3.0
 const MAX_PENDING := 90
 ## Coming down slower than this makes no sound: jumps and vaults are silent from
 ## start to finish, and only a real drop is heard.
@@ -226,11 +228,18 @@ func _ready() -> void:
 	add_child(transport)
 	transport.connected.connect(_on_connected)
 	transport.connection_failed.connect(func() -> void: _fail("Could not reach %s:%d." % [address, port]))
-	transport.disconnected.connect(func() -> void: _close("Lost connection to the server."))
+	transport.disconnected.connect(func(silent: float) -> void: _close(lost_text(silent)))
 	transport.packet.connect(_on_packet)
 	var err := transport.join(address, port)
 	if err != OK:
 		_fail.call_deferred("Could not start a connection to %s:%d." % [address, port])
+
+
+## What the menu says after a connection that nobody meant to end.
+static func lost_text(silent: float) -> String:
+	if silent < NetConfig.GIVE_UP_SECONDS * 0.5:
+		return "The server closed the connection. Either it was stopped, or it heard nothing from you for %d seconds." % NetConfig.GIVE_UP_SECONDS
+	return "Lost connection: nothing came from the server for %d seconds." % silent
 
 
 func leave() -> void:
@@ -288,6 +297,10 @@ func _process(delta: float) -> void:
 		if _connect_time > CONNECT_TIMEOUT:
 			_fail("No answer from %s:%d." % [address, port])
 		return
+
+	var silent := transport.silence(NetTransport.SERVER_PEER)
+	if silent > SILENCE_SHOWN and hud:
+		hud.banner("No contact with the server", "Giving up in %d seconds" % ceilf(NetConfig.GIVE_UP_SECONDS - silent), 0.2)
 
 	stat_frames += 1
 	stat_frame_time += delta

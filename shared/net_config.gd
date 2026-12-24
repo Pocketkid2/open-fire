@@ -15,6 +15,10 @@ const SNAPSHOT_INTERVAL := 2
 const DEFAULT_PORT := 27565
 const MAX_PLAYERS := 32
 
+## Seconds one end waits for a sign from the other before it takes the
+## connection for lost.
+const GIVE_UP_SECONDS := 15.0
+
 ## Each input packet repeats this many recent commands so a lost packet costs nothing.
 const INPUT_REDUNDANCY := 3
 

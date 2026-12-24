@@ -5351,7 +5351,42 @@ func _test_transport() -> void:
 		await physics_frame
 	check(last[0] == PackedByteArray([9]) and lost[0] == 0 and not guest.is_active(), "a goodbye arrives, and is not taken for a lost connection")
 	host.kick(joined[0]) # prints an engine error if it reaches ENet
-	check(not host._peers.has(joined[0]), "and the place is free at once")
+	check(not host._heard.has(joined[0]), "and the place is free at once")
+	# Falling silent, at either end.
+	var wait := int(NetConfig.GIVE_UP_SECONDS * 1000.0)
+	up[0] = false
+	joined[0] = 0
+	check(guest.join("127.0.0.1", port) == OK, "and can be taken again")
+	for i in 180:
+		host.poll()
+		guest.poll()
+		if joined[0] != 0 and up[0]:
+			break
+		await physics_frame
+	host._heard[joined[0]] -= wait - 2000
+	host.poll()
+	check(lost[0] == 0 and host._heard.has(joined[0]), "two seconds short of the limit nobody is given up")
+	host._heard[joined[0]] -= 2000
+	host.poll()
+	check(lost[0] == 1 and host._heard.is_empty(), "somebody silent for %d seconds is" % NetConfig.GIVE_UP_SECONDS)
+	host.poll()
+	check(lost[0] == 1, "once")
+	guest.close()
+	up[0] = false
+	joined[0] = 0
+	guest.join("127.0.0.1", port)
+	for i in 180:
+		host.poll()
+		guest.poll()
+		if joined[0] != 0 and up[0]:
+			break
+		await physics_frame
+	var silent := [0.0]
+	guest.disconnected.connect(func(secs: float) -> void: silent[0] = secs)
+	guest._heard[NetTransport.SERVER_PEER] -= wait
+	guest.poll()
+	check(silent[0] >= NetConfig.GIVE_UP_SECONDS and not guest.is_active(), "and so is a silent server")
+	check(GameClient.lost_text(silent[0]).contains("nothing came from the server for 15 seconds") and GameClient.lost_text(0.1).contains("server closed"), "the menu says which of them it was")
 	host.close()
 	guest.queue_free()
 	host.queue_free()

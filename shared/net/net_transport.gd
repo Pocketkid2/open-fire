@@ -11,7 +11,7 @@ signal peer_connected(peer: int)
 signal peer_disconnected(peer: int)
 signal connected
 signal connection_failed
-signal disconnected
+signal disconnected(silent: float) ## and for how many seconds nothing had come from the server
 signal packet(peer: int, data: PackedByteArray)
 
 const SERVER_PEER := 1
@@ -29,7 +29,7 @@ var packets_out := 0
 var packets_in := 0
 
 var _peer: ENetMultiplayerPeer
-var _peers := {} # server only: msec at which each connected peer was last heard
+var _heard := {} # peers now connected (for a client the server) -> msec when they were last heard
 var _is_server := false
 var _was_connected := false
 var _delayed: Array = [] # [deliver_usec, peer, data, reliable]
@@ -45,12 +45,13 @@ func host(port: int, max_clients: int) -> Error:
 		return err
 	_is_server = true
 	_peer.peer_connected.connect(func(id: int) -> void:
-		_peers[id] = Time.get_ticks_msec()
-		_never_throttle(_peer.get_peer(id))
+		_heard[id] = Time.get_ticks_msec()
+		_set_up(_peer.get_peer(id))
 		peer_connected.emit(id))
 	_peer.peer_disconnected.connect(func(id: int) -> void:
-		peer_disconnected.emit(id)
-		_peers.erase(id))
+		if _heard.has(id):
+			peer_disconnected.emit(id)
+			_heard.erase(id))
 	return OK
 
 
@@ -77,6 +78,7 @@ func close() -> void:
 	if _peer:
 		_peer.close()
 		_peer = null
+	_heard.clear()
 	_delayed.clear()
 	_was_connected = false
 
@@ -94,21 +96,21 @@ func leave(goodbye: PackedByteArray) -> void:
 
 
 func kick(peer: int) -> void:
-	if _peer and _is_server and _peers.has(peer): # they may have hung up already
+	if _peer and _is_server and _heard.has(peer): # they may have hung up already
 		_peer.disconnect_peer(peer)
 
 
 ## Forget a peer that said goodbye, without waiting for an answer and without
 ## peer_disconnected.
 func drop(peer: int) -> void:
-	if _peer and _is_server and _peers.erase(peer):
+	if _peer and _is_server and _heard.erase(peer):
 		_peer.disconnect_peer(peer, true)
 
 
-## How many seconds ago a peer was last heard. Still answers while
-## peer_disconnected is being told about them.
+## How many seconds ago a peer was last heard. A client asks about SERVER_PEER,
+## a server also while peer_disconnected is being told about somebody.
 func silence(peer: int) -> float:
-	return (Time.get_ticks_msec() - int(_peers.get(peer, Time.get_ticks_msec()))) / 1000.0
+	return (Time.get_ticks_msec() - int(_heard.get(peer, Time.get_ticks_msec()))) / 1000.0
 
 
 ## Receive everything that has arrived and deliver any delayed sends that are due.
@@ -121,13 +123,15 @@ func poll() -> void:
 		var status := _peer.get_connection_status()
 		if status == MultiplayerPeer.CONNECTION_CONNECTED and not _was_connected:
 			_was_connected = true
-			_never_throttle(_peer.get_peer(SERVER_PEER))
+			_heard[SERVER_PEER] = Time.get_ticks_msec()
+			_set_up(_peer.get_peer(SERVER_PEER))
 			connected.emit()
 		elif status == MultiplayerPeer.CONNECTION_DISCONNECTED:
 			var had := _was_connected
+			var silent := silence(SERVER_PEER)
 			close()
 			if had:
-				disconnected.emit()
+				disconnected.emit(silent)
 			else:
 				connection_failed.emit()
 			return
@@ -137,9 +141,10 @@ func poll() -> void:
 		var data := _peer.get_packet()
 		bytes_in += data.size()
 		packets_in += 1
-		if _peers.has(from):
-			_peers[from] = Time.get_ticks_msec()
+		if _heard.has(from):
+			_heard[from] = Time.get_ticks_msec()
 		packet.emit(from, data)
+	_give_up()
 
 	if not _delayed.is_empty():
 		var now := Time.get_ticks_usec()
@@ -170,6 +175,32 @@ func send(peer: int, data: PackedByteArray, reliable: bool) -> void:
 	_delayed.append([due, peer, data, reliable])
 
 
+## Take whoever has been silent for too long for lost. This is not left to ENet,
+## which only looks when it is about to send something again: twice as long after
+## every try, so that five seconds become ten or more.
+func _give_up() -> void:
+	for id: int in _heard.keys():
+		var silent := silence(id)
+		if silent < NetConfig.GIVE_UP_SECONDS:
+			continue
+		if _is_server:
+			peer_disconnected.emit(id)
+			drop(id)
+		else:
+			close()
+			disconnected.emit(silent)
+
+
+func _set_up(link: ENetPacketPeer) -> void:
+	_never_throttle(link)
+	if link:
+		# ENet must never be the one to give up. After a gap of 12 seconds its next
+		# try may be another 12 away, and with a limit in between it would hang up
+		# on somebody who is long back.
+		var never := int(NetConfig.GIVE_UP_SECONDS * 4000.0)
+		link.set_timeout(32, never, never)
+
+
 ## ENet throws away a share of unreliable packets whenever its round trip
 ## measurements look unsteady, up to all of them. Round trips are only measured
 ## when we poll, so on a fast link they always look unsteady, and the share it
@@ -192,7 +223,7 @@ func _put(peer: int, data: PackedByteArray, reliable: bool) -> void:
 	if not _is_server and _peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
 		return
 	if _is_server:
-		if not _peers.has(peer):
+		if not _heard.has(peer):
 			return # left while this packet was waiting in the lag simulator
 		var link := _peer.get_peer(peer)
 		if link == null or link.get_state() != ENetPacketPeer.STATE_CONNECTED:

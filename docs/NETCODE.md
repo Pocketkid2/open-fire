@@ -259,7 +259,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.35.3-3fa91c07`: the project version followed by a fingerprint of every
+`0.35.4-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu, and the
@@ -290,8 +290,8 @@ Every packet starts with a type byte (`shared/net/protocol.gd`).
   changes.
 - **Goodbye** (client to server, three copies): sent by whoever leaves on
   purpose. Someone whose connection goes without it has dropped out, and the
-  server's console says so, with how long it had heard nothing. ENet gives up on
-  a silent peer after five seconds at the earliest, later on slow lines.
+  server's console says so, with how long it had heard nothing. Both ends give
+  the other up after `GIVE_UP_SECONDS` (15) without a packet.
 
 The time of day is never sent as it goes by. A client is told when it joins, and
 again with each round, at what hour the clock started, and works the rest out
