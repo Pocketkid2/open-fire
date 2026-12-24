@@ -54,6 +54,9 @@ const AWARD_MELEE := 6
 const AWARD_COLLATERAL := 7 ## the same shot had killed someone else already
 const AWARD_SPOT := 8 ## had spotted someone who was then killed by somebody else
 const AWARD_TAKEN := 9 ## stood in a point, or on the hill, as their team took it
+const AWARD_HOLD := 10 ## and for staying in it, again and again
+const AWARD_DEFEND := 11 ## killed somebody near it from inside
+const AWARD_STOP := 12 ## killed somebody who was in it to take it
 
 ## Somebody has them in view, so the mark is not wearing off (S_SPOTTED).
 const MARK_HELD := 255

@@ -48,6 +48,13 @@ var last_damage_tick := -100000
 var lag := 0.0 ## how many ticks in the past they see everyone else
 var swing: MeleeSwing = null ## of a melee weapon, while it can still hit somebody
 var starved_ticks := 0
+## The point or hill of their team they are being paid for being in, for how
+## many seconds so far, at how many the next payment is due, and for how long
+## they have been out of it.
+var holding: Objective = null
+var held := 0.0
+var hold_due := 0.0
+var hold_away := 0.0
 
 # Lag compensation history, indexed by tick % H.
 var _h_pos := PackedVector3Array()

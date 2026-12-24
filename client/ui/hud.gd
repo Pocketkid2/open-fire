@@ -14,6 +14,7 @@ signal mode_voted(choice: int) ## a GameMode
 const FEED_LIFE := 6.5
 const FEED_MAX := 6
 const AWARD_LIFE := 3.2 ## seconds a line of points stays under the crosshair
+const HOLD_LIFE := 1.6 ## the one for holding a point comes back every few seconds
 const AWARD_MAX := 10 ## enough for two kills at once with all their bonuses
 const BONUS_NAMES := {
 	Protocol.AWARD_LONGSHOT: "Longshot",
@@ -22,6 +23,8 @@ const BONUS_NAMES := {
 	Protocol.AWARD_MELEE: "Melee",
 	Protocol.AWARD_COLLATERAL: "Collateral",
 	Protocol.AWARD_TAKEN: "Captured",
+	Protocol.AWARD_DEFEND: "Defending",
+	Protocol.AWARD_STOP: "Attacker stopped",
 }
 ## Awards that say whom they were about.
 const AWARD_NAMES := {
@@ -590,7 +593,7 @@ static func distance_text(metres: float) -> String:
 ## A line under the crosshair for points the server just gave us: who we
 ## eliminated, helped eliminate or had spotted, from how far and what it was worth, a line
 ## for each bonus it earned, and in small print what it added to the team's
-## score. Not with what: that is in our hands.
+## score or what holding a point goes on paying. Not with what: that is in our hands.
 func award(reason: int, points: int, about: ClientPlayer, metres := 0.0) -> void:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -599,6 +602,8 @@ func award(reason: int, points: int, about: ClientPlayer, metres := 0.0) -> void
 	if reason == Protocol.AWARD_TEAM:
 		var team_name: String = NetConfig.TEAM_NAMES[client.my_team] if client else "Team"
 		row.add_child(UiKit.styled("%s score +%d" % [team_name, points], CROSSHAIR_SMALL, UiKit.MUTED, false, true))
+	elif reason == Protocol.AWARD_HOLD:
+		row.add_child(UiKit.styled("Holding +%d" % points, CROSSHAIR_SMALL, UiKit.MUTED, false, true))
 	elif BONUS_NAMES.has(reason):
 		row.add_child(UiKit.label(BONUS_NAMES[reason], CROSSHAIR_TEXT))
 		row.add_child(UiKit.styled("+%d" % points, CROSSHAIR_TEXT, UiKit.TEXT, false, true))
@@ -611,6 +616,7 @@ func award(reason: int, points: int, about: ClientPlayer, metres := 0.0) -> void
 			row.add_child(UiKit.styled(distance_text(metres), CROSSHAIR_TEXT, UiKit.TEXT, true))
 		row.add_child(UiKit.styled("+%d" % points, CROSSHAIR_TEXT, UiKit.TEXT, false, true))
 	row.set_meta("born", _clock)
+	row.set_meta("life", HOLD_LIFE if reason == Protocol.AWARD_HOLD else AWARD_LIFE)
 	_awards.add_child(row)
 	while _awards.get_child_count() > AWARD_MAX:
 		var old := _awards.get_child(0)
@@ -733,11 +739,11 @@ func update(delta: float) -> void:
 			child.modulate.a = clampf((FEED_LIFE - age) / 1.0, 0.0, 1.0)
 
 	for child in _awards.get_children():
-		var age: float = _clock - float(child.get_meta("born"))
-		if age > AWARD_LIFE:
+		var left: float = float(child.get_meta("life")) - (_clock - float(child.get_meta("born")))
+		if left < 0.0:
 			child.queue_free()
 		else:
-			child.modulate.a = clampf((AWARD_LIFE - age) / 0.6, 0.0, 1.0)
+			child.modulate.a = clampf(left / 0.6, 0.0, 1.0)
 
 	# Centre text: the round result wins over the death notice.
 	if client.phase == Protocol.PHASE_INTERMISSION:

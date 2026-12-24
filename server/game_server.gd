@@ -45,10 +45,28 @@ const LONGSHOT_POINTS := 25
 const SNIPE_FROM := 200
 const SNIPE_POINTS := 200
 const HEADSHOT_POINTS := 50
-const TAKEN_POINTS := 100 ## to everybody in a point or on the hill as their team takes it
 const MELEE_POINTS := 50
 ## For each kill after the first with a single shot.
 const COLLATERAL_POINTS := 100
+## For taking a point, and the hill: shared evenly by everybody of the team who
+## is in it at that moment, but nobody gets less than TAKEN_LEAST.
+const TAKEN_POINTS := 300
+const HILL_TAKEN_POINTS := 500
+const TAKEN_LEAST := 50
+## For being in a place your team has: HOLD_POINTS every HOLD_SLOW seconds at
+## first, and ever more often until it is every HOLD_FAST after HOLD_RAMP
+## seconds. Whoever is out of it for longer than HOLD_GRACE starts over.
+const HOLD_POINTS := 10
+const HOLD_SLOW := 5.0
+const HOLD_FAST := 2.0
+const HOLD_RAMP := 60.0
+const HOLD_GRACE := 3.0
+## Extra for a kill from inside a place your team has, on somebody no further
+## than DEFEND_RANGE from the middle of it, and for a kill, from anywhere, on
+## somebody who is in one to take it. One kill can earn both.
+const DEFEND_POINTS := 50
+const DEFEND_RANGE := 20.0
+const STOP_POINTS := 50
 ## How far down and up `damage_mult` goes.
 const DAMAGE_LEAST := 0.5
 const DAMAGE_MOST := 2.0
@@ -827,6 +845,8 @@ func _kill(victim: ServerPlayer, killer: ServerPlayer, weapon: int, headshot: bo
 		_award(credited, Protocol.AWARD_KILL, KILL_POINTS, victim, flown)
 		for bonus: Array in kill_bonuses(weapon, headshot, flown, collateral):
 			_award(credited, bonus[0], bonus[1], victim, flown)
+		for bonus: Array in defence_bonuses(credited, victim):
+			_award(credited, bonus[0], bonus[1], victim, flown)
 		if mode == GameMode.DEATHMATCH:
 			scores[credited.team] += 1
 			_award(credited, Protocol.AWARD_TEAM, 1, victim)
@@ -980,12 +1000,75 @@ func _step_objectives() -> void:
 				o.inside[p.team] += 1
 		if o.step(DT) == Objective.TAKEN:
 			total_taken += 1
-			for p: ServerPlayer in players.values():
-				if p.team == o.owner and p.state.alive and o.has(p.state.pos):
-					_award(p, Protocol.AWARD_TAKEN, TAKEN_POINTS, null)
+			var takers := players.values().filter(func(p: ServerPlayer) -> bool: return p.team == o.owner and p.state.alive and o.has(p.state.pos))
+			for p: ServerPlayer in takers:
+				_award(p, Protocol.AWARD_TAKEN, taken_points(o.hill, takers.size()), null)
 		var paid := o.pay(DT)
 		if paid > 0:
 			scores[o.owner] += paid
+	if not objectives.is_empty():
+		for p: ServerPlayer in players.values():
+			_step_holding(p)
+
+
+## What each of `many` players gets for taking a point or the hill together.
+static func taken_points(hill: bool, many: int) -> int:
+	return maxi((HILL_TAKEN_POINTS if hill else TAKEN_POINTS) / maxi(many, 1), TAKEN_LEAST)
+
+
+## Seconds from one payment for holding a place to the next, for somebody who
+## has held it for `held` seconds.
+static func hold_every(held: float) -> float:
+	return lerpf(HOLD_SLOW, HOLD_FAST, clampf(held / HOLD_RAMP, 0.0, 1.0))
+
+
+## Pay `p` for being in a place their team has. While an enemy is in it too the
+## time stands still, as it does for the team.
+func _step_holding(p: ServerPlayer) -> void:
+	if not p.state.alive or p.holding != null and p.holding.owner != p.team:
+		p.holding = null
+	if not p.state.alive:
+		return
+	var at: Objective = null
+	for o in objectives:
+		if o.owner == p.team and o.has(p.state.pos):
+			at = o
+	if at == null:
+		p.hold_away += DT
+		if p.hold_away > HOLD_GRACE:
+			p.holding = null
+		return
+	if at != p.holding:
+		p.holding = at
+		p.held = 0.0
+		p.hold_due = hold_every(0.0)
+	p.hold_away = 0.0
+	if at.contested():
+		return
+	p.held += DT
+	if p.held >= p.hold_due - 0.0001:
+		p.hold_due += hold_every(p.held)
+		_award(p, Protocol.AWARD_HOLD, HOLD_POINTS, null)
+
+
+## What a kill pays on top for defending what the killer's team has:
+## [reason, points] for each bonus.
+func defence_bonuses(killer: ServerPlayer, victim: ServerPlayer) -> Array:
+	var from_inside := false
+	var on_attacker := false
+	for o in objectives:
+		if o.owner != killer.team:
+			continue
+		if killer.state.alive and o.has(killer.state.pos) and o.pos.distance_to(victim.state.pos) <= DEFEND_RANGE:
+			from_inside = true
+		if o.has(victim.state.pos):
+			on_attacker = true
+	var out: Array = []
+	if from_inside:
+		out.append([Protocol.AWARD_DEFEND, DEFEND_POINTS])
+	if on_attacker:
+		out.append([Protocol.AWARD_STOP, STOP_POINTS])
+	return out
 
 
 ## The people playing. Bots are only there to fill up.

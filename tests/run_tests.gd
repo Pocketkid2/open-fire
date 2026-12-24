@@ -104,6 +104,7 @@ func _run() -> void:
 	await _test_penetration()
 	_test_objectives()
 	await _test_objective_rounds()
+	await _test_objective_points()
 	await _test_map_vote()
 	_test_ends()
 	await _test_maps()
@@ -2017,7 +2018,7 @@ func _test_objective_rounds() -> void:
 	var first := srv.objectives[0]
 	put.call(a, first.pos)
 	go.call(Objective.POINT_SECONDS + 0.1)
-	check(first.owner == a.team and a.score == GameServer.TAKEN_POINTS and srv.total_taken == 1, "whoever stands in one takes it, for %d points" % a.score)
+	check(first.owner == a.team and a.score == 300 and srv.total_taken == 1, "whoever takes one alone gets %d points" % a.score)
 	put.call(a, home[a])
 	go.call(20.0)
 	check(near(srv.scores[a.team], 10.0, 1.0) and srv.scores[b.team] == 0, "then the team scores for as long as it has it (%d in 20 s)" % srv.scores[a.team])
@@ -2031,8 +2032,9 @@ func _test_objective_rounds() -> void:
 	check(srv.scores[a.team] == had + 2 and not first.contested(), "a dead one does not count")
 	put.call(b, home[b])
 	had = srv.scores[a.team]
+	var before := a.score
 	srv._kill(b, a, WeaponDB.primaries[0], false, 10.0)
-	check(srv.scores[a.team] == had and a.kills == 1 and a.score > GameServer.TAKEN_POINTS, "a kill scores for the player and not for the team")
+	check(srv.scores[a.team] == had and a.kills == 1 and a.score >= before + GameServer.KILL_POINTS, "a kill scores for the player and not for the team")
 	srv.limits[GameMode.POINT] = had + 1
 	srv.scores[a.team] = had + 1
 	srv._physics_process(DT)
@@ -2075,9 +2077,106 @@ func _test_objective_rounds() -> void:
 	srv.hibernates = false
 	root.add_child(srv)
 	srv.set_physics_process(false)
-	for i in 60 * 75:
+	# How soon depends on how their fights go, so give them time.
+	while srv.tick < 60 * 1500 and (srv.total_taken < 2 or srv.scores[0] + srv.scores[1] <= 5):
 		srv._physics_process(DT)
-	check(srv.total_taken >= 2 and srv.scores[0] + srv.scores[1] > 5, "bots go for them (%d taken in 75 s, %d to %d)" % [srv.total_taken, srv.scores[0], srv.scores[1]])
+	check(srv.total_taken >= 2 and srv.scores[0] + srv.scores[1] > 5, "bots go for them (%d taken in %d s, %d to %d)" % [srv.total_taken, srv.tick / 60, srv.scores[0], srv.scores[1]])
+	srv.queue_free()
+	await physics_frame
+
+
+## What a player gets for points and the hill: taking one, staying in it, and
+## kills in defence of it.
+func _test_objective_points() -> void:
+	print("points for holding and defending")
+	var shares := func(hill: bool) -> Array:
+		return range(1, 13).map(func(n: int) -> int: return GameServer.taken_points(hill, n))
+	check(shares.call(false) == [300, 150, 100, 75, 60, 50, 50, 50, 50, 50, 50, 50], "300 for a point, shared by those who take it, and 50 each from six on (%s)" % str(shares.call(false)))
+	check(shares.call(true) == [500, 250, 166, 125, 100, 83, 71, 62, 55, 50, 50, 50], "500 for the hill, and 50 each from ten on (%s)" % str(shares.call(true)))
+	var every := [0.0, 30.0, 60.0, 600.0].map(func(t: float) -> float: return GameServer.hold_every(t))
+	check(near(every[0], 5.0, 0.001) and near(every[1], 3.5, 0.001) and near(every[2], 2.0, 0.001) and near(every[3], 2.0, 0.001), "holding pays every 5 s at first, and every 2 s from a minute on")
+
+	var srv := GameServer.new()
+	srv.port = 27940
+	srv.map_name = "crossdock"
+	srv.mode = GameMode.HILL
+	srv.fill = 0
+	root.add_child(srv)
+	srv.set_physics_process(false)
+	var a := srv._add_player("A", true, 0)
+	var b := srv._add_player("B", true, 0)
+	var mate := srv._add_player("Mate", true, 0)
+	mate.team = a.team
+	b.team = 1 - a.team
+	var hill := srv.objectives[0]
+	var put := func(p: ServerPlayer, off: Vector3) -> void:
+		PlayerSim.spawn(p.state, hill.pos + off, 0.0, WeaponDB.primaries[0], WeaponDB.sidearms[0])
+	var far := Vector3(0, 0, 60)
+	# At which second `p` was paid, over so many seconds.
+	var paid_at := func(p: ServerPlayer, seconds: float) -> Array[float]:
+		var out: Array[float] = []
+		for i in roundi(seconds / DT):
+			var had := p.score
+			srv._step_objectives()
+			if p.score != had:
+				out.append((i + 1) * DT if p.score == had + 10 else -1.0)
+		return out
+	put.call(a, Vector3.ZERO)
+	put.call(mate, Vector3(2, 0, 0))
+	put.call(b, far)
+	while hill.owner == Objective.NOBODY:
+		srv._step_objectives()
+	check(a.score == 250 and mate.score == 250, "two who take the hill together get %d and %d" % [a.score, mate.score])
+	put.call(mate, far)
+	var at: Array[float] = paid_at.call(a, 90.0)
+	var gaps: Array[float] = []
+	for i in at.size() - 1:
+		gaps.append(at[i + 1] - at[i])
+	var falling := true
+	for i in gaps.size() - 1:
+		falling = falling and gaps[i + 1] <= gaps[i] + 0.02
+	check(near(at[0], 5.0, 0.05) and falling and near(gaps[-1], 2.0, 0.02), "staying in it pays 10 after 5 s, then ever faster, up to every 2 s")
+	check(at.filter(func(t: float) -> bool: return t <= 60.0).size() in range(16, 20), "%d times in the first minute" % at.filter(func(t: float) -> bool: return t <= 60.0).size())
+	check(mate.score == 250, "and nothing to somebody elsewhere")
+	put.call(b, Vector3(3, 0, 0))
+	check(paid_at.call(a, 10.0).is_empty() and paid_at.call(b, 1.0).is_empty(), "nor to anybody while both teams are in it")
+	put.call(b, far)
+	check(paid_at.call(a, 10.0).size() == 5, "after which it goes on as before")
+	put.call(a, far)
+	paid_at.call(a, 2.0)
+	put.call(a, Vector3.ZERO)
+	check(paid_at.call(a, 10.0).size() == 5, "and so it does after a step outside")
+	put.call(a, far)
+	paid_at.call(a, 4.0)
+	put.call(a, Vector3.ZERO)
+	check(near(paid_at.call(a, 6.0)[0], 5.0, 0.05), "but not after a longer one, that starts over")
+	a.state.alive = false
+	srv._step_objectives()
+	put.call(a, Vector3.ZERO)
+	check(near(paid_at.call(a, 6.0)[0], 5.0, 0.05), "as does dying")
+	hill.owner = b.team
+	hill.hold = Objective.side(b.team)
+	check(paid_at.call(a, 2.0).is_empty(), "being in the enemy's pays nothing")
+
+	# --- kills. `killer` and `victim` say how far from the middle they are.
+	var bonus := func(owner: int, killer: float, victim: float, dead := false) -> Array:
+		hill.owner = owner
+		put.call(a, Vector3(0, 0, killer))
+		put.call(b, Vector3(0, 0, victim))
+		a.state.alive = not dead
+		var had := a.score
+		srv._kill(b, a, WeaponDB.primaries[0], false, 10.0)
+		return [a.score - had - GameServer.KILL_POINTS, srv.defence_bonuses(a, b).map(func(x: Array) -> int: return x[0])]
+	var ours := a.team
+	var defend := Protocol.AWARD_DEFEND
+	var stop := Protocol.AWARD_STOP
+	check(bonus.call(ours, 2.0, 19.5) == [50, [defend]], "a kill within 20 m from inside a place your team has pays 50 more")
+	check(bonus.call(ours, 2.0, 20.5) == [0, []], "further away it does not")
+	check(bonus.call(ours, 12.0, 15.0) == [0, []], "nor from outside")
+	check(bonus.call(ours, 40.0, 4.0) == [50, [stop]], "a kill on somebody who is in it to take it pays 50 more from anywhere")
+	check(bonus.call(ours, -2.0, 4.0) == [100, [defend, stop]], "from inside it pays both")
+	check(bonus.call(ours, -2.0, 4.0, true) == [50, [stop]], "whoever is dead by then is not in it any more")
+	check(bonus.call(Objective.NOBODY, -2.0, 4.0) == [0, []] and bonus.call(b.team, -2.0, 4.0) == [0, []], "in a place your team does not have there is nothing to defend")
 	srv.queue_free()
 	await physics_frame
 
