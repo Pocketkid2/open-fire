@@ -86,10 +86,15 @@ const SETTLE_TICKS := 24
 ## Then it keeps the sights on the target for this many ticks before it shoots,
 ## at no skill and at full skill, and up to AIM_VARIES more. Out of sight that
 ## runs back down, this much faster than it went up.
-const AIM_TICKS_EASY := 100.0
-const AIM_TICKS_HARD := 45.0
+const AIM_TICKS_EASY := 180.0
+const AIM_TICKS_HARD := 60.0
 const AIM_VARIES := 30
 const AIM_FADES := 3
+## A bot worse than this keeps its shots off people's heads: it does not fire
+## with its sights over their shoulders and this near the middle of the head
+## (metres). They all aim at the chest, but aim wanders and guns climb.
+const HEADSHOT_SKILL := 0.5
+const HEAD_BERTH := 0.5
 ## A shotgun is held until the shell will land: the distance at which its
 ## aimed pattern has spread to a circle of this radius (metres), about a body
 ## across. A choke tightens the pattern, so it reaches further.
@@ -284,11 +289,11 @@ func think(tick: int) -> InputCmd:
 			var view_dir := Basis.from_euler(Vector3(_pitch, _yaw, 0.0)) * Vector3.FORWARD
 			var off := view_dir.angle_to(to.normalized())
 			var tolerance := atan(0.45 / maxf(dist, 1.0)) + deg_to_rad(1.2)
-			var steady := true
+			var steady := not _too_high(view_dir, to, ts)
 			if style == FIRE_SETTLED:
 				# Only when the sights are right on, fully up, and nothing is moving.
 				tolerance = atan(0.25 / maxf(dist, 1.0)) + deg_to_rad(0.15)
-				steady = st.aim_t >= 0.95 and Vector2(st.vel.x, st.vel.z).length() < 0.6
+				steady = steady and st.aim_t >= 0.95 and Vector2(st.vel.x, st.vel.z).length() < 0.6
 				if steady and tick >= _semi_next:
 					_aimed += 1
 				steady = steady and _aimed >= _aim_need
@@ -359,7 +364,7 @@ func think(tick: int) -> InputCmd:
 		buttons &= ~(InputCmd.CROUCH | InputCmd.AIM)
 
 	# Turn like a hand on a mouse: fast when far off, easing in, with a speed cap.
-	var max_step := deg_to_rad(lerpf(220.0, 520.0, skill)) * DT * turn_scale
+	var max_step := deg_to_rad(lerpf(160.0, 520.0, skill)) * DT * turn_scale
 	var k := lerpf(0.13, 0.32, skill)
 	_yaw = wrapf(_yaw + clampf(angle_difference(_yaw, want_yaw) * k, -max_step, max_step), -PI, PI)
 	_pitch = clampf(_pitch + clampf((want_pitch - _pitch) * k, -max_step, max_step), -1.4, 1.4)
@@ -394,6 +399,18 @@ func _out_of_fire(st: PlayerState) -> Vector2:
 				var here := dir.rotated(Vector3.UP, -_yaw)
 				return Vector2(here.x, -here.z)
 	return Vector2.ZERO
+
+
+## Whether a shot now would be one at the head from a bot not good enough to go
+## for it: the sights are over the shoulders and near the head. It waits for them
+## to come back down. `to` is where it aims, at the chest. Of somebody lying
+## down the head may be all there is to shoot at.
+func _too_high(view_dir: Vector3, to: Vector3, ts: PlayerState) -> bool:
+	if skill >= HEADSHOT_SKILL or ts.crouch_t > 1.0:
+		return false
+	var head := to + Vector3(0.0, Hitbox.head_y(ts.crouch_t) - Hitbox.chest_y(ts.crouch_t), 0.0)
+	var neck := head + Vector3(0.0, Hitbox.NECK, 0.0)
+	return view_dir.y > neck.normalized().y and view_dir.angle_to(head) < atan(HEAD_BERTH / head.length())
 
 
 ## Whether the trigger is down this tick, given that the sights are on the
@@ -459,7 +476,7 @@ func _look_around(tick: int, eye: Vector3) -> void:
 	if best != null and best != _target:
 		_target = best
 		# Looking less often finds people a little later. The delay makes up for it.
-		var delay := lerpf(0.55, 0.2, skill) + rng.randf() * 0.2
+		var delay := lerpf(1.2, 0.2, skill) + rng.randf() * 0.2
 		_react_tick = tick + int(delay / DT) - (LOOK_EVERY - WATCH_EVERY) / 2
 		_burst_until = 0
 		_pause_until = 0

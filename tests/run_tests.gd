@@ -4530,7 +4530,7 @@ func _test_bot_trigger() -> void:
 		return fired
 	var easy: Array = snipe.call(0.0, 900)
 	var hard: Array = snipe.call(1.0, 900)
-	check(hard[0] >= BotBrain.AIM_TICKS_HARD and easy[0] >= BotBrain.AIM_TICKS_EASY and easy[0] > hard[0], "it holds its sights on someone before it shoots: %.1f s at full skill, %.1f at none" % [hard[0] * DT, easy[0] * DT])
+	check(hard[0] * DT >= 1.0 and hard[0] * DT < 2.0 and easy[0] * DT >= 3.0 and easy[0] * DT < 5.0, "it holds its sights on someone before it shoots: %.1f s at full skill, %.1f at none" % [hard[0] * DT, easy[0] * DT])
 	var gaps_ok := hard.size() >= 3
 	for i in range(1, hard.size()):
 		gaps_ok = gaps_ok and hard[i] - hard[i - 1] >= BotBrain.AIM_TICKS_HARD
@@ -4538,6 +4538,37 @@ func _test_bot_trigger() -> void:
 	var back: int = hard[0] - 5 + 40
 	var ducked: Array = snipe.call(1.0, 900, hard[0] - 5, back)
 	check(ducked[0] - back >= BotBrain.AIM_TICKS_HARD, "getting behind something just before the shot makes it start over (%.1f s)" % ((ducked[0] - back) * DT))
+	# Its sights are held where `up` metres above the chest of somebody 12 m off
+	# would be, for a second. Returns whether it fires.
+	var rifle_id := WeaponDB.find("Kestrel Carbine")
+	var shoots := func(with_skill: float, up: float, stance := 0.0) -> bool:
+		var bot := ServerPlayer.new()
+		bot.pid = 1
+		PlayerSim.spawn(bot.state, Vector3.ZERO, 0.0, rifle_id, WeaponDB.sidearms[0])
+		bot.state.equip_left = 0.0
+		var foe := ServerPlayer.new()
+		foe.pid = 2
+		foe.team = 1
+		PlayerSim.spawn(foe.state, Vector3(0.0, 0.0, -12.0), PI, WeaponDB.primaries[0], WeaponDB.sidearms[0])
+		foe.state.crouch_t = stance
+		var gunner := BotBrain.new()
+		gunner.me = bot
+		gunner.skill = with_skill
+		gunner.on_spawn()
+		gunner._target = foe
+		gunner._aim_err_until = 1 << 30
+		gunner._aim_err_goal = Vector2(0.0, atan(up / 12.0))
+		gunner._aim_err = gunner._aim_err_goal
+		var fires := false
+		for i in 120:
+			var pulled := gunner.think(i * BotBrain.WATCH_EVERY).buttons & InputCmd.FIRE != 0
+			fires = fires or (pulled and i >= 60)
+		return fires
+	var to_head := Hitbox.head_y(0.0) - Hitbox.chest_y(0.0)
+	check(shoots.call(0.0, 0.0) and shoots.call(0.49, 0.0) and not shoots.call(0.0, to_head) and not shoots.call(0.49, to_head), "a bot below half skill shoots at the chest, and not while its sights are on the head")
+	check(shoots.call(0.5, to_head) and shoots.call(1.0, to_head), "from half skill up it shoots there too")
+	check(shoots.call(0.0, 0.0, 1.0) and not shoots.call(0.0, Hitbox.head_y(1.0) - Hitbox.chest_y(1.0), 1.0), "the same with somebody crouching")
+	check(shoots.call(0.0, Hitbox.head_y(2.0) - Hitbox.chest_y(2.0), 2.0), "but the head of somebody lying down is fair game")
 	check(BotBrain.fire_style(WeaponDB.get_def(WeaponDB.find("Badger LMG"))) == BotBrain.FIRE_RANGE_BURSTS and BotBrain.fire_style(WeaponDB.get_def(WeaponDB.find("Bramble Shotgun"))) == BotBrain.FIRE_SINGLE, "other automatics burst by range; other single-shot guns fire singly")
 	var lmg: Array = pattern.call("Badger LMG")
 	check(lmg[0] > 20 and lmg[1] >= 8, "a machine gun at 20 m fires long bursts with pauses (longest burst %d ticks)" % lmg[0])
@@ -5023,6 +5054,30 @@ func _test_bot_looking() -> void:
 	far.state.alive = false
 	brain._look_around(100, eye)
 	check(brain._target == behind, "someone right behind it is noticed")
+	# How long until it may shoot, and how fast it comes round to them.
+	var slow := [INF, 0.0]
+	var quick := [INF, 0.0]
+	for i in 200:
+		for each: Array in [[0.0, slow], [1.0, quick]]:
+			brain.skill = each[0]
+			brain._target = null
+			brain._look_around(100, eye)
+			var wait := (brain._react_tick - 100) * DT
+			each[1][0] = minf(each[1][0], wait)
+			each[1][1] = maxf(each[1][1], wait)
+	check(slow[0] > 1.1 and slow[1] < 1.45 and quick[0] > 0.1 and quick[1] < 0.45, "at no skill it takes %.1f to %.1f s to react, at full skill %.1f to %.1f" % [slow[0], slow[1], quick[0], quick[1]])
+	var turned: Array[float] = []
+	for with_skill: float in [0.0, 1.0]:
+		brain.skill = with_skill
+		brain._yaw = 0.0
+		brain._lost_ticks = 0
+		var most := 0.0
+		for i in 30:
+			var from := brain._yaw
+			brain.think(101 + i * BotBrain.LOOK_EVERY)
+			most = maxf(most, absf(angle_difference(from, brain._yaw)))
+		turned.append(rad_to_deg(most) / DT)
+	check(absf(turned[0] - 160.0) < 1.0 and absf(turned[1] - 520.0) < 1.0, "and turns at %.0f degrees a second at most, or %.0f" % [turned[0], turned[1]])
 	server.free()
 
 
