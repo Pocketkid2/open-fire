@@ -80,6 +80,7 @@ var _sliding := 0.0
 var _lying := 0.0
 var _flash_t := 0.0
 var _last_reload_p := 0.0
+var _last_count := 0
 var _rng := RandomNumberGenerator.new()
 var _melee := false
 var _swing_t := 0.0
@@ -145,6 +146,7 @@ func set_weapon(p_def: WeaponDef) -> void:
 	if gun.get_node_or_null("Mag") != null and _left_arm != null:
 		_reload = ReloadMotion.new(def, gun, _left_rest, _left_rest_rot)
 		_reload.rest()
+		_last_reload_p = 0.0
 	_build_flash()
 	_no_shadows(gun)
 	_kick_pos.reset()
@@ -387,7 +389,7 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 	_slide_t = maxf(_slide_t - delta, 0.0)
 	_hold_pos = Vector3.ZERO
 	_hold_rot = Vector3.ZERO
-	_pose_hands(st)
+	_pose_hands(st, delta)
 	var close := lerpf(1.0, minf(-_ads_pos.z / EYE_TUNED, 1.0), aim)
 	pos += _hold_pos * close
 	rot += _hold_rot
@@ -697,12 +699,17 @@ var _hold_rot := Vector3.ZERO
 
 ## Reloading, and working a bolt or pump between shots. All of it follows
 ## timers in the simulated state (see ReloadMotion).
-func _pose_hands(st: PlayerState) -> void:
+func _pose_hands(st: PlayerState, delta: float) -> void:
 	if _reload == null:
 		return
 	if st.reload_left <= 0.0 or def.reload_time <= 0.0:
+		if _last_reload_p > 0.0:
+			_reload.break_off()
 		_last_reload_p = 0.0
 		_reload.rest()
+		_reload.ease_in(delta)
+		_hold_pos = _reload.gun_pos
+		_hold_rot = _reload.gun_rot
 		_apply_hand()
 		var cycle := -1.0
 		if def.action != 0 and st.cooldown > 0.0 and st.ammo() > 0 and st.equip_left <= 0.0:
@@ -716,16 +723,22 @@ func _pose_hands(st: PlayerState) -> void:
 			var back := 1.0 if st.ammo() == 0 else smoothstep(0.0, 0.3, u) * (1.0 - smoothstep(0.4, 1.0, u)) if _slide_t > 0.0 else 0.0
 			_slide.position.z += back * float(gun.get_meta("slide_travel", 0.0))
 		return
-	var p := clampf(1.0 - st.reload_left / def.reload_time, 0.0, 1.0)
+	var p := WeaponSim.reload_progress(st, def)
 	# A reload from empty ends with a round being chambered. With one still in
 	# there it just settles.
 	var chambering := WeaponSim.reload_chambers(st)
-	var shells := ReloadMotion.shells_for(def, st)
+	var shells := st.load_count
+	if _last_reload_p > 0.0 and shells != _last_count:
+		# Cut short by the trigger, so further along all at once.
+		_reload.break_off()
+		_last_reload_p = p
+	_last_count = shells
 	_reload.pose(p, chambering, shells)
+	_reload.ease_in(delta)
 	_hold_pos = _reload.gun_pos
 	_hold_rot = _reload.gun_rot
 	_apply_hand()
-	var from := ReloadMotion.worked_at(def)
+	var from := ReloadMotion.worked_at(def, shells)
 	_work_action((p - from) / (0.99 - from) if chambering and def.action != 0 else -1.0)
 	# Whatever makes a noise also gives the gun a knock.
 	for cue: Array in ReloadMotion.cues(def, chambering, shells):

@@ -67,6 +67,11 @@ var reserve_a := 0
 var reserve_b := 0
 var cooldown := 0.0
 var reload_left := 0.0
+## About the reload in progress: how many rounds it puts in, whether the gun was
+## empty when it began, and whether to fire as soon as it is over.
+var load_count := 0
+var load_dry := false
+var load_fire := false
 var equip_left := 0.0
 var aim_t := 0.0
 var shots := 0 ## wrapping counter that seeds deterministic spread
@@ -259,6 +264,9 @@ func copy_from(o: PlayerState) -> void:
 	reserve_b = o.reserve_b
 	cooldown = o.cooldown
 	reload_left = o.reload_left
+	load_count = o.load_count
+	load_dry = o.load_dry
+	load_fire = o.load_fire
 	equip_left = o.equip_left
 	aim_t = o.aim_t
 	shots = o.shots
@@ -357,6 +365,7 @@ func write(w: StreamPeerBuffer) -> void:
 	w.put_u16(reserve_b)
 	w.put_float(cooldown)
 	w.put_float(reload_left)
+	w.put_u8(mini(load_count, 0x3F) | (0x40 if load_dry else 0) | (0x80 if load_fire else 0))
 	w.put_float(equip_left)
 	w.put_float(aim_t)
 	w.put_u16(shots)
@@ -411,6 +420,10 @@ func read(r: StreamPeerBuffer) -> void:
 	reserve_b = r.get_u16()
 	cooldown = r.get_float()
 	reload_left = r.get_float()
+	var loading := r.get_u8()
+	load_count = loading & 0x3F
+	load_dry = loading & 0x40 != 0
+	load_fire = loading & 0x80 != 0
 	equip_left = r.get_float()
 	aim_t = r.get_float()
 	shots = r.get_u16()
@@ -441,6 +454,8 @@ func mispredicted(server: PlayerState) -> bool:
 	if reserve_a != server.reserve_a or reserve_b != server.reserve_b or shots != server.shots:
 		return true
 	if absf(cooldown - server.cooldown) > 0.004 or absf(reload_left - server.reload_left) > 0.004:
+		return true
+	if load_count != server.load_count or load_dry != server.load_dry or load_fire != server.load_fire:
 		return true
 	if absf(equip_left - server.equip_left) > 0.004 or absf(mantle_left - server.mantle_left) > 0.004:
 		return true

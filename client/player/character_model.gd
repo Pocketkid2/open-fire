@@ -224,7 +224,7 @@ func set_weapon(id: int, mods := 0) -> void:
 	_reload = null
 	_reload_t = 0.0
 	_reload_time = maxf(def.reload_time, 0.1)
-	_shells = clampi(def.mag_size, 1, 5)
+	_shells = def.mag_size
 	if _gun.get_node_or_null("Mag") != null:
 		_reload = ReloadMotion.new(def, _gun, _gun.get_meta("support", Vector3.ZERO), Vector3.ZERO)
 	var muzzle := _gun.get_node_or_null("Muzzle") as Node3D
@@ -452,9 +452,14 @@ func apply(delta: float, pos: Vector3, vel: Vector3, yaw: float, pitch: float, f
 		_reload_t += delta
 		_reload.pose(minf(_reload_t / _reload_time, 0.999), true, _shells)
 		turned += Vector3(_reload.gun_rot.x * 0.5 - 0.12, _reload.gun_rot.y, _reload.gun_rot.z)
-	elif _reload_t > 0.0:
-		_reload_t = 0.0
-		_reload.rest()
+	elif _reload != null:
+		if _reload_t > 0.0:
+			_reload_t = 0.0
+			_reload.break_off()
+		if _reload.settling() > 0.0:
+			_reload.rest()
+			_reload.ease_in(delta)
+			turned += Vector3(_reload.gun_rot.x * 0.5 - 0.12 * _reload.settling(), _reload.gun_rot.y, _reload.gun_rot.z)
 	if _bipod != null:
 		GunBuilder.pose_bipod(_gun, lie, _bipod.global_position.y - pos.y)
 	_gun_mount.rotation = turned
@@ -530,9 +535,9 @@ func _pose_arms() -> void:
 	var disc := b * b - (rel.length_squared() - _reach_squared(under))
 	var far := -b + sqrt(disc) if disc > 0.0 else _support_min
 	var hold := origin + along * clampf(far, _support_min, maxf(_support_want, _support_min))
-	if _reload_t > 0.0:
+	if _reload_t > 0.0 or (_reload != null and _reload.settling() > 0.0):
 		var p := _reload_t / _reload_time
-		var busy := smoothstep(0.0, 0.08, p) * (1.0 - smoothstep(0.94, 1.0, p))
+		var busy := smoothstep(0.0, 0.08, p) * (1.0 - smoothstep(0.94, 1.0, p)) if _reload_t > 0.0 else _reload.settling()
 		# It works from below, even at a handle up on the side.
 		var hand := _reload.hand
 		hand.y = minf(hand.y, HAND_HIGHEST)

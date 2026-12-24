@@ -7,7 +7,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.40, first playable.** Team deathmatch on eight maps, with 24 guns
+Status: **0.41, first playable.** Team deathmatch on eight maps, with 24 guns
 and their attachments, six melee weapons, eight kinds of grenade, bots, ledges and
 windows to vault, and glass that breaks.
 
@@ -117,7 +117,7 @@ adds ambient occlusion and smoother edges. Everything there applies at once.
 | Climb | Hold Space in the air against a ledge up to 2 m above your feet |
 | Ladder | Walk into it to go up, back to come down, with Shift to go faster. Jump pushes off, crouch lets go. You can shoot from it |
 | Fire / aim | Left / right mouse |
-| Reload | R. A round left in the chamber is kept |
+| Reload | R. A round left in the chamber is kept. A gun loaded shell by shell fires what is in it when you pull the trigger |
 | Primary / sidearm / melee / grenade | 1 / 2 / 3 / 4, or the scroll wheel for the two guns (the **Controls** page can add the others) |
 | Quick melee | F, without putting your gun away |
 | Spot | Q. Enemies in view near the crosshair, once every 1.25 seconds |
@@ -294,7 +294,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.40.4-2791a05f`: the version, then a fingerprint of the scripts,
+it starts (`0.41.0-2791a05f`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message that names both and says which is older. To fix it,
 run `git pull` and `godot --headless --path . --import` on both machines, and

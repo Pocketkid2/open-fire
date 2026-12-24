@@ -53,17 +53,11 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 	var ready := st.equip_left <= 0.0 and not mantling and not st.hands_full()
 
 	# --- reload
-	var room := capacity(st, def)
 	if st.reload_left > 0.0:
-		st.reload_left -= dt
-		if st.reload_left <= 0.0:
-			st.reload_left = 0.0
-			var n := mini(room - st.ammo(), st.reserve())
-			st.set_ammo(st.ammo() + n)
-			st.set_reserve(st.reserve() - n)
-	elif ready and st.reserve() > 0 and st.ammo() < room:
+		_step_reload(st, def, pressed, dt)
+	elif ready and st.reserve() > 0 and st.ammo() < capacity(st, def):
 		if (pressed & InputCmd.RELOAD) != 0 or (st.ammo() == 0 and st.cooldown <= 0.0):
-			st.reload_left = def.reload_time
+			begin_reload(st, def)
 
 	# --- aim
 	var want_aim := (cmd.buttons & InputCmd.AIM) != 0 and ready and st.reload_left <= 0.0 and not def.is_melee() and not def.is_grenade()
@@ -76,6 +70,9 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 		_fire(st, def, 0.0, 0.0, pid, shots)
 	var trigger := (cmd.buttons & InputCmd.FIRE) != 0 if def.automatic else (pressed & InputCmd.FIRE) != 0
 	if def.is_melee() and (pressed & InputCmd.MELEE) != 0:
+		trigger = true
+	var broke_off := st.load_fire and st.reload_left <= 0.0
+	if broke_off:
 		trigger = true
 	var can_fire := ready and st.reload_left <= 0.0 and (st.sprint_t <= SPRINT_FIRE_GATE or def.is_melee()) and st.ammo() > 0
 	# A burst under way finishes by itself. Anything that stops the gun firing
@@ -95,6 +92,10 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 				st.cooldown += def.burst_delay
 		if def.windup <= 0.0:
 			_fire(st, def, deg_to_rad(spread_degrees(st, def)), sub_t, pid, shots)
+		st.load_fire = false
+	elif broke_off and (not ready or (st.cooldown <= 0.0 and cmd.buttons & InputCmd.FIRE == 0)):
+		# The hands are busy with something else, or the trigger was let go.
+		st.load_fire = false
 	if st.cooldown < 0.0:
 		st.cooldown = 0.0
 
@@ -191,6 +192,55 @@ static func _fire(st: PlayerState, def: WeaponDef, angle: float, sub_t: float, p
 	st.shots = (st.shots + 1) & 0xFFFF
 
 
+## Start reloading `def`, the gun in hand.
+static func begin_reload(st: PlayerState, def: WeaponDef) -> void:
+	# It travels in six bits, and only a gun loaded round by round needs it.
+	st.load_count = mini(mini(capacity(st, def) - st.ammo(), st.reserve()), 63)
+	st.load_dry = st.ammo() == 0
+	st.load_fire = false
+	st.reload_left = def.reload_span(st.load_count, st.load_dry)
+
+
+## One tick of a reload. A magazine arrives all at once at the end. Loaded by
+## hand, every round is there as soon as it is in, and the trigger ends the
+## reload: with a round in the chamber that is fired at once. A gun that was
+## empty has to be made ready first, which starts there and then.
+static func _step_reload(st: PlayerState, def: WeaponDef, pressed: int, dt: float) -> void:
+	var before := st.reload_left
+	st.reload_left = maxf(before - dt, 0.0)
+	if not def.loads_singly():
+		if st.reload_left <= 0.0:
+			_put_in(st, capacity(st, def) - st.ammo())
+		return
+	_put_in(st, _rounds_in(st, def, st.reload_left) - _rounds_in(st, def, before))
+	if pressed & InputCmd.FIRE == 0 or st.ammo() == 0:
+		return
+	st.load_fire = true
+	if st.load_dry:
+		st.load_count = _rounds_in(st, def, st.reload_left)
+		st.reload_left = minf(st.reload_left, def.load_close(true))
+	else:
+		st.reload_left = 0.0
+
+
+static func _put_in(st: PlayerState, count: int) -> void:
+	var n := mini(count, st.reserve())
+	st.set_ammo(st.ammo() + n)
+	st.set_reserve(st.reserve() - n)
+
+
+## How many rounds of the reload in progress are in the gun when it has `left`
+## seconds to go.
+static func _rounds_in(st: PlayerState, def: WeaponDef, left: float) -> int:
+	var loading := def.reload_span(st.load_count, st.load_dry) - left - def.reload_time * WeaponDef.LOAD_REACH
+	return clampi(floori(loading / def.load_each() + 1.0 - WeaponDef.LOAD_IN), 0, st.load_count)
+
+
+## How far the reload in progress has got, 0 to 1.
+static func reload_progress(st: PlayerState, def: WeaponDef) -> float:
+	return clampf(1.0 - st.reload_left / maxf(def.reload_span(st.load_count, st.load_dry), 0.001), 0.0, 1.0)
+
+
 ## How many rounds a reload started now would leave in the gun. A fresh
 ## magazine goes in under the round that is still in the chamber, so that
 ## reload ends one over the magazine size. From empty there is no such round:
@@ -202,7 +252,7 @@ static func capacity(st: PlayerState, def: WeaponDef) -> int:
 
 ## True while the reload in progress will end by chambering a round.
 static func reload_chambers(st: PlayerState) -> bool:
-	return st.reload_left > 0.0 and st.ammo() == 0
+	return st.reload_left > 0.0 and st.load_dry
 
 
 ## Current cone half-angle in degrees. The HUD crosshair draws this same number.

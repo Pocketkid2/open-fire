@@ -41,6 +41,7 @@ func _run() -> void:
 	_test_footsteps()
 	_test_gun_sounds()
 	_test_shotguns()
+	_test_loading_singly()
 	_test_ballistics()
 	_test_locust()
 	_test_burst_fire()
@@ -3497,6 +3498,140 @@ func _test_pointing() -> void:
 
 
 ## What comes out of a sidearm and what goes in: in view, and not behind an arm.
+## A gun loaded round by round: each one counts as it goes in, and the trigger
+## ends the reload and fires.
+func _test_loading_singly() -> void:
+	print("loading round by round")
+	var which: Array[String] = []
+	for def: WeaponDef in WeaponDB.defs:
+		if not def.loads_singly():
+			continue
+		which.append(def.display_name)
+		var id := def.id
+		var each := ceili(def.load_each() * 60.0)
+		# From empty, by itself, watching the count.
+		var st := _holding(id)
+		st.set_ammo(0)
+		var counts: Array[int] = []
+		var ticks := 0
+		run(st, 1)
+		var spare := st.reserve()
+		var in_step := true
+		while st.reload_left > 0.0 and ticks < 600:
+			# The same tick again from what a client would have been sent.
+			var sent := _over_the_wire(st)
+			run(st, 1)
+			run(sent, 1)
+			in_step = in_step and not st.mispredicted(sent) and sent.load_count == st.load_count
+			ticks += 1
+			if counts.is_empty() or counts.back() != st.ammo():
+				counts.append(st.ammo())
+			if st.ammo() + st.reserve() != spare:
+				check(false, "%s: rounds go missing on the way in" % def.display_name)
+		check(counts == Array(range(def.mag_size + 1), TYPE_INT, "", null), "%s: the count goes up one at a time %s" % [def.display_name, counts])
+		check(absf(ticks * DT - def.reload_time) < 0.1, "all of them take %.2f s" % (ticks * DT))
+		check(in_step, "a client is told enough to stay in step with it")
+		# Topping up takes as long as it needs.
+		st = _holding(id)
+		st.set_ammo(def.mag_size - 1)
+		run(st, 1, 0, 0, InputCmd.RELOAD)
+		var two := st.reload_left
+		check(st.load_count == 2 and two < def.reload_time * 0.6, "two take only %.2f s" % two)
+		run(st, ceili(two * 60.0) + 1)
+		check(st.ammo() == def.mag_size + 1, "with one in the chamber it takes one more (%d)" % st.ammo())
+
+		# Broken off with a round in the chamber: it fires there and then.
+		st = _holding(id)
+		st.set_ammo(1)
+		var shots: Array = []
+		run(st, 1, 0, 0, InputCmd.RELOAD)
+		run(st, ceili(def.reload_time * WeaponDef.LOAD_REACH * 60.0) + each * 2 + 3)
+		check(st.ammo() == 3 and st.reload_left > 0.0, "two more are in and the third is on its way (%d)" % st.ammo())
+		run(st, 1, 0, 0, InputCmd.FIRE, shots)
+		check(shots.size() == def.pellets and st.ammo() == 2 and st.reload_left == 0.0, "the trigger ends that and fires in the same tick, %d left" % st.ammo())
+		check(st.reserve() == def.reserve - 2, "and only what went in is gone from the reserve")
+		run(st, 60)
+		check(st.reload_left == 0.0 and st.ammo() == 2 and shots.size() == def.pellets, "nothing starts again by itself, and it was one shot")
+
+		# From empty: nothing to fire at first, then the gun has to be made ready.
+		st = _holding(id)
+		st.set_ammo(0)
+		shots.clear()
+		run(st, 3)
+		run(st, 1, 0, 0, InputCmd.FIRE, shots)
+		check(st.reload_left > 0.0 and not st.load_fire and st.load_count == def.mag_size, "with nothing in yet the trigger does nothing")
+		run(st, ceili(def.reload_time * WeaponDef.LOAD_REACH * 60.0) + each)
+		check(st.ammo() == 1, "one is in")
+		run(st, 1, 0, 0, InputCmd.FIRE, shots)
+		check(shots.is_empty() and absf(st.reload_left - def.load_close(true)) < 0.001, "from empty the first has to be chambered")
+		ticks = 0
+		while shots.is_empty() and ticks < 120:
+			run(st, 1, 0, 0, 0, shots)
+			ticks += 1
+		check(shots.size() == def.pellets and absf(ticks * DT - def.load_close(true)) < 0.04, "and then it goes off by itself, %.2f s later" % (ticks * DT))
+		check(st.ammo() == 0 and st.reserve() == def.reserve - 1, "one round in, one round out")
+		# Holding the trigger is not pulling it.
+		st = _holding(id)
+		st.set_ammo(1)
+		shots.clear()
+		run(st, 1, 0, 0, InputCmd.FIRE, shots)
+		run(st, ceili((def.shot_interval() + def.reload_time) * 60.0) - 20, 0, 0, InputCmd.FIRE, shots)
+		check(shots.size() == def.pellets and st.ammo() >= def.mag_size - 1, "a trigger still held from the last shot does not break it off")
+
+		# Changing weapons or using the knife keeps what is in.
+		for other: int in [InputCmd.SLOT_B, InputCmd.MELEE]:
+			st = _holding(id)
+			st.set_ammo(0)
+			shots.clear()
+			run(st, 3 + ceili(def.reload_time * WeaponDef.LOAD_REACH * 60.0) + each * 2)
+			var was_in := st.ammo_a
+			run(st, 1, 0, 0, InputCmd.FIRE, shots)
+			run(st, 1, 0, 0, other)
+			run(st, 90, 0, 0, 0, shots)
+			var fired := shots.any(func(ev: ShotEvent) -> bool: return ev.weapon == id)
+			check(was_in == 2 and st.ammo_a == 2 and not fired and not st.load_fire, "%s: both stay in, and the shot is forgotten" % ("another weapon" if other == InputCmd.SLOT_B else "the knife"))
+	check(which.has("Bramble Shotgun"), "the Bramble is one of them %s" % [which])
+
+	# What is seen of it: every round's sound as it is counted, and no jumps.
+	var pump := WeaponDB.get_def(WeaponDB.find("Bramble Shotgun"))
+	var late: Array[String] = []
+	for dry: bool in [true, false]:
+		for n in range(1, pump.mag_size + 1):
+			var st := _holding(pump.id)
+			st.set_ammo(0 if dry else pump.mag_size + 1 - n)
+			st.set_reserve(n)
+			WeaponSim.begin_reload(st, pump)
+			var heard: Array[float] = []
+			for cue: Array in ReloadMotion.cues(pump, dry, st.load_count):
+				if cue[1] == "shell":
+					heard.append(cue[0])
+			var counted: Array[float] = []
+			var had := st.ammo()
+			while st.reload_left > 0.0:
+				var p := WeaponSim.reload_progress(st, pump)
+				run(st, 1)
+				if st.ammo() > had and st.reload_left > 0.0:
+					counted.append(p)
+				had = st.ammo()
+			if counted.size() != n or heard.size() != n:
+				late.append("%d of %d" % [counted.size(), n])
+				continue
+			for i in n:
+				if absf(counted[i] - heard[i]) * pump.reload_span(n, dry) > 0.05:
+					late.append("%d/%d by %.2f s" % [i, n, (counted[i] - heard[i]) * pump.reload_span(n, dry)])
+	check(late.is_empty(), "every round is heard going in as it is counted %s" % [late])
+
+
+## `st` as its owner gets it from the server.
+func _over_the_wire(st: PlayerState) -> PlayerState:
+	var w := StreamPeerBuffer.new()
+	st.write(w)
+	w.seek(0)
+	var got := PlayerState.new()
+	got.read(w)
+	return got
+
+
 func _test_sidearm_reloads() -> void:
 	print("sidearm reloads")
 	var cam := Camera3D.new()

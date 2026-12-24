@@ -35,6 +35,8 @@ extends Resource
 ## with that round still in place leaves the gun holding mag_size + 1.
 @export var chambered := true
 @export var reserve := 120
+## From empty to ready to fire again. A gun loaded round by round is quicker
+## the fewer it needs (see `loads_singly`).
 @export var reload_time := 2.2
 @export var equip_time := 0.45
 
@@ -194,6 +196,14 @@ const MAG_DRUM := 3
 const MAG_CYLINDER := 4
 const MAG_BREAK := 5
 const MAG_BELT := 6
+## Loading round by round, as parts of `reload_time`: the hand goes for the first
+## round, they go in one after the other, and the gun is taken in hand again,
+## with one more part to put a round in the chamber if that was empty.
+const LOAD_REACH := 0.1
+const LOAD_CLOSE := 0.08
+const LOAD_CHAMBER := 0.2
+## How far through its own time a round is in the gun, and counts.
+const LOAD_IN := 0.66
 const EFFECT_BLAST := 0
 const EFFECT_FLASH := 1
 const EFFECT_SMOKE := 2
@@ -237,6 +247,31 @@ func mag_kind() -> int:
 	if mag_style != 0:
 		return mag_style
 	return MAG_TUBE if mag_dims.z > mag_dims.y * 2.0 else MAG_BOX
+
+
+## Loaded by hand, one round at a time. Every round counts from the moment it
+## is in, and pulling the trigger ends the reload there and fires (see WeaponSim).
+## So does every gun with a tube.
+func loads_singly() -> bool:
+	return mag_kind() == MAG_TUBE
+
+
+## The time one round takes to go in, for a gun loaded round by round.
+func load_each() -> float:
+	return reload_time * (1.0 - LOAD_REACH - LOAD_CHAMBER) / mag_size
+
+
+## The end of such a reload, after the last round.
+func load_close(from_empty: bool) -> float:
+	return reload_time * (LOAD_CHAMBER if from_empty else LOAD_CLOSE)
+
+
+## How long a reload takes that puts in `count` rounds. The count only matters
+## to a gun loaded round by round.
+func reload_span(count: int, from_empty: bool) -> float:
+	if not loads_singly():
+		return reload_time
+	return reload_time * LOAD_REACH + load_each() * count + load_close(from_empty)
 
 
 func shot_interval() -> float:

@@ -728,9 +728,12 @@ func _after_tick(cmd: InputCmd) -> void:
 	# Reload sounds follow the same timeline the viewmodel animates to.
 	var handling := sfx.handling_pitch(def)
 	if st.reload_left > 0.0:
-		var p := 1.0 - st.reload_left / def.reload_time
-		var p0 := 1.0 - prev.reload_left / def.reload_time if prev.reload_left > 0.0 else 0.0
-		for cue: Array in ReloadMotion.cues(def, WeaponSim.reload_chambers(st), ReloadMotion.shells_for(def, st)):
+		var p := WeaponSim.reload_progress(st, def)
+		var p0 := 0.0
+		if prev.reload_left > 0.0:
+			# Cut short by the trigger, it is further along all at once.
+			p0 = WeaponSim.reload_progress(prev, def) if prev.load_count == st.load_count else p
+		for cue: Array in ReloadMotion.cues(def, WeaponSim.reload_chambers(st), st.load_count):
 			if p0 < cue[0] and p >= cue[0]:
 				sfx.play(sfx.action_name(def) if cue[1] == "action" else sfx.handling(cue[1], def), cue[2], handling)
 	elif def.action != 0 and st.cooldown > 0.0 and st.ammo() > 0 and st.equip_left <= 0.0:

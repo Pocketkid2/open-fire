@@ -14,7 +14,7 @@ extends RefCounted
 ##   pistol      canted over so that the magazine shows; it drops out by itself;
 ##               the slide, locked back when the gun is empty, is let go at the end
 ##   belt box    feed cover up, box off and on, belt laid across, cover down
-##   tube        shells pushed in one at a time
+##   tube        shells pushed in one at a time, for as many as it takes
 ##   cylinder    swung out, emptied, filled all at once, swung in
 ##   break       hinged open, both shells thrown clear, two more in, shut
 
@@ -40,6 +40,9 @@ const PALM := Vector3(-0.03, -0.03, 0.04)
 const ELBOW_LEFT := Vector3(-0.75, -0.65, 0.3)
 const PALM_SIDE := Vector3(-0.09, -0.02, 0.03)
 
+## A reload that is broken off gets this long to look like it.
+const SETTLE := 0.16
+
 ## Set by pose(): how the gun is held away from its usual place (metres,
 ## radians) and where the free hand is.
 var gun_pos := Vector3.ZERO
@@ -57,6 +60,9 @@ var _part := {} # name -> node
 var _home := {} # name -> its transform at rest
 var _mag := Vector3.ZERO
 var _grab := Vector3.ZERO # where the hand takes hold of the magazine
+var _settle := 0.0
+var _was := PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])
+var _was_fist := Transform3D.IDENTITY
 
 
 ## `rest` and `rest_rot` are where the free hand is when nothing is going on.
@@ -92,9 +98,9 @@ static func cues(def: WeaponDef, chambers: bool, shells: int) -> Array:
 		WeaponDef.MAG_TUBE:
 			var out: Array = []
 			for i in shells:
-				out.append([_shell_at(i, shells, chambers, 0.62), "shell", -5.0, 0.35])
+				out.append([_shell_at(def, i, shells, chambers, 0.62), "shell", -5.0, 0.35])
 			if chambers:
-				out.append([0.86, "action", -3.0, 0.5])
+				out.append([_from_end(def, 0.14, shells, chambers), "action", -3.0, 0.5])
 			return out
 		WeaponDef.MAG_CYLINDER:
 			return [[0.1, "cylinder", -6.0, 0.2], [0.24, "ammo", -7.0, 0.5], [0.6, "shell", -5.0, 0.6], [0.82, "cylinder", -3.0, 0.8]]
@@ -115,22 +121,48 @@ static func cues(def: WeaponDef, chambers: bool, shells: int) -> Array:
 
 
 ## When the bolt or the pump starts to be worked at the end of a reload from empty.
-static func worked_at(def: WeaponDef) -> float:
+static func worked_at(def: WeaponDef, shells := 1) -> float:
+	if def.loads_singly():
+		return _from_end(def, 0.16, shells, true)
 	if def.action != WeaponDef.ACTION_BOLT:
 		return 0.84
 	return clampf(0.99 - Viewmodel.cycle_seconds(def) / def.reload_time, 0.72, 0.84)
 
 
-## Rounds a reload of `def` puts in one at a time. 1 for everything else.
-static func shells_for(def: WeaponDef, st: PlayerState) -> int:
-	if def.mag_kind() != WeaponDef.MAG_TUBE:
-		return 1
-	return clampi(mini(WeaponSim.capacity(st, def) - st.ammo(), st.reserve()), 1, def.mag_size)
-
-
 ## When part `f` (0 to 1) of loading shell `i` of `n` happens.
-static func _shell_at(i: int, n: int, chambers: bool, f: float) -> float:
-	return 0.1 + (i + f) / n * ((0.8 if chambers else 0.92) - 0.1)
+static func _shell_at(def: WeaponDef, i: int, n: int, chambers: bool, f: float) -> float:
+	return (def.reload_time * WeaponDef.LOAD_REACH + (i + f) * def.load_each()) / def.reload_span(n, chambers)
+
+
+## The moment `part` of a full reload before the end of one with `n` shells.
+static func _from_end(def: WeaponDef, part: float, n: int, chambers: bool) -> float:
+	return 1.0 - part * def.reload_time / def.reload_span(n, chambers)
+
+
+## Broken off, or cut short: from where everything is now it eases into what
+## comes next, instead of being there at once.
+func break_off() -> void:
+	_was = PackedVector3Array([gun_pos, gun_rot, hand, hand_rot])
+	_was_fist = fist
+	_settle = SETTLE
+
+
+## How much of that is still to come, 1 to 0.
+func settling() -> float:
+	return smoothstep(0.0, 1.0, _settle / SETTLE)
+
+
+## Goes after pose() or rest(), once a frame.
+func ease_in(delta: float) -> void:
+	if _settle <= 0.0:
+		return
+	_settle -= delta
+	var k := settling()
+	gun_pos = gun_pos.lerp(_was[0], k)
+	gun_rot = gun_rot.lerp(_was[1], k)
+	hand = hand.lerp(_was[2], k)
+	hand_rot = hand_rot.lerp(_was[3], k)
+	fist = fist.interpolate_with(_was_fist, k)
 
 
 ## Everything back where it belongs.
@@ -265,11 +297,15 @@ func _belt(p: float, chambers: bool) -> void:
 		_move("Mag", hand - _grab)
 
 
-func _tube(p: float, chambers: bool, shells: int) -> void:
-	var held := smoothstep(0.0, 0.1, p) * (1.0 - smoothstep(0.82 if chambers else 0.92, 0.9 if chambers else 1.0, p))
+func _tube(done: float, chambers: bool, shells: int) -> void:
+	# In parts of a full reload from here on, which is what a shell takes the
+	# same share of however many there are.
+	var full := _def.reload_span(shells, chambers) / _def.reload_time
+	var p := done * full
+	var last := WeaponDef.LOAD_REACH + shells * _def.load_each() / _def.reload_time
+	var held := smoothstep(0.0, 0.1, p) * (1.0 - smoothstep(last + (0.02 if chambers else 0.0), last + (0.1 if chambers else 0.08), p))
 	gun_rot = _deg(Vector3(11, -8, -42)) * held
 	gun_pos = Vector3(-0.01, -0.005, 0.035) * held
-	var last := _shell_at(shells - 1, shells, chambers, 1.0)
 	var pouch := _mag + Vector3(-0.13, -0.3, 0.16)
 	var low := _mag + Vector3(-0.012, -0.05, 0.035)
 	var turn := _deg(Vector3(52, -26, 0))
@@ -283,8 +319,8 @@ func _tube(p: float, chambers: bool, shells: int) -> void:
 		hand = pouch.lerp(_rest, home)
 		hand_rot = turn.lerp(_rest_rot, home)
 		return
-	var span := _shell_at(1, shells, chambers, 0.0) - _shell_at(0, shells, chambers, 0.0)
-	var u := fmod(p - 0.1, span) / span
+	var span := _def.load_each() / _def.reload_time
+	var u := fmod(p - WeaponDef.LOAD_REACH, span) / span
 	hand = track(u, [0.0, pouch, 0.12, pouch, 0.44, low, 0.62, low + Vector3(0.0, 0.022, -0.02), 0.74, low + Vector3(0.0, 0.026, -0.05), 0.82, low, 1.0, pouch])
 	hand_rot = turn
 	_show("Mag", u > 0.06 and u < 0.74)

@@ -93,6 +93,9 @@ var _throw_spot := Vector3.ZERO
 var _throw_next := 0 ## not before this tick
 var _throw_had := 0 ## grenades it had before the one it is throwing, 0 when it is not
 
+## With this many rounds in, a gun loaded one by one is worth firing again.
+const ENOUGH_IN := 2
+
 ## How a bot works the trigger. It goes by the kind of weapon in its hands.
 const FIRE_HOLD := 0 ## assault rifles: the trigger stays down while the sights are on
 const FIRE_SHORT_BURSTS := 1 ## SMGs: a few rounds, a breath, a few more
@@ -424,7 +427,7 @@ func think(tick: int) -> InputCmd:
 			if melee:
 				if dist < def.reach + 0.3 and off < def.swing_across():
 					buttons |= InputCmd.FIRE
-			elif not closing and off < tolerance and steady and st.reload_left <= 0.0:
+			elif not closing and off < tolerance and steady and (st.reload_left <= 0.0 or (def.loads_singly() and st.ammo() >= ENOUGH_IN)):
 				if pull_trigger(tick, def, dist):
 					buttons |= InputCmd.FIRE
 					_aim_afresh()

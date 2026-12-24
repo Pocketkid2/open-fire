@@ -275,7 +275,10 @@ func _weapon_pose(weapon: int, mods: int, opts: Dictionary) -> void:
 		st.crouch_t = 2.0
 	var def := st.def()
 	if opts.has("reload"):
-		st.reload_left = def.reload_time * (1.0 - float(opts["reload"]))
+		if opts.has("empty"):
+			st.set_ammo(0)
+		WeaponSim.begin_reload(st, def)
+		st.reload_left *= 1.0 - float(opts["reload"])
 	if opts.has("empty"):
 		st.set_ammo(0)
 	if opts.has("vault"):
