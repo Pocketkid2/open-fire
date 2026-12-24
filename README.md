@@ -225,9 +225,10 @@ column here is what is left after one player hit in the middle of the chest.
 
 The assault and marksman rifles can carry a **grenade launcher** or a **shotgun**
 under the barrel. It costs them two magazines' worth of spare rounds, or one with a
-drum. The launcher has two grenades, which go off on whatever they hit; the marks
-under the crosshair are for 25, 50 and 75 m. The shotgun has four shells, one in the
-chamber and three to load by hand.
+drum; the rest is rounded to full magazines, and at least one is left. The launcher
+has two grenades, which go off on whatever they hit; the marks under the crosshair
+are for 25, 50 and 75 m. The shotgun has four shells, one in the chamber and three
+to load by hand.
 
 The **Bullfrog Launcher** is a gun of its own and breaks open for one 40 mm grenade
 at a time. As a primary it comes with twelve, as a sidearm with five. Aim it and a
@@ -333,7 +334,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.53.1-2791a05f`: the version, then a fingerprint of the scripts,
+it starts (`0.53.2-2791a05f`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message that names both and says which is older. To fix it,
 run `git pull` and `godot --headless --path . --import` on both machines, and

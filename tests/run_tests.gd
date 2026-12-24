@@ -4038,7 +4038,7 @@ func _test_under() -> void:
 			if not rifle:
 				continue
 			var fitted := WeaponDB.get_def(def.id, WeaponDB.with_mod(0, att.slot, att.index))
-			if fitted.mag_size != def.mag_size or fitted.reserve != def.reserve - def.mag_size * 2 or fitted.reserve <= 0:
+			if fitted.mag_size != def.mag_size or fitted.reserve != def.reserve - def.mag_size * 2 or fitted.reserve < def.mag_size:
 				wrong.append("%s carries %d + %d" % [def.display_name, fitted.mag_size, fitted.reserve])
 			for mag: AttachmentDef in WeaponDB.attachments[AttachmentDef.SLOT_MAGAZINE]:
 				if mag == null or not WeaponDB.fits(def, mag):
@@ -4046,7 +4046,9 @@ func _test_under() -> void:
 				var alone := WeaponDB.get_def(def.id, WeaponDB.with_mod(0, mag.slot, mag.index))
 				var both := WeaponDB.get_def(def.id, WeaponDB.with_mod(alone.mods, att.slot, att.index))
 				var fewer := alone.mag_size * (1 if mag.display_name == "Drum Magazine" else 2)
-				if both.mag_size != alone.mag_size or alone.reserve != def.reserve or both.reserve != def.reserve - fewer or both.reserve <= 0:
+				var off := absi(both.reserve - (def.reserve - fewer)) * 2
+				var full := both.reserve % alone.mag_size == 0 and both.reserve >= alone.mag_size and both.reserve <= def.reserve
+				if both.mag_size != alone.mag_size or alone.reserve != def.reserve or not full or (off > alone.mag_size and both.reserve != alone.mag_size):
 					wrong.append("%s with a %s carries %d + %d" % [def.display_name, mag.display_name, both.mag_size, both.reserve])
 			if fitted.under == null or fitted.under.mag_size != 1 or fitted.under.reserve != (1 if att == launcher else 3):
 				wrong.append("%s has the wrong number of rounds under it" % def.display_name)
@@ -4056,10 +4058,15 @@ func _test_under() -> void:
 			if under == null or under.position.z < muzzle.position.z or under.position.y > muzzle.position.y - 0.03:
 				wrong.append("%s: it is not under the barrel" % def.display_name)
 			gun.free()
-	check(wrong.is_empty(), "they fit assault and marksman rifles, for two magazines' worth of spare rounds, or one drum's, and come with two grenades or four shells %s" % [wrong])
+	check(wrong.is_empty(), "they fit assault and marksman rifles, for two magazines' worth of spare rounds, or one drum's, to the nearest full one, and come with two grenades or four shells %s" % [wrong])
 	check(WeaponDB.primaries.all(func(id: int) -> bool: return WeaponDB.get_def(id).slot_type == 0) and not WeaponDB.sidearms.has(launcher.gun.id) and not WeaponDB.grenades.has(launcher.gun.id), "and cannot be chosen as a gun of their own")
 	var heron := WeaponDB.find("Heron Battle Rifle")
 	check(WeaponDB.get_def(heron).reserve == 80 and WeaponDB.get_def(heron, WeaponDB.with_mod(0, shotgun.slot, shotgun.index)).reserve == 40, "the Heron has 80 spare rounds, and 40 with something under it")
+	var spare := {}
+	for mag: AttachmentDef in WeaponDB.attachments[AttachmentDef.SLOT_MAGAZINE]:
+		if mag != null:
+			spare[mag.display_name.get_slice(" ", 0)] = WeaponDB.get_def(WeaponDB.find("Rook Rifle"), WeaponDB.with_mod(WeaponDB.with_mod(0, mag.slot, mag.index), launcher.slot, launcher.index)).reserve
+	check(spare == {"Extended": 40, "Light": 60, "Drum": 60}, "a Rook with a launcher keeps one long magazine or drum, or three short magazines %s" % [spare])
 	var bots := RandomNumberGenerator.new()
 	bots.seed = 5
 	var armed := 0

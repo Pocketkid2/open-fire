@@ -42,7 +42,7 @@ static var attachments: Array = [[null], [null], [null], [null], [null]]
 const MAGAZINE_DRUM := 2 ## AttachmentDef.shape
 ## A second gun under the first costs spare rounds: as many as go in this many of
 ## the magazines that are fitted. Two drums would be all there are, so with one of
-## those it costs one.
+## those it costs one. What is left is rounded to full magazines, one at the least.
 const UNDER_COSTS := 2
 const UNDER_COSTS_DRUM := 1
 
@@ -308,7 +308,8 @@ static func _build(base: WeaponDef, mods: int) -> WeaponDef:
 						d.mag_dims.y = minf(d.mag_dims.y * 1.32, maxf(d.mag_dims.y, 0.3)) if att.shape == 1 else d.mag_dims.y * 0.74
 	if d.grip != null and d.grip.gun != null:
 		var drum := d.magazine != null and d.magazine.shape == MAGAZINE_DRUM
-		d.reserve = maxi(d.reserve - d.mag_size * (UNDER_COSTS_DRUM if drum else UNDER_COSTS), 0)
+		var left := d.reserve - d.mag_size * (UNDER_COSTS_DRUM if drum else UNDER_COSTS)
+		d.reserve = maxi(roundi(float(left) / d.mag_size), 1) * d.mag_size
 		d.under = _hung_under(d, d.grip.gun)
 	return d
 
