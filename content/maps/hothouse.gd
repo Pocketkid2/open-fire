@@ -108,6 +108,20 @@ func build() -> void:
 	hotspot(Vector3(-28, -0.4, -33)) # the lily pool
 	hotspot(Vector3(-7, UPSTAIRS, -35)) # the belvedere
 
+	point_spot(Vector3(-38, -0.4, -30)) # the lily pool
+	point_spot(Vector3(-20, 0, 28)) # the hedge garden
+	point_spot(Vector3(-34, 1.2, 16)) # the hill in the desert house
+	point_spot(Vector3(-34, GULLY, -14)) # the gully
+	point_spot(Vector3(-20, 0, 0)) # the avenue
+	point_spot(Vector3(-12, 0, 18)) # beside the palm house
+	point_spot(Vector3(0, 0, -20))
+	point_spot(Vector3(0, 0, 28)) # the lawn
+	point_spot(Vector3(0, 0, 8)) # inside the palm house
+	point_spot(Vector3(-6, TUNNEL, -2)) # the boiler room
+	hill_spot(Vector3(0, 0, 4))
+	hill_spot(Vector3(0, TUNNEL, 4))
+	hill_spot(Vector3(0, CROWN, 3))
+
 
 # ------------------------------------------------------------------ the ground
 

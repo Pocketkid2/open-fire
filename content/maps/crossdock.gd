@@ -36,6 +36,15 @@ func build() -> void:
 	hotspot(Vector3(-13, 0, 13))
 	hotspot(Vector3(-6, 0, 27))
 
+	point_spot(Vector3(-16, 0, -16))
+	point_spot(Vector3(-16, 0, 22))
+	point_spot(Vector3(-24, 3.5, 22)) # upstairs in the office
+	point_spot(Vector3(-12, 0.8, 2)) # the dock
+	point_spot(Vector3(0, 1.2, 2))
+	point_spot(Vector3(-4, 0, 26))
+	point_spot(Vector3(0, 0, -10))
+	hill_spot(Vector3(0, 1.2, 2))
+
 
 func _base() -> void:
 	# A wall shields each spawn; players leave through the middle or round either end.

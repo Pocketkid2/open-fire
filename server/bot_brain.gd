@@ -29,6 +29,10 @@ const FORGET_TICKS := 45
 ## takes, and given up only after this many ticks. A hunt is aimed afresh every
 ## few seconds, since whoever is hunted moves.
 const TRIP_TICKS := 2400
+## With points or a hill to fight over, how often it goes for one of those when
+## it has nowhere to be, and how often after somebody it has lost sight of.
+const FOR_THE_POINTS := 0.85
+const AFTER_SOMEBODY := 0.2
 
 ## 0 = easy, 1 = hard.
 var skill := 0.5
@@ -858,7 +862,11 @@ func _pick_goal(tick: int) -> void:
 	var goal := me.state.pos
 	var trip := false
 	var r := rng.randf()
-	if _has_last_seen and r < 0.45:
+	var place := _place_to_take()
+	if place != null:
+		goal = _within(place)
+		trip = true
+	elif _has_last_seen and r < 0.45:
 		goal = _last_seen
 		_has_last_seen = false
 	elif r < 0.85 and not map.hotspots.is_empty():
@@ -880,6 +888,35 @@ func _pick_goal(tick: int) -> void:
 	_path_i = 1
 	_has_goal = _path.size() >= 2
 	_repath_tick = tick + (30 if not _has_goal else TRIP_TICKS if trip else rng.randi_range(240, 420))
+
+
+## Which point to go for, or the hill, or null for something else to do. It
+## stays in one until its team has it, and otherwise goes for what the other team
+## has or is getting, and for one close by rather than one far off.
+func _place_to_take() -> Objective:
+	if server.objectives.is_empty() or rng.randf() > FOR_THE_POINTS or _has_last_seen and rng.randf() < AFTER_SOMEBODY:
+		return null
+	var best: Objective = null
+	var most := 0.0
+	for o in server.objectives:
+		var ours := o.owner == me.team and absf(o.hold) >= 1.0 and not o.contested()
+		if not ours and o.has(me.state.pos):
+			return o
+		var wish := rng.randf() * (0.3 if ours else 1.0) / (20.0 + o.pos.distance_to(me.state.pos))
+		if wish > most:
+			most = wish
+			best = o
+	return best
+
+
+## Somewhere to stand in it.
+func _within(o: Objective) -> Vector3:
+	for i in 5:
+		var out := Vector2.from_angle(rng.randf() * TAU) * o.radius * 0.8 * sqrt(rng.randf())
+		var at := server.map.closest_nav_point(o.pos + Vector3(out.x, 0.3, out.y))
+		if o.has(at):
+			return at
+	return o.pos
 
 
 ## Which way to push on the ladder in hand: into the rungs to go up, away from

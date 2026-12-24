@@ -34,6 +34,7 @@ static var bots := 10
 static var bot_skill := 0.5
 static var damage := 1.0 ## quick play's GameServer.damage_mult
 static var map := "" ## the map quick play starts on, one of MapDB.ballot(), or "" for any
+static var mode := "" ## and the mode, one of GameMode.NAMES, or "" for any
 static var _loaded := false
 
 
@@ -78,6 +79,9 @@ static func load_settings() -> void:
 	map = str(cfg.get_value("quickplay", "map", map))
 	if not MapDB.ballot().has(map):
 		map = ""
+	mode = str(cfg.get_value("quickplay", "mode", mode))
+	if not GameMode.NAMES.has(mode):
+		mode = ""
 
 
 static func save_settings() -> void:
@@ -114,6 +118,7 @@ static func save_settings() -> void:
 	cfg.set_value("quickplay", "bot_skill", bot_skill)
 	cfg.set_value("quickplay", "damage", damage)
 	cfg.set_value("quickplay", "map", map)
+	cfg.set_value("quickplay", "mode", mode)
 	cfg.save(PATH)
 
 

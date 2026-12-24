@@ -236,12 +236,22 @@ Bots need no asking, and
 neither does the start of a round, except for players who have not been in the
 field since they joined.
 
+### Points and the hill
+
+Which of the map's places are fought over is drawn by the server at the start of
+a round (`MapBase.point_draws`, `hill_spots`) and sent as numbers in the map's
+own lists, with the mode and the score that ends the round (`S_ROUND`, and the
+welcome). From then on only the server steps them (`Objective.step`, once a tick
+after everybody has moved); every snapshot carries two bytes for each: who has
+it, how many of each team are inside, and how far it is on its way. Clients draw
+that and predict none of it.
+
 ### Changing the map
 
-A vote (`C_VOTE`) is a place in `MapDB.ballot()`, which is the same on both
-sides because the build is. The server keeps one per player, throws away
-anything that is not on the list, and sends the count to everybody, at most ten
-times a second (`S_VOTES`). It counts when the scoreboard has been up for its
+A vote (`C_VOTE`) is for a map, as a place in `MapDB.ballot()`, or for a mode.
+Both lists are the same on both sides because the build is. The server keeps one
+of each per player, throws away anything that is not on the list, and sends the
+count to everybody, at most ten times a second (`S_VOTES`). It counts when the scoreboard has been up for its
 eight seconds. Which team gets which end is drawn at random for every round. If
 the map and the ends both stay, the next round starts at once. If not, the
 server swaps them, says what comes next (`S_MAP`) and waits `MAP_LOAD_SECONDS`
@@ -264,7 +274,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.42.0-3fa91c07`: the project version followed by a fingerprint of every
+`0.43.0-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu, and the
@@ -286,8 +296,8 @@ Every packet starts with a type byte (`shared/net/protocol.gd`).
 - **Input** (client to server, unreliable, 60/s): newest command number, a
   count, then that many 17-byte commands.
 - **Snapshot** (server to client, unreliable, 30/s): tick, last command
-  processed, round phase, scores, time left, your own full state (155 bytes),
-  then 30 bytes for each other player.
+  processed, round phase, scores, time left, 2 bytes for each point or the hill,
+  your own full state (155 bytes), then 30 bytes for each other player.
 - **Events** (reliable): shots, hits, hurt, deaths (with the ammunition left
   behind), ammunition taken, grenades thrown, sticking
   and going off, being blinded, points awarded,

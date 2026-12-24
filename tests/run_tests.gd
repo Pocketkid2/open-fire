@@ -102,6 +102,8 @@ func _run() -> void:
 	_test_serialization()
 	_test_navigation()
 	await _test_penetration()
+	_test_objectives()
+	await _test_objective_rounds()
 	await _test_map_vote()
 	_test_ends()
 	await _test_maps()
@@ -1900,6 +1902,186 @@ func _test_grenade_effects() -> void:
 	srv.queue_free()
 
 
+## Points and the hill by themselves: how one is taken, held, disputed and paid
+## for, and how it goes over the wire.
+func _test_objectives() -> void:
+	print("objectives")
+	var draw := RandomNumberGenerator.new()
+	draw.seed = 5
+	var drawn := {}
+	for i in 90:
+		drawn[GameMode.pick("", draw)] = true
+	check(drawn.size() == 3 and GameMode.pick("Hill", draw) == GameMode.HILL and GameMode.pick("point", draw) == GameMode.POINT, "a server not told which mode starts in any of the three, and one that is starts in that")
+	var ticks := func(o: Objective, orange: int, blue: int, until: int, most := 2000) -> int:
+		o.inside = PackedInt32Array([orange, blue])
+		for i in most:
+			if o.step(DT) == until:
+				return i + 1
+		return -1
+	var o := Objective.new()
+	var alone: int = ticks.call(o, 1, 0, Objective.TAKEN)
+	check(absi(alone - roundi(Objective.POINT_SECONDS / DT)) <= 1 and o.owner == 0, "one player takes a free point in %.1f s" % (alone * DT))
+	var lost: int = ticks.call(o, 0, 1, Objective.LOST)
+	check(absi(lost - alone) <= 1 and o.owner == Objective.NOBODY, "the other team first has to clear it, which takes as long again")
+	var taken: int = ticks.call(o, 0, 1, Objective.TAKEN)
+	check(absi(taken - alone) <= 1 and o.owner == 1, "and then takes it")
+	var many: Array = [1, 2, 3, 8].map(func(n: int) -> int: return ticks.call(Objective.new(), n, 0, Objective.TAKEN))
+	check(many[0] > many[1] and many[1] > many[2] and many[2] == many[3] and absi(many[2] - alone / 2) <= 1, "more of them are faster, up to three (%s ticks)" % ", ".join(many.map(func(n: int) -> String: return str(n))))
+	o = Objective.new()
+	ticks.call(o, 1, 0, -1, 150)
+	var half := o.hold
+	ticks.call(o, 3, 1, -1, 300)
+	check(half < -0.4 and o.hold == half and o.contested(), "with both teams in it nothing moves")
+	ticks.call(o, 0, 0, -1, 150)
+	var less := o.hold
+	ticks.call(o, 0, 0, -1, 600)
+	check(less > half and less < 0.0 and o.hold == 0.0 and o.owner == Objective.NOBODY, "left alone, what somebody had got of it goes back slowly")
+	ticks.call(o, 1, 0, Objective.TAKEN)
+	ticks.call(o, 0, 1, -1, 120)
+	var dented := o.hold
+	ticks.call(o, 0, 0, -1, 600)
+	check(dented > -0.7 and o.hold == -1.0 and o.owner == 0, "and to whoever has it")
+	var paid := func(o2: Objective, seconds: float) -> int:
+		var sum := 0
+		for i in roundi(seconds / DT):
+			sum += o2.pay(DT)
+		return sum
+	o.inside = PackedInt32Array([0, 0])
+	check(paid.call(o, 60.0) == 30, "a point pays its owner 30 a minute, with nobody in it too")
+	o.inside = PackedInt32Array([1, 2])
+	check(paid.call(o, 60.0) == 0, "and nothing while the other team disputes it")
+	o.owner = Objective.NOBODY
+	o.inside = PackedInt32Array([1, 0])
+	check(paid.call(o, 60.0) == 0, "nobody's pays nobody")
+	var h := Objective.new()
+	h.hill = true
+	h.radius = Objective.HILL_RADIUS
+	ticks.call(h, 0, 1, Objective.TAKEN)
+	check(paid.call(h, 60.0) == 60, "the hill pays 60 a minute")
+	o.pos = Vector3(10, 2, 0)
+	check(o.has(Vector3(14.4, 2, 0)) and not o.has(Vector3(14.6, 2, 0)), "a point reaches %.1f m out" % o.radius)
+	check(o.has(Vector3(10, 3.5, 0)) and not o.has(Vector3(10, 6, 0)) and not o.has(Vector3(10, -1, 0)), "and up to somebody on a crate, but not to the floor above or below")
+	check(h.radius > o.radius * 1.5, "the hill is larger")
+	# On the wire.
+	var same := true
+	for owner: int in [-1, 0, 1]:
+		for hold: float in [-1.0, -0.37, 0.0, 0.5, 1.0]:
+			for inside: Array in [[0, 0], [1, 0], [2, 3], [7, 20]]:
+				var out := Objective.new()
+				out.owner = owner
+				out.hold = hold
+				out.inside = PackedInt32Array(inside)
+				var w := StreamPeerBuffer.new()
+				out.write(w)
+				same = same and w.data_array.size() == 2
+				w.seek(0)
+				var back := Objective.new()
+				var news := back.read(w)
+				same = same and back.owner == owner and near(back.hold, hold, 0.006) and back.contested() == out.contested() and back.alone() == out.alone() and news == (owner != -1)
+	check(same, "it goes over the wire in two bytes")
+	# What the player reads.
+	o = Objective.new()
+	o.letter = "B"
+	var says: Array[String] = []
+	for step: Array in [[-1, 0.0, 1, 0], [0, -1.0, 1, 0], [0, -0.5, 1, 0], [1, 0.8, 1, 0], [0, -1.0, 1, 1]]:
+		o.owner = step[0]
+		o.hold = step[1]
+		o.inside = PackedInt32Array([step[2], step[3]])
+		says.append(ObjectiveBar.say(o, 0))
+	check(says == (["TAKING POINT B", "POINT B IS YOURS", "SECURING POINT B", "CLEARING POINT B", "POINT B IS CONTESTED"] as Array[String]), "the line under the scores says what is going on (%s)" % ", ".join(says))
+
+
+## Whole rounds of Point and Hill on a server.
+func _test_objective_rounds() -> void:
+	print("objective rounds")
+	var srv := GameServer.new()
+	srv.port = 27938
+	srv.map_name = "crossdock"
+	srv.mode = GameMode.POINT
+	srv.fill = 0
+	root.add_child(srv)
+	srv.set_physics_process(false)
+	var letters := srv.objectives.map(func(o: Objective) -> String: return o.letter)
+	check(srv.mode == GameMode.POINT and letters == ["A", "B", "C"], "a round of Point has three (%s)" % ", ".join(letters))
+	var a := srv._add_player("A", true, 0)
+	var b := srv._add_player("B", true, 0)
+	var put := func(p: ServerPlayer, pos: Vector3) -> void:
+		PlayerSim.spawn(p.state, pos, 0.0, WeaponDB.primaries[0], WeaponDB.sidearms[0])
+	var go := func(seconds: float) -> void:
+		for i in roundi(seconds / DT):
+			srv._step_objectives()
+	var home := {}
+	for p: ServerPlayer in [a, b]:
+		home[p] = srv.map.spawns_of(p.team)[0][0]
+		put.call(p, home[p])
+	var first := srv.objectives[0]
+	put.call(a, first.pos)
+	go.call(Objective.POINT_SECONDS + 0.1)
+	check(first.owner == a.team and a.score == GameServer.TAKEN_POINTS and srv.total_taken == 1, "whoever stands in one takes it, for %d points" % a.score)
+	put.call(a, home[a])
+	go.call(20.0)
+	check(near(srv.scores[a.team], 10.0, 1.0) and srv.scores[b.team] == 0, "then the team scores for as long as it has it (%d in 20 s)" % srv.scores[a.team])
+	put.call(a, first.pos)
+	put.call(b, first.pos + Vector3(1, 0, 0))
+	var had := srv.scores[a.team]
+	go.call(10.0)
+	check(srv.scores[a.team] == had and first.contested(), "but not while an enemy is in it")
+	b.state.alive = false
+	go.call(4.0)
+	check(srv.scores[a.team] == had + 2 and not first.contested(), "a dead one does not count")
+	put.call(b, home[b])
+	had = srv.scores[a.team]
+	srv._kill(b, a, WeaponDB.primaries[0], false, 10.0)
+	check(srv.scores[a.team] == had and a.kills == 1 and a.score > GameServer.TAKEN_POINTS, "a kill scores for the player and not for the team")
+	srv.limits[GameMode.POINT] = had + 1
+	srv.scores[a.team] = had + 1
+	srv._physics_process(DT)
+	check(srv.phase == Protocol.PHASE_INTERMISSION, "the round ends at the limit of its mode")
+	# Votes for the mode, next to those for the map.
+	var c := srv._add_player("C", false, 911)
+	var d := srv._add_player("D", false, 912)
+	srv._on_vote(c, GameMode.HILL, Protocol.VOTE_MODE)
+	srv._on_vote(c, 3, Protocol.VOTE_MAP)
+	srv._on_vote(d, 3, Protocol.VOTE_MODE)
+	srv._on_vote(d, 0, 2)
+	check(srv.mode_votes() == PackedInt32Array([0, 0, 1]) and srv.map_votes()[3] == 1 and d.mode_vote == -1 and d.map_vote == -1, "a player votes for a mode and for a map, and anything else is ignored")
+	srv._on_vote(c, Protocol.NO_VOTE, Protocol.VOTE_MODE)
+	check(srv.mode_votes() == PackedInt32Array([0, 0, 0]) and srv.map_votes()[3] == 1, "each can be taken back without the other")
+	var places := {}
+	var hills := {}
+	for i in 40:
+		srv.next_mode = GameMode.POINT if i % 2 == 0 else GameMode.HILL
+		srv._start_round()
+		if srv.mode == GameMode.POINT:
+			places[srv.picks] = true
+		elif srv.objectives.size() == 1 and srv.objectives[0].letter == "H" and srv.objectives[0].radius == Objective.HILL_RADIUS:
+			hills[srv.picks[0]] = true
+	check(places.size() >= 8 and hills.size() == srv.map.hill_spots.size(), "every round draws its places afresh (%d different in 20 rounds of Point, %d in 20 of Hill)" % [places.size(), hills.size()])
+	check(srv.objectives[0].owner == Objective.NOBODY and srv.scores == ([0, 0] as Array[int]), "and they are nobody's again")
+	srv.map.hill_spots.clear()
+	srv._start_round()
+	check(srv.mode == GameMode.DEATHMATCH and srv.objectives.is_empty(), "a map without a place for the hill plays a deathmatch")
+	srv._kill(b, a, WeaponDB.primaries[0], false, 10.0)
+	check(srv.scores[a.team] == 1, "where kills do score")
+	srv.queue_free()
+	await physics_frame
+
+	# --- bots play for them
+	srv = GameServer.new()
+	srv.port = 27939
+	srv.map_name = "crossdock"
+	srv.mode = GameMode.POINT
+	srv.fill = 8
+	srv.hibernates = false
+	root.add_child(srv)
+	srv.set_physics_process(false)
+	for i in 60 * 75:
+		srv._physics_process(DT)
+	check(srv.total_taken >= 2 and srv.scores[0] + srv.scores[1] > 5, "bots go for them (%d taken in 75 s, %d to %d)" % [srv.total_taken, srv.scores[0], srv.scores[1]])
+	srv.queue_free()
+	await physics_frame
+
+
 ## Voting on the next map: how votes are counted, what the server does with the
 ## result, and a real client going along with it.
 func _test_map_vote() -> void:
@@ -1922,7 +2104,7 @@ func _test_map_vote() -> void:
 	var draw := func(votes: Array, times := 400) -> Dictionary:
 		var out := {}
 		for i in times:
-			var got := GameServer.pick_map(PackedInt32Array(votes), rng)
+			var got := GameServer.draw_winner(PackedInt32Array(votes), rng)
 			out[got] = out.get(got, 0) + 1
 		return out
 	check(draw.call([1, 3, 2, 0]).keys() == [1], "the map with the most votes is next")
@@ -2038,6 +2220,7 @@ func _test_map_vote() -> void:
 	var host := GameServer.new()
 	host.port = 27937
 	host.map_name = "crossdock"
+	host.mode = GameMode.POINT
 	host.fill = 4
 	here.add_child(host)
 	var there := SubViewport.new()
@@ -2056,16 +2239,24 @@ func _test_map_vote() -> void:
 	guest.ask_spawn()
 	var joined: bool = let_in and await wait.call(func() -> bool: return guest.state.alive and guest.votes.size() == ballot.size())
 	check(joined and guest.map_name == "crossdock" and guest.my_vote == -1, "a client joins and is told how the vote stands")
+	check(guest.mode == GameMode.POINT and guest.limit == GameMode.LIMITS[GameMode.POINT] and guest.objectives.size() == 3 and range(3).all(func(i: int) -> bool: return guest.objectives[i].pos == host.objectives[i].pos),
+			"and what the round is about, and where")
+	host.objectives[1].owner = 1
+	host.objectives[1].hold = 1.0
+	var heard: bool = await wait.call(func() -> bool: return guest.objectives[1].owner == 1 and guest.objectives[1].hold == 1.0)
+	check(heard and guest.objectives[0].owner == Objective.NOBODY, "it hears when one changes hands")
 	guest.vote_map(vesp)
-	var counted: bool = await wait.call(func() -> bool: return guest.votes[vesp] == 1)
-	check(counted and guest.my_vote == vesp, "its vote is counted and it hears so")
+	guest.vote_mode(GameMode.HILL)
+	var counted: bool = await wait.call(func() -> bool: return guest.votes[vesp] == 1 and guest.mode_votes == PackedInt32Array([0, 0, 1]))
+	check(counted and guest.my_vote == vesp and guest.my_mode_vote == GameMode.HILL, "its votes for a map and for a mode are counted and it hears so")
 	host._end_round()
 	host.phase_end_tick = host.tick + 20
 	var moved: bool = await wait.call(func() -> bool: return guest.map_name == "vespers")
 	check(moved and guest.map.display_name == "Vespers", "when the round is over it loads the map that won")
-	var wiped: bool = await wait.call(func() -> bool: return guest.my_vote == -1 and guest.votes[vesp] == 0)
+	var wiped: bool = await wait.call(func() -> bool: return guest.my_vote == -1 and guest.votes[vesp] == 0 and guest.my_mode_vote == -1 and guest.mode_votes[GameMode.HILL] == 0)
 	check(wiped, "and can vote on the one after")
 	var playing: bool = await wait.call(func() -> bool: return guest.phase == Protocol.PHASE_PLAYING and guest.state.alive and guest.state.pos.distance_to(host.players[guest.my_pid].state.pos) < 0.5)
+	check(guest.mode == GameMode.HILL and guest.objectives.size() == 1 and guest.objectives[0].hill and guest.objectives[0].pos == host.objectives[0].pos, "the round there is of the mode that won")
 	var wrong := guest.stat_corrections
 	Input.action_press("move_forward")
 	for i in 90:
@@ -4067,6 +4258,18 @@ func _test_map_cards() -> void:
 	hud.map_voted.connect(func(choice: int) -> void: got.append(choice))
 	hud.map_vote.cards[5].pressed.emit()
 	check(got == [5], "pressing a card votes for its map")
+	hud.map_vote.refresh_modes(PackedInt32Array([0, 1, 2]), GameMode.HILL, GameMode.POINT)
+	for i in 3:
+		await process_frame
+	var shown := func(i: int) -> Array: return hud.map_vote._mode_marks[i].map(func(l: Label) -> bool: return l.visible)
+	check(shown.call(0) == [false, false, false] and shown.call(1) == [true, false, true] and shown.call(2) == [true, true, false] and hud.map_vote.modes[2].button_pressed, "over them is each mode, with its votes, yours, and the one being played")
+	var fits := hud.map_vote.modes.all(func(m: Button) -> bool:
+		return m.find_children("*", "Label", true, false).all(func(l: Label) -> bool: return m.get_global_rect().grow(1.0).encloses(l.get_global_rect())))
+	check(fits, "and what it is about")
+	got.clear()
+	hud.mode_voted.connect(func(choice: int) -> void: got.append(choice))
+	hud.map_vote.modes[1].pressed.emit()
+	check(got == [GameMode.POINT], "pressing one votes for it")
 	view.queue_free()
 	await process_frame
 
@@ -5772,6 +5975,7 @@ func _test_maps() -> void:
 				print("          ", h)
 		check(unreachable == 0, "%s: every hotspot can be walked to (%d of %d cannot)" % [map_name, unreachable, map.hotspots.size()])
 		_check_routes(map_name, map)
+		_check_places(map_name, map)
 		if map is KitMap:
 			_check_doorways(map_name, map)
 		if blocks:
@@ -5810,6 +6014,67 @@ func _check_routes(map_name: String, map: MapBase) -> void:
 					off += 1
 	check(short == 0, "%s: from each of %d places one can walk to all the others (%d ways stop short)" % [map_name, places.size(), short])
 	check(off * 200 <= points, "%s: the ways lie on the floor (%d of %d corners do not)" % [map_name, off, points])
+
+
+## The places for points A, B and C and for the hill: each on open floor that
+## can be walked to, with room in it, and about as far from one base as from the
+## other in every round.
+func _check_places(map_name: String, map: MapBase) -> void:
+	var space := map.get_world_3d().direct_space_state
+	var ball := SphereShape3D.new()
+	ball.radius = 0.2
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = ball
+	query.collision_mask = MoveProbe.WORLD_MASK
+	var bases: Array[Vector3] = []
+	for side: Array in map.spawns:
+		var sum := Vector3.ZERO
+		for sp: Array in side:
+			sum += sp[0]
+		bases.append(map.closest_nav_point(sum / side.size()))
+	var bad: Array[String] = []
+	var ways: Array = []
+	for hill: bool in [false, true]:
+		var mode := GameMode.HILL if hill else GameMode.POINT
+		var spots := map.hill_spots if hill else map.point_spots
+		for i in spots.size():
+			var o := Objective.lay_out(mode, map, PackedInt32Array([i]))[0]
+			var name := "%s %s" % ["hill" if hill else "point", o.pos]
+			var under := space.intersect_ray(PhysicsRayQueryParameters3D.create(o.pos + Vector3.UP * 0.3, o.pos + Vector3.DOWN, MoveProbe.WORLD_MASK))
+			if under.is_empty() or absf(under.position.y - o.pos.y) > 0.15:
+				bad.append(name + " is not on the floor")
+			query.transform.origin = o.pos + Vector3.UP * 0.35
+			if not space.intersect_shape(query, 1).is_empty():
+				bad.append(name + " has its flare in something")
+			var room := 0
+			for x in range(-ceili(o.radius), ceili(o.radius) + 1):
+				for z in range(-ceili(o.radius), ceili(o.radius) + 1):
+					var at := o.pos + Vector3(x, 0.3, z)
+					var walk := map.closest_nav_point(at)
+					if o.has(o.pos + Vector3(x, 0.0, z)) and Vector2(walk.x - at.x, walk.z - at.z).length() < 0.45 and o.has(walk):
+						room += 1
+			if room < (70 if hill else 35):
+				bad.append("%s has only %d m2" % [name, room])
+			var way := [0.0, 0.0]
+			for end in 2:
+				var path := map.find_path(bases[end], map.closest_nav_point(o.pos))
+				if path.is_empty() or path[-1].distance_to(o.pos) > 1.5:
+					bad.append(name + " cannot be walked to")
+				for j in range(1, path.size()):
+					way[end] += path[j - 1].distance_to(path[j])
+			if not hill:
+				ways.append(way)
+	check(bad.is_empty(), "%s: %d places for points and %d for the hill, all on open floor%s" % [map_name, map.point_spots.size(), map.hill_spots.size(), "" if bad.is_empty() else " (%s)" % ", ".join(bad)])
+	var worst := 0.0
+	var used := {}
+	for picks in map.point_draws():
+		var sum := [0.0, 0.0]
+		for i in picks:
+			used[i] = true
+			for end in 2:
+				sum[end] += ways[i][end]
+		worst = maxf(worst, absf(sum[0] - sum[1]) / (sum[0] + sum[1]))
+	check(used.size() == map.point_spots.size() and worst < 0.25, "%s: %d ways to choose three of them, none much closer to one base (%.0f %% at worst)" % [map_name, map.point_draws().size(), worst * 100.0])
 
 
 ## Nothing stands in a doorway or right behind it: somebody a metre wide gets

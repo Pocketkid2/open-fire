@@ -88,7 +88,8 @@ func finish_drawing() -> void:
 	_face_in.clear()
 
 
-## Override: describe the map with box(), ramp(), add_spawn() and hotspots.
+## Override: describe the map with box(), ramp(), add_spawn(), hotspots and
+## the places for points and the hill.
 func build() -> void:
 	pass
 
@@ -237,6 +238,28 @@ func hotspot(pos: Vector3) -> void:
 	hotspots.append(pos)
 	if symmetric and (absf(pos.x) > 0.01 or absf(pos.z) > 0.01):
 		hotspots.append(Vector3(-pos.x, pos.y, -pos.z))
+
+
+## The same place in the other half of the map; the place itself if there is none.
+func counterpart(pos: Vector3) -> Vector3:
+	return Vector3(-pos.x, pos.y, -pos.z) if symmetric else pos
+
+
+## The middle of a place that can be point A, B or C, on the floor, and of the
+## same one in the other half.
+func point_spot(pos: Vector3) -> void:
+	_put_spot(point_spots, pos)
+
+
+## The same for the hill. It belongs in the middle of the map.
+func hill_spot(pos: Vector3) -> void:
+	_put_spot(hill_spots, pos)
+
+
+func _put_spot(spots: Array[Vector3], pos: Vector3) -> void:
+	spots.append(pos)
+	if counterpart(pos).distance_to(pos) > 0.5:
+		spots.append(counterpart(pos))
 
 
 func _add_ramp(bottom: Vector3, top: Vector3, width: float, color: String, thickness: float, steps := false) -> void:

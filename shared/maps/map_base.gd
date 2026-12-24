@@ -27,6 +27,10 @@ var swapped := false
 var fixed_ends := false
 ## Places bots like to fight over.
 var hotspots: Array[Vector3] = []
+## Where a round can be about a place to take: the floor in the middle of each
+## place a point can be, and of each the hill can be. See GameMode.
+var point_spots: Array[Vector3] = []
+var hill_spots: Array[Vector3] = []
 ## Every pane of window glass, whole or broken, in the order it was added.
 var panes: Array[GlassPane] = []
 
@@ -73,6 +77,55 @@ func spawns_of(team: int) -> Array:
 
 func lookout_of(team: int) -> Array:
 	return lookouts[1 - team if swapped else team]
+
+
+# ------------------------------------------------------------------ places to take
+
+## Points are at least this far apart, in metres and leaving height aside.
+const POINTS_APART := 18.0
+## Within this share of the way from the middle of the map to a base, a place is
+## in the middle.
+const MIDDLE := 0.16
+## How much closer to one base than to the other the points of a round may be, all
+## taken together: a share of that same distance.
+const LEAN := 0.22
+
+var _draws: Array[PackedInt32Array] = []
+
+
+## Every choice of three places for points A, B and C that is fair to both ends,
+## from Orange's end (as the map is described) to Blue's: one on each side and
+## one in the middle, or all in the middle.
+func point_draws() -> Array[PackedInt32Array]:
+	if not _draws.is_empty() or spawns[0].is_empty() or spawns[1].is_empty():
+		return _draws
+	var ends := PackedVector3Array()
+	for end in 2:
+		var sum := Vector3.ZERO
+		for sp: Array in spawns[end]:
+			sum += sp[0]
+		ends.append(sum / spawns[end].size())
+	var middle := (ends[0] + ends[1]) * 0.5
+	var way := (ends[1] - middle) * Vector3(1.0, 0.0, 1.0)
+	var along := func(i: int) -> float: return (point_spots[i] - middle).dot(way) / way.length_squared()
+	var order := range(point_spots.size())
+	order.sort_custom(func(a: int, b: int) -> bool: return along.call(a) < along.call(b) or along.call(a) == along.call(b) and a < b)
+	var part := func(t: float) -> int: return 0 if absf(t) <= MIDDLE else int(signf(t))
+	for a in order.size():
+		for b in range(a + 1, order.size()):
+			for c in range(b + 1, order.size()):
+				var picks := PackedInt32Array([order[a], order[b], order[c]])
+				var at := [along.call(picks[0]), along.call(picks[1]), along.call(picks[2])]
+				if part.call(at[1]) != 0 or part.call(at[0]) != -part.call(at[2]) or absf(at[0] + at[1] + at[2]) > LEAN:
+					continue
+				if _apart(picks[0], picks[1]) and _apart(picks[1], picks[2]) and _apart(picks[0], picks[2]):
+					_draws.append(picks)
+	return _draws
+
+
+func _apart(a: int, b: int) -> bool:
+	var d := point_spots[a] - point_spots[b]
+	return Vector2(d.x, d.z).length() >= POINTS_APART
 
 
 # ------------------------------------------------------------------ glass

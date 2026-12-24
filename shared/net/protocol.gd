@@ -10,7 +10,7 @@ const C_PING := 3 ## u32 client msec
 const C_LOADOUT := 4 ## loadout, used from the next spawn
 const C_TEAM := 5 ## u8 team: asks to change sides
 const C_SPAWN := 7 ## u8 flags: SPAWN_AUTO, SPAWN_NOW
-const C_VOTE := 6 ## u8 place in MapDB.ballot(): the map they want next (NO_VOTE takes the vote back)
+const C_VOTE := 6 ## what they want next: u8 VOTE_MAP and a u8 place in MapDB.ballot(), or VOTE_MODE and a u8 GameMode (NO_VOTE takes the vote back)
 const C_LEAVE := 8 ## leaving on purpose; who goes without this has lost the connection
 
 # --- server to client
@@ -25,7 +25,7 @@ const S_HURT := 23 ## to the victim: u8 attacker, u8 damage, v3 from
 const S_DEATH := 24 ## u8 victim, u8 killer (255 = none), u8 weapon, u8 headshot, distance, u8 has drop, then the drop (AmmoDrop.write)
 const S_PONG := 25 ## u32 client msec, echoed
 const S_SCORES := 26 ## u8 n, n x (u8 pid, u16 score, u16 kills, u16 deaths, u16 ping)
-const S_ROUND := 27 ## u8 phase, u8 winner (255 = draw), u16 seconds, DayClock
+const S_ROUND := 27 ## u8 phase, u8 winner (255 = draw), u16 seconds, DayClock, and what the round is about: u8 GameMode, u16 score that ends it, u8 n, n x u8 place in the map's list of places to take
 const S_LOADOUT := 28 ## u8 pid, loadout: what that player spawned with
 const S_LOOT := 29 ## loose rounds picked up: u16 drop, u16 rounds left x2, u8 pid, u16 rounds taken x2
 const S_GRENADE := 30 ## a grenade leaving a hand (Grenade.write)
@@ -35,8 +35,8 @@ const S_SWAP := 33 ## a gun exchanged with one on the ground: u8 pid, loadout th
 const S_DROP_GONE := 34 ## u16 drop: cleared away before its time
 const S_GLASS := 35 ## a window breaking: u16 pane, v3 where, packed direction the pieces are thrown
 const S_TEAM := 36 ## the answer to C_TEAM, to whoever asked: u8 the side they are on now, string why not ("" when it was done)
-const S_VOTES := 37 ## votes for the next map: u8 your own (NO_VOTE = none), u8 n, n x u8 votes, in the order of MapDB.ballot()
-const S_MAP := 38 ## the match moves to another map, or the teams change ends on this one: string name, u8 1 if ends are swapped, u8 seconds until the round starts there
+const S_VOTES := 37 ## votes for the next map, in the order of MapDB.ballot(): u8 your own (NO_VOTE = none), u8 n, n x u8 votes. Then the same for the next GameMode
+const S_MAP := 38 ## the match moves to another map, or the teams change ends on this one: string name, u8 1 if ends are swapped, u8 seconds until the round starts there, u8 GameMode of that round
 const S_SPOTTED := 39 ## who is spotted right now: u8 whether you are, u8 n, n x (u8 pid of an enemy who is, u8 how long for: MARK_HELD or half the ticks left)
 const S_POINT := 40 ## u8 pid: they pressed the key to spot, so their arm goes up
 const S_STUCK := 41 ## u16 grenade, u8 pid it stuck to (255 = it falls off), v3 where on them, or where it falls from
@@ -53,6 +53,7 @@ const AWARD_HEADSHOT := 5
 const AWARD_MELEE := 6
 const AWARD_COLLATERAL := 7 ## the same shot had killed someone else already
 const AWARD_SPOT := 8 ## had spotted someone who was then killed by somebody else
+const AWARD_TAKEN := 9 ## stood in a point, or on the hill, as their team took it
 
 ## Somebody has them in view, so the mark is not wearing off (S_SPOTTED).
 const MARK_HELD := 255
@@ -60,6 +61,8 @@ const MARK_HELD := 255
 const NO_PLAYER := 255
 const ANY_TEAM := 255
 const NO_VOTE := 255
+const VOTE_MAP := 0
+const VOTE_MODE := 1
 
 ## How a player wants to come back after a death (C_SPAWN).
 const SPAWN_AUTO := 1 ## as soon as the wait is over, every time

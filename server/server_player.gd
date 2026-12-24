@@ -39,6 +39,7 @@ var spawn_asked := false
 var entered := false ## has been in the field since joining
 var next_switch_tick := 0 ## when they may change sides again
 var map_vote := -1 ## the map they want next, as a place in MapDB.ballot()
+var mode_vote := -1 ## and the GameMode
 var protect_until := 0
 ## Blinded by a flash until then, and by whom.
 var dazzled_until := 0

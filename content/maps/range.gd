@@ -31,3 +31,8 @@ func build() -> void:
 			add_spawn(1, Vector3(x, 0.0, z), 90.0)
 	hotspot(Vector3(-20, 0, 0))
 	hotspot(Vector3(10, 0, 0))
+	# The middle between the two teams is not that of the map here.
+	for x in [-28.0, -12.0, 4.0]:
+		point_spot(Vector3(x, 0, 14))
+		point_spot(Vector3(x, 0, -14))
+	hill_spot(Vector3(-12, 0, 0))

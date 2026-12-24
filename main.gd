@@ -13,14 +13,17 @@ extends Node
 ##     --damage=1.0           multiply all damage, 0.5 to 2, for testing
 ##     --map=vespers          the first map (any of them otherwise); players vote on the
 ##                            ones after it
-##     --score-limit=50  --round-time=600
+##     --mode=hill            the first mode: deathmatch, point or hill (any of them
+##                            otherwise); players vote on the ones after it
+##     --score-limit=50 --point-limit=300 --hill-limit=200 --round-time=600
 ##     --no-day-cycle         every map stays at its own time of day
 ##     --stats                print a status line every 5 seconds
 ##     --quit-when-empty      shut down after the last human leaves
 ##     --no-hibernate         play on with nobody there (otherwise the match pauses)
 ##   --connect=host[:port]    join a server straight away
 ##   --quickplay              start a private server with bots and join it
-##     --map=vespers          (the menu's map picker otherwise)
+##     --map=vespers --mode=hill
+##                            (the menu's pickers otherwise)
 ##     --damage=1.0           (the menu's slider otherwise)
 ##     --no-day-cycle
 ##     --name=Player
@@ -54,7 +57,6 @@ const BACKDROP_MAP := "crossdock"
 ## What a dedicated server uses when an option is left out.
 const SERVER_MAX_PLAYERS := 16
 const SERVER_SKILL := 0.5
-const SERVER_SCORE_LIMIT := 50
 const SERVER_ROUND_TIME := 600
 
 var _client: GameClient
@@ -171,7 +173,12 @@ func _start_server() -> void:
 	server.bot_skill = clampf(CmdArgs.get_float("skill", SERVER_SKILL), 0.0, 1.0)
 	server.damage_mult = clampf(CmdArgs.get_float("damage", 1.0), GameServer.DAMAGE_LEAST, GameServer.DAMAGE_MOST)
 	server.map_name = CmdArgs.get_string("map")
-	server.score_limit = maxi(CmdArgs.get_int("score-limit", SERVER_SCORE_LIMIT), 1)
+	var draw := RandomNumberGenerator.new()
+	draw.randomize()
+	server.mode = GameMode.pick(CmdArgs.get_string("mode"), draw)
+	server.limits = [CmdArgs.get_int("score-limit", GameMode.LIMITS[0]), CmdArgs.get_int("point-limit", GameMode.LIMITS[1]), CmdArgs.get_int("hill-limit", GameMode.LIMITS[2])]
+	for i in server.limits.size():
+		server.limits[i] = clampi(server.limits[i], 1, 65535)
 	server.round_seconds = maxi(CmdArgs.get_int("round-time", SERVER_ROUND_TIME), 10)
 	server.clock.running = not CmdArgs.has("no-day-cycle")
 	server.print_stats = CmdArgs.has("stats")
@@ -212,11 +219,15 @@ static func server_help() -> String:
 		row.call("--map=NAME", "any", "The first map; players vote on the next in the Esc menu."),
 		row.call("", "", "Never %s unless you ask for it. One of:" % " or ".join(MapDB.BY_NAME_ONLY)),
 		"\n".join(maps),
+		row.call("--mode=NAME", "any", "The first mode: %s. Voted on as well" % ", ".join(GameMode.NAMES)),
 		row.call("--bots=N", "0", "Bots fill the match up to N players and leave as people"),
 		row.call("", "", "join, 0 to %d. tools/server.sh uses 10 unless you set it" % most),
 		row.call("--skill=X", str(SERVER_SKILL), "Bot difficulty, 0 (easy) to 1 (hard)"),
 		row.call("--max-players=N", str(SERVER_MAX_PLAYERS), "Most people let in, 1 to %d" % most),
-		row.call("--score-limit=N", str(SERVER_SCORE_LIMIT), "A round ends when a team has this many eliminations"),
+		row.call("--score-limit=N", str(GameMode.LIMITS[0]), "A deathmatch ends when a team has this many eliminations"),
+		row.call("--point-limit=N", str(GameMode.LIMITS[1]), "A round of Point ends at this score. A point pays 1 every"),
+		row.call("", "", "%.0f seconds to the team that holds it" % Objective.POINT_PAYS),
+		row.call("--hill-limit=N", str(GameMode.LIMITS[2]), "And one of Hill at this. The hill pays 1 a second"),
 		row.call("--round-time=SECONDS", str(SERVER_ROUND_TIME), "or after this long, whichever comes first"),
 		row.call("--no-day-cycle", "off", "Each map stays at its own time of day. Otherwise a round"),
 		row.call("", "", "starts at any hour, and a day goes by in %.0f minutes" % DayClock.DAY_MINUTES),
@@ -244,7 +255,7 @@ static func server_help() -> String:
 		row.call("--no-lagcomp", "off", "Turn lag compensation off"),
 		"",
 		"Examples",
-		"  tools/server.sh --map=ridgeline --bots=24 --max-players=32",
+		"  tools/server.sh --map=ridgeline --mode=point --bots=24 --max-players=32",
 		"  tools/server.sh --port=27570 --bots=0 --score-limit=75 --round-time=900",
 		"  tools/server.sh --map=coldstore --skill=0.8 --quit-when-empty",
 	]))
@@ -299,7 +310,7 @@ func _quick_play(players: int, skill: float, damage: float) -> void:
 		args.append_array(["--path", ProjectSettings.globalize_path("res://")])
 	args.append_array(["--", "--server", "--port=%d" % port, "--bots=%d" % clampi(players, 1, NetConfig.MAX_PLAYERS),
 			"--skill=%.2f" % skill, "--damage=%.2f" % damage,
-			"--map=%s" % CmdArgs.get_string("map", Settings.map), "--quit-when-empty"])
+			"--map=%s" % CmdArgs.get_string("map", Settings.map), "--mode=%s" % CmdArgs.get_string("mode", Settings.mode), "--quit-when-empty"])
 	if CmdArgs.has("no-day-cycle"):
 		args.append("--no-day-cycle")
 	_server_pid = OS.create_instance(args)
@@ -393,6 +404,7 @@ func _on_joined() -> void:
 		_client.hud.loadout_chosen.connect(_client.choose_loadout)
 		_client.hud.team_chosen.connect(_client.ask_team)
 		_client.hud.map_voted.connect(_client.vote_map)
+		_client.hud.mode_voted.connect(_client.vote_mode)
 
 
 func _on_client_gone(reason: String) -> void:
@@ -545,17 +557,18 @@ func _selftest_input() -> void:
 	ok = ok and paused
 	if shots_dir != "":
 		await _screenshot(shots_dir.path_join("pause.png"))
-	# Vote for a map, and take it back.
+	# Vote for a map and a mode, and take the map back.
 	c.hud.map_vote.cards[0].pressed.emit()
+	c.hud.map_vote.modes[GameMode.HILL].pressed.emit()
 	for i in 20:
 		await get_tree().physics_frame
-	var voted: bool = c.my_vote == 0 and c.votes[0] == 1
+	var voted: bool = c.my_vote == 0 and c.votes[0] == 1 and c.my_mode_vote == GameMode.HILL and c.mode_votes[GameMode.HILL] == 1
 	if shots_dir != "":
 		await _screenshot(shots_dir.path_join("vote.png"))
 	c.hud.map_vote.cards[0].pressed.emit()
 	for i in 20:
 		await get_tree().physics_frame
-	voted = voted and c.my_vote == -1 and c.votes[0] == 0
+	voted = voted and c.my_vote == -1 and c.votes[0] == 0 and c.my_mode_vote == GameMode.HILL
 	print("SELFTEST map_vote=", voted)
 	ok = ok and voted
 	# While paused, keys must do nothing.

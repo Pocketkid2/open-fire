@@ -375,6 +375,8 @@ func _build() -> void:
 	_synth("kill", func() -> AudioStream: return _blip([1180.0, 1570.0, 2360.0], 0.075, 0.2))
 	_synth("kill_head", func() -> AudioStream: return _blip([1400.0, 1870.0, 2800.0], 0.075, 0.2))
 	_synth("ui", func() -> AudioStream: return _blip([900.0], 0.04, 0.15))
+	_synth("taken", func() -> AudioStream: return _blip([523.0, 659.0, 784.0], 0.11, 0.05))
+	_synth("lost", func() -> AudioStream: return _blip([466.0, 349.0], 0.17, 0.05))
 	_synth("round", func() -> AudioStream: return _blip([660.0, 880.0, 1320.0], 0.16, 0.08))
 
 	# Weapon handling. Each is a little sequence of metal parts meeting:

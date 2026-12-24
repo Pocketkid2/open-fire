@@ -7,7 +7,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.42, first playable.** Team deathmatch on eight maps, with 24 guns
+Status: **0.43, first playable.** Three modes on eight maps, with 24 guns
 and their attachments, six melee weapons, eight kinds of grenade, bots, ledges and
 windows to vault, and glass that breaks.
 
@@ -127,9 +127,20 @@ adds ambient occlusion and smoother edges. Everything there applies at once.
 | Ammo | Walk over a fallen player or their gun |
 | Spawn | Space, or the button in the menu |
 | Scoreboard / stats bar / fullscreen | Tab / F3 / F11 |
-| Menu | Esc: team, map vote, loadout and options. The **Controls** page chooses between holding crouch and prone and pressing them once |
+| Menu | Esc: team, vote for the next round, loadout and options. The **Controls** page chooses between holding crouch and prone and pressing them once |
 
 ### The match
+
+| Mode | `--mode` | What scores for the team | Won at |
+| --- | --- | --- | --- |
+| Deathmatch | `deathmatch` | Every kill | 50 |
+| Point | `point` | Holding A, B and C, three places drawn afresh each round: 1 every 2 seconds for each | 300 |
+| Hill | `hill` | Holding H, a larger place in the middle of the map, on one of its levels: 1 a second | 200 |
+
+A flare burns in the middle of each place and a fence of light runs round it, in
+the colour of the team that has it. Stand inside to take it: 5 seconds for a
+point and 6 for the hill, less with two or three of you, and as long again first
+if the enemy has it. While both teams are inside it does not move, or score.
 
 - **Teams.** Pick a side in either menu, or go where a player is needed. During
   a match you can change to a side that has a bot to trade places with, or
@@ -137,9 +148,9 @@ adds ambient occlusion and smoother edges. Everything there applies at once.
 - **Spawning.** After a death you wait five seconds, then come back when you
   press Space. **Auto-respawn**, on the Game page, does it for you. A new loadout
   applies from the next spawn.
-- **The next map** is voted on all through the round, on the **Next map** page of
-  the Esc menu, with a picture of each. A tie is settled at random, and bots
-  have no vote.
+- **The next round** is voted on all through this one, on the **Next round** page
+  of the Esc menu: the mode and the map, each on its own. A tie is settled at
+  random, and bots have no vote.
 - **Spotting** an enemy marks them in red for your whole team, through walls
   too, until 5 seconds after the last of you had them in view. The line under
   the mark shows the time it has left. They are told. Bots never spot anyone.
@@ -148,7 +159,7 @@ adds ambient occlusion and smoother edges. Everything there applies at once.
 - **Grenades** do to you what they do to the enemy, but nothing to your team, and
   nothing through walls. Shot with the pin out, or halfway out, you drop it live.
 
-A kill scores one for the team and 100 points for you. An assist is worth the
+A kill is 100 points for you, and so is being in a place as your team takes it. An assist is worth the
 health you took, and an enemy you spotted 10 when somebody else kills them, but
 not when they fall or blow themselves up. On top of a kill's 100:
 
@@ -289,8 +300,8 @@ Open or forward the UDP port.
 | `--skill` | 0.5 | Bot difficulty, 0 to 1. Better bots also carry more kinds of gun |
 | `--damage` | 1.0 | Multiplies all damage, 0.5 to 2.0, for testing |
 | `--max-players` | 16 | Up to 32 |
-| `--map` | any | The first map; players vote on the next |
-| `--score-limit` | 50 | Team kills to win a round |
+| `--map`, `--mode` | any | The first map and mode; players vote on the next |
+| `--score-limit`, `--point-limit`, `--hill-limit` | 50, 300, 200 | The team score that wins a round of each mode |
 | `--round-time` | 600 | Seconds |
 | `--no-day-cycle` | off | Each map stays at its own time of day |
 | `--stats` | off | Print tick time and traffic every 5 seconds |
@@ -299,7 +310,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.42.0-2791a05f`: the version, then a fingerprint of the scripts,
+it starts (`0.43.0-2791a05f`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message that names both and says which is older. To fix it,
 run `git pull` and `godot --headless --path . --import` on both machines, and

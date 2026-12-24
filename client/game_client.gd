@@ -85,6 +85,7 @@ var input: ClientInput
 var view: ViewRig
 var hud: Hud
 var tags: NameTags
+var marks: ObjectiveMarks
 var tracker: BallisticsTracker
 var fx: Fx
 var sfx: Sfx
@@ -102,6 +103,18 @@ var map_name := ""
 ## them is ours (-1 when we have not voted).
 var votes := PackedInt32Array()
 var my_vote := -1
+## The same for the next GameMode.
+var mode_votes := PackedInt32Array()
+var my_mode_vote := -1
+## What this round is about, the team score that ends it, and the points or the
+## hill it is fought over.
+var mode := GameMode.DEATHMATCH
+var limit := 0
+var objectives: Array[Objective] = []
+var _picks := PackedInt32Array()
+var _looks: Array[ObjectiveLook] = []
+## Whether we have heard whose they are yet: before that it is no news.
+var _objectives_known := false
 ## Enemies our side has spotted, by pid, with the time (in msec) at which the
 ## mark wears off, or 0 while somebody has them in view. And whether their side
 ## has spotted us.
@@ -388,6 +401,7 @@ func _process(delta: float) -> void:
 	if view:
 		view.update(delta, Engine.get_physics_interpolation_fraction())
 		tags.update()
+		marks.update()
 		tracker.update()
 	if hud:
 		hud.update(delta)
@@ -876,6 +890,11 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 			votes.resize(r.get_u8())
 			for i in votes.size():
 				votes[i] = r.get_u8()
+			mine = r.get_u8()
+			my_mode_vote = mine if mine != Protocol.NO_VOTE else -1
+			mode_votes.resize(r.get_u8())
+			for i in mode_votes.size():
+				mode_votes[i] = r.get_u8()
 			if hud:
 				hud.refresh_votes()
 		Protocol.S_SPOTTED:
@@ -893,7 +912,8 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 			if in_game:
 				var to := r.get_utf8_string()
 				var ends := r.get_u8() == 1
-				_on_map(to, ends, r.get_u8())
+				var seconds := r.get_u8()
+				_on_map(to, ends, seconds, r.get_u8())
 		Protocol.S_GRENADE:
 			if in_game:
 				_on_grenade(r)
@@ -922,6 +942,7 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 	server_tick = tick
 	render_tick = tick
 	clock.read(r)
+	_read_rules(r)
 
 	map = MapDB.instantiate(map_name)
 	map.swapped = ends
@@ -967,6 +988,9 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 		tags = NameTags.new()
 		tags.client = self
 		add_child(tags)
+		marks = ObjectiveMarks.new()
+		marks.client = self
+		add_child(marks)
 		tracker = BallisticsTracker.new()
 		tracker.client = self
 		add_child(tracker)
@@ -978,6 +1002,7 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 			hud.note("%s was full, so you are on %s" % [NetConfig.TEAM_NAMES[wish_team], NetConfig.TEAM_NAMES[my_team]], 5.0)
 		_prewarm()
 	in_game = true
+	_set_objectives()
 	_find_zones(burning)
 	# Pick a side, a gun and a map first; the button there puts us in.
 	if hud and not use_autopilot:
@@ -1010,7 +1035,7 @@ func _new_fx() -> void:
 ## The next round is on another map, or on this one from the other end: load it
 ## now, while the scoreboard is up and nobody moves. Nothing left lying on the old
 ## one comes along.
-func _on_map(to: String, ends: bool, seconds: int) -> void:
+func _on_map(to: String, ends: bool, seconds: int, next_mode: int) -> void:
 	_note("on_map")
 	if hud:
 		hud.curtain(true)
@@ -1019,6 +1044,7 @@ func _on_map(to: String, ends: bool, seconds: int) -> void:
 			child.queue_free()
 	_corpses.clear()
 	_new_fx()
+	_clear_objectives()
 	var same := to == map_name
 	map_name = to
 	remove_child(map)
@@ -1032,7 +1058,9 @@ func _on_map(to: String, ends: bool, seconds: int) -> void:
 	_light_map()
 	stat_maps += 1
 	if hud:
-		hud.banner("%s again, from the other end" % map.display_name if same else "Next map: %s" % map.display_name, "Starting in %d seconds" % seconds, float(seconds) + 1.0)
+		var title := GameMode.title(next_mode)
+		hud.banner("Next: %s on %s again, from the other end" % [title, map.display_name] if same else "Next: %s on %s" % [title, map.display_name],
+				"Starting in %d seconds" % seconds, float(seconds) + 1.0)
 		hud.refresh_votes()
 
 
@@ -1040,9 +1068,73 @@ func _on_map(to: String, ends: bool, seconds: int) -> void:
 ## takes the vote back.
 func vote_map(choice: int) -> void:
 	my_vote = choice if choice != my_vote else -1
+	_send_vote(Protocol.VOTE_MAP, my_vote)
+
+
+## And for a GameMode as the next.
+func vote_mode(choice: int) -> void:
+	my_mode_vote = choice if choice != my_mode_vote else -1
+	_send_vote(Protocol.VOTE_MODE, my_mode_vote)
+
+
+func _send_vote(what: int, choice: int) -> void:
 	var w := Protocol.writer(Protocol.C_VOTE)
-	w.put_u8(my_vote if my_vote >= 0 else Protocol.NO_VOTE)
+	w.put_u8(what)
+	w.put_u8(choice if choice >= 0 else Protocol.NO_VOTE)
 	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
+
+
+# ------------------------------------------------------------------ points and the hill
+
+## What the round is about, as the server wrote it at the end of S_ROUND.
+func _read_rules(r: StreamPeerBuffer) -> void:
+	mode = clampi(r.get_u8(), 0, GameMode.NAMES.size() - 1)
+	limit = r.get_u16()
+	_picks = PackedInt32Array()
+	for i in r.get_u8():
+		_picks.append(r.get_u8())
+
+
+func _set_objectives() -> void:
+	_clear_objectives()
+	objectives = Objective.lay_out(mode, map, _picks)
+	if not MapBase.is_visual():
+		return
+	for o in objectives:
+		var look := ObjectiveLook.new(self, o)
+		add_child(look)
+		_looks.append(look)
+
+
+func _clear_objectives() -> void:
+	objectives = []
+	_objectives_known = false
+	for look in _looks:
+		look.queue_free()
+	_looks.clear()
+
+
+## Whose they are and who is in them, out of a snapshot. `now` is false for one
+## that is from another round than the one we are in.
+func _read_objectives(r: StreamPeerBuffer, now: bool) -> void:
+	var n := r.get_u8()
+	var spare := Objective.new()
+	for i in n:
+		var o := objectives[i] if now and n == objectives.size() else spare
+		var had := o.owner
+		if o.read(r) and o != spare and _objectives_known:
+			_changed_hands(o, had)
+	_objectives_known = _objectives_known or now and n == objectives.size()
+
+
+func _changed_hands(o: Objective, had: int) -> void:
+	var ours := o.owner == my_team
+	if o.owner != Objective.NOBODY:
+		sfx.play("taken" if ours else "lost", -6.0)
+	elif had == my_team:
+		sfx.play("lost", -10.0, 1.12)
+	if hud:
+		hud.objective_news(o, had)
 
 
 ## Draw one of everything in front of the camera for a moment, behind the join
@@ -1220,6 +1312,7 @@ func _on_snapshot(r: StreamPeerBuffer) -> void:
 	scores[0] = s0
 	scores[1] = s1
 	time_left = left
+	_read_objectives(r, new_phase == Protocol.PHASE_PLAYING)
 
 	_srv.read(r)
 	_srv_ack = ack
@@ -1372,6 +1465,7 @@ func _on_round(r: StreamPeerBuffer) -> void:
 	var winner := r.get_u8()
 	var seconds := r.get_u16()
 	clock.read(r)
+	_read_rules(r)
 	phase = new_phase
 	_pending.clear()
 	_predicted.clear()
@@ -1393,9 +1487,10 @@ func _on_round(r: StreamPeerBuffer) -> void:
 			hud.banner(title, "Next round in %d seconds" % seconds, float(seconds))
 	else:
 		map.restore_glass()
+		_set_objectives()
 		if hud:
 			hud.curtain(false)
-			hud.banner(map.display_name, "Round start · first to the score limit wins", 2.5)
+			hud.banner("%s · %s" % [GameMode.title(mode), map.display_name], "%s First to %d wins." % [GameMode.ABOUT[mode], limit], 4.0)
 
 
 ## Ask for these weapons and attachments from the next spawn on.

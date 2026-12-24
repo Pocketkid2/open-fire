@@ -9,6 +9,7 @@ signal quit_requested
 signal loadout_chosen(loadout: PackedInt32Array)
 signal team_chosen(team: int)
 signal map_voted(choice: int) ## a place in MapDB.ballot()
+signal mode_voted(choice: int) ## a GameMode
 
 const FEED_LIFE := 6.5
 const FEED_MAX := 6
@@ -20,6 +21,7 @@ const BONUS_NAMES := {
 	Protocol.AWARD_HEADSHOT: "Headshot",
 	Protocol.AWARD_MELEE: "Melee",
 	Protocol.AWARD_COLLATERAL: "Collateral",
+	Protocol.AWARD_TAKEN: "Captured",
 }
 ## Awards that say whom they were about.
 const AWARD_NAMES := {
@@ -42,6 +44,7 @@ var _vitals: Control
 var _exposed: Label
 var _health_bar: HealthBar
 var _scores: Control
+var objective_bar: ObjectiveBar
 var _ammo: Label
 var _reserve: Label
 var _weapon: Label
@@ -61,6 +64,7 @@ var _sub_banner: Label
 var _board: PanelContainer
 var _board_title: Label
 var _board_sub: Label
+var _board_mode: Label
 var _board_votes: Label
 var _board_grids: Array[GridContainer] = []
 var _pause: PanelContainer
@@ -156,14 +160,19 @@ func curtain(down: bool) -> void:
 # ---------------------------------------------------------------- layout
 
 func _build_scores() -> void:
+	var rows := VBoxContainer.new()
+	rows.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	rows.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	rows.position.y = 14
+	rows.add_theme_constant_override("separation", 4)
+	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(rows)
+	_scores = rows
 	var bar := HBoxContainer.new()
-	bar.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	bar.position.y = 14
 	bar.add_theme_constant_override("separation", 6)
+	bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(bar)
-	_scores = bar
+	rows.add_child(bar)
 	_score_a = _score_chip(bar, 0)
 	var mid := PanelContainer.new()
 	mid.add_theme_stylebox_override("panel", UiKit.box(UiKit.PANEL, 5, 8))
@@ -173,6 +182,10 @@ func _build_scores() -> void:
 	mid.add_child(_timer)
 	bar.add_child(mid)
 	_score_b = _score_chip(bar, 1)
+	objective_bar = ObjectiveBar.new()
+	objective_bar.client = client
+	objective_bar.visible = false
+	rows.add_child(objective_bar)
 
 
 func _score_chip(bar: HBoxContainer, team: int) -> Label:
@@ -333,6 +346,9 @@ func _build_board() -> void:
 	for l: Label in [_board_title, _board_sub]:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		rows.add_child(l)
+	_board_mode = UiKit.label("", 15, UiKit.MUTED)
+	_board_mode.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rows.add_child(_board_mode)
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 36)
 	rows.add_child(cols)
@@ -409,11 +425,13 @@ func _build_pause() -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 
-## The way to the page where the next map is voted on, and how that stands.
+## The way to the page where the next map and mode are voted on, and how that
+## stands.
 func _build_vote(col: VBoxContainer) -> void:
 	map_vote = MapVote.new()
 	map_vote.chosen.connect(_vote)
-	col.add_child(UiKit.label("NEXT MAP", 14, UiKit.MUTED))
+	map_vote.mode_chosen.connect(_vote_mode)
+	col.add_child(UiKit.label(MapVote.TITLE.to_upper(), 14, UiKit.MUTED))
 	_vote_button = UiKit.button("", func() -> void: options.open(MapVote.TITLE), 0.0)
 	col.add_child(_vote_button)
 	_vote_standing = UiKit.note("")
@@ -426,30 +444,37 @@ func _vote(choice: int) -> void:
 	refresh_votes()
 
 
+func _vote_mode(choice: int) -> void:
+	mode_voted.emit(choice)
+	refresh_votes()
+
+
+## "Drydock 2  ·  Vespers 1": whatever has votes, and the most wanted first.
+static func _standing(votes: PackedInt32Array, titles: Array) -> String:
+	var wanted := range(mini(votes.size(), titles.size())).filter(func(i: int) -> bool: return votes[i] > 0)
+	wanted.sort_custom(func(a: int, b: int) -> bool: return votes[a] > votes[b] or votes[a] == votes[b] and a < b)
+	return "  ·  ".join(wanted.map(func(i: int) -> String: return "%s %d" % [titles[i], votes[i]]))
+
+
 ## How the vote stands, in the menu and under the scores.
 func refresh_votes() -> void:
 	if client == null:
 		return
 	var ballot := MapDB.ballot()
-	var cast := 0
-	var wanted: Array[int] = []
-	for i in ballot.size():
-		var n := client.votes[i] if i < client.votes.size() else 0
-		cast += n
-		if n > 0:
-			wanted.append(i)
-	wanted.sort_custom(func(a: int, b: int) -> bool: return client.votes[a] > client.votes[b] or client.votes[a] == client.votes[b] and a < b)
-	var people := 0
-	for p: ClientPlayer in client.players.values():
-		if not p.is_bot:
-			people += 1
-	var votes := "  ·  ".join(wanted.map(func(i: int) -> String: return "%s %d" % [MapDB.short_title(ballot[i]), client.votes[i]]))
-	_board_votes.text = "Votes for the next map:  %s" % votes if cast > 0 else "Vote for the next map in the menu (Esc)"
-	_vote_button.text = "Your vote: %s" % MapDB.short_title(ballot[client.my_vote]) if client.my_vote >= 0 else "Vote for the next map"
-	_vote_standing.text = "Votes:  %s" % votes if cast > 0 else "No votes yet. Without any, it is picked at random."
+	var names := ballot.map(MapDB.short_title)
+	var both: Array = [_standing(client.mode_votes, GameMode.TITLES), _standing(client.votes, names)].filter(func(t: String) -> bool: return t != "")
+	var votes := "   |   ".join(both)
+	_board_votes.text = "Votes for the next round:  %s" % votes if votes != "" else "Vote for the next mode and map in the menu (Esc)"
+	var mine: Array[String] = []
+	if client.my_mode_vote >= 0:
+		mine.append(GameMode.title(client.my_mode_vote))
+	if client.my_vote >= 0:
+		mine.append(names[client.my_vote])
+	_vote_button.text = "Your vote: %s" % ", ".join(mine) if not mine.is_empty() else "Vote for mode and map"
+	_vote_standing.text = "Votes:  %s" % votes if votes != "" else "No votes yet. Without any, both are picked at random."
 	map_vote.refresh(client.votes, client.my_vote, client.map_name,
-			("%d of %d players voted. Ties are settled at random." % [cast, people] if cast > 0 else "No votes yet. Without any, the next map is picked at random.")
-			+ "  Press a map to vote for it, and again to take that back.")
+			"Press one to vote for it, and again to take that back. Ties, and what nobody votes on, are settled at random.")
+	map_vote.refresh_modes(client.mode_votes, client.my_mode_vote, client.mode)
 
 
 func _choose_team(team: int) -> void:
@@ -618,6 +643,26 @@ func feed(killer: ClientPlayer, victim: ClientPlayer, weapon_id: int, headshot: 
 		row.add_child(UiKit.label("fell", 13, UiKit.MUTED))
 	row.add_child(UiKit.label(victim.label(), 15, NetConfig.TEAM_COLORS[victim.team].lightened(0.25)))
 	panel.add_child(row)
+	_into_feed(panel)
+
+
+## A point or the hill has changed hands.
+func objective_news(o: Objective, had: int) -> void:
+	var by := o.owner if o.owner != Objective.NOBODY else had
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	row.add_child(UiKit.label(NetConfig.TEAM_NAMES[by], 15, NetConfig.TEAM_COLORS[by].lightened(0.25)))
+	row.add_child(UiKit.label("took" if o.owner == by else "lost", 13, UiKit.MUTED))
+	row.add_child(UiKit.styled(ObjectiveBar.title(o) if not o.hill else "the hill", 15, UiKit.TEXT, true))
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UiKit.box(UiKit.PANEL, 4, 6, NetConfig.TEAM_COLORS[by], 1))
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_END
+	panel.add_child(row)
+	_into_feed(panel)
+
+
+func _into_feed(panel: Control) -> void:
 	panel.set_meta("born", _clock)
 	_feed.add_child(panel)
 	while _feed.get_child_count() > FEED_MAX:
@@ -677,6 +722,7 @@ func update(delta: float) -> void:
 	_score_a.text = str(client.scores[0])
 	_score_b.text = str(client.scores[1])
 	_timer.text = "%d:%02d" % [client.time_left / 60, client.time_left % 60]
+	objective_bar.update()
 
 	# Kill feed entries fade out and then go.
 	for child in _feed.get_children():
@@ -726,6 +772,7 @@ func update(delta: float) -> void:
 	_board_title.visible = between and _banner.text != ""
 	_board_sub.visible = _board_title.visible
 	_board_votes.visible = not _curtain.visible
+	_board_mode.text = "%s on %s  ·  first to %d" % [GameMode.title(client.mode), client.map.display_name, client.limit]
 	var show_board := Input.is_action_pressed("scoreboard") or between
 	if show_board != _board.visible:
 		_board.visible = show_board

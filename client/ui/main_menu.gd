@@ -66,7 +66,14 @@ func _ready() -> void:
 			maps.select(i)
 	maps.item_selected.connect(func(i: int) -> void: Settings.map = names[i])
 	_slim(maps)
-	col.add_child(maps)
+	var modes := OptionButton.new()
+	modes.add_item("Any mode")
+	for title in GameMode.TITLES:
+		modes.add_item(title)
+	modes.select(GameMode.NAMES.find(Settings.mode) + 1)
+	modes.item_selected.connect(func(i: int) -> void: Settings.mode = GameMode.NAMES[i - 1] if i > 0 else "")
+	_slim(modes)
+	col.add_child(_pair(maps, modes))
 	col.add_child(UiKit.option("Players", "On both sides, with you",
 			UiKit.slider(2.0, 24.0, 1.0, float(Settings.bots), func(v: float) -> void: Settings.bots = int(v), "%.0f"), 190.0))
 	col.add_child(UiKit.option("Bot skill", "0 is easy, 1 is hard",

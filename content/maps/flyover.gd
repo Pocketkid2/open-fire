@@ -84,6 +84,21 @@ func build() -> void:
 	hotspot(Vector3(-44, 0, -40)) # the shop
 	hotspot(Vector3(-24, 0, 6)) # under the ramp
 
+	point_spot(Vector3(-30, 0, 26)) # before the car park
+	point_spot(Vector3(-28, 0, -8)) # the street
+	point_spot(Vector3(-24, 0, 14)) # by the crossing
+	point_spot(Vector3(-22, 0, -18)) # the corner of the filling station
+	point_spot(Vector3(-52, PARK_2, 24)) # roof of the car park
+	point_spot(Vector3(-42, PARK_1, 26)) # its first floor
+	point_spot(Vector3(-42, 0, -39)) # the shop
+	point_spot(Vector3(0, 0, 0)) # the market
+	point_spot(Vector3(0, FREEWAY, 0)) # the freeway, under the flyover
+	point_spot(Vector3(0, FREEWAY, 18)) # and either side of it
+	point_spot(Vector3(0, TOP, 0)) # on top of everything
+	hill_spot(Vector3(0, 0, 0))
+	hill_spot(Vector3(0, FREEWAY, 0))
+	hill_spot(Vector3(0, TOP, 0))
+
 
 # ------------------------------------------------------------------ the ground
 

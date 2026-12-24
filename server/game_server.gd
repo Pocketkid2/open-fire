@@ -45,6 +45,7 @@ const LONGSHOT_POINTS := 25
 const SNIPE_FROM := 200
 const SNIPE_POINTS := 200
 const HEADSHOT_POINTS := 50
+const TAKEN_POINTS := 100 ## to everybody in a point or on the hill as their team takes it
 const MELEE_POINTS := 50
 ## For each kill after the first with a single shot.
 const COLLATERAL_POINTS := 100
@@ -61,7 +62,9 @@ var bot_skill := 0.5
 ## Everything that hurts does this many times its damage. For trying things out.
 var damage_mult := 1.0
 var map_name := "" ## the first one, or "" for any of MapDB.ballot()
-var score_limit := 50
+var mode := GameMode.DEATHMATCH ## of the first round
+## The team score that ends a round, for each GameMode.
+var limits: Array[int] = GameMode.LIMITS.duplicate()
 var clock := DayClock.new()
 var round_seconds := 600
 var print_stats := false
@@ -96,6 +99,10 @@ var phase := Protocol.PHASE_PLAYING
 var phase_end_tick := 0
 ## True while the next round is waiting for everyone to load its map.
 var map_chosen := false
+var next_mode := GameMode.DEATHMATCH
+## The points or the hill of this round, and which of the map's places they are.
+var objectives: Array[Objective] = []
+var picks := PackedInt32Array()
 var rng := RandomNumberGenerator.new()
 var spotting := Spotting.new()
 
@@ -125,6 +132,7 @@ var total_looted := 0
 var total_swapped := 0
 var total_panes := 0
 var total_switches := 0
+var total_taken := 0
 ## Deaths by what caused them: gun, melee, grenade, fall.
 var total_deaths_by := PackedInt32Array([0, 0, 0, 0])
 var _tick_usec_sum := 0
@@ -148,6 +156,8 @@ func _ready() -> void:
 	probe = MoveProbe.new()
 	probe.ladders = map.ladders
 	add_child(probe)
+	next_mode = mode
+	_set_objectives()
 
 	transport = NetTransport.new()
 	transport.sim_lag_ms = net_lag_ms
@@ -166,8 +176,8 @@ func _ready() -> void:
 	phase_end_tick = round_seconds * TICK_RATE
 	_stats_time = Time.get_ticks_msec()
 	_started = true
-	print("Open Fire server %s: map %s, UDP port %d, %d Hz, bots fill to %d, navmesh %d polygons" % [
-		BuildInfo.id(), map.display_name, port, TICK_RATE, fill, map.nav_polygon_count()])
+	print("Open Fire server %s: %s on %s, UDP port %d, %d Hz, bots fill to %d, navmesh %d polygons" % [
+		BuildInfo.id(), GameMode.title(mode), map.display_name, port, TICK_RATE, fill, map.nav_polygon_count()])
 	print("Only clients running build %s can join." % BuildInfo.id())
 	if damage_mult != 1.0:
 		print("Damage is multiplied by %.2f." % damage_mult)
@@ -196,8 +206,9 @@ func _physics_process(_delta: float) -> void:
 		_step_grenades()
 		_step_zones()
 		_upkeep()
+		_step_objectives()
 		spotting.update()
-		if tick >= phase_end_tick or scores[0] >= score_limit or scores[1] >= score_limit:
+		if tick >= phase_end_tick or scores.max() >= limits[mode]:
 			_end_round()
 	else:
 		# Intermission: nobody moves, but keep acknowledging inputs.
@@ -812,12 +823,13 @@ func _kill(victim: ServerPlayer, killer: ServerPlayer, weapon: int, headshot: bo
 	var credited: ServerPlayer = killer if killer != victim else null
 	if credited:
 		credited.kills += 1
-		scores[credited.team] += 1
 		total_kills += 1
 		_award(credited, Protocol.AWARD_KILL, KILL_POINTS, victim, flown)
 		for bonus: Array in kill_bonuses(weapon, headshot, flown, collateral):
 			_award(credited, bonus[0], bonus[1], victim, flown)
-		_award(credited, Protocol.AWARD_TEAM, 1, victim)
+		if mode == GameMode.DEATHMATCH:
+			scores[credited.team] += 1
+			_award(credited, Protocol.AWARD_TEAM, 1, victim)
 	# Whoever had blinded them helped, even without a scratch.
 	if tick < victim.dazzled_until and victim.dazzled_by != victim.pid:
 		victim.took_from(victim.dazzled_by, ASSIST_MIN)
@@ -922,7 +934,7 @@ func _end_round() -> void:
 	if scores[0] != scores[1]:
 		winner = 0 if scores[0] > scores[1] else 1
 	_send_round(winner)
-	print("Round over: %s %d - %d %s" % [NetConfig.TEAM_NAMES[0], scores[0], scores[1], NetConfig.TEAM_NAMES[1]])
+	print("Round over, %s: %s %d - %d %s" % [GameMode.title(mode), NetConfig.TEAM_NAMES[0], scores[0], scores[1], NetConfig.TEAM_NAMES[1]])
 
 
 func _start_round() -> void:
@@ -935,6 +947,7 @@ func _start_round() -> void:
 	grenades.clear()
 	probe.zones.clear()
 	map.restore_glass()
+	_set_objectives()
 	for p: ServerPlayer in players.values():
 		p.score = 0
 		p.kills = 0
@@ -944,6 +957,35 @@ func _start_round() -> void:
 			_spawn(p)
 	_send_round(Protocol.NO_PLAYER)
 	_send_scores()
+
+
+## Begin a round of `next_mode`: where its points or its hill are is drawn
+## afresh. A map without places for it gets a deathmatch.
+func _set_objectives() -> void:
+	mode = next_mode if GameMode.fits(next_mode, map) else GameMode.DEATHMATCH
+	picks = PackedInt32Array()
+	if mode == GameMode.POINT:
+		var draws := map.point_draws()
+		picks = draws[rng.randi() % draws.size()].duplicate()
+	elif mode == GameMode.HILL:
+		picks.append(rng.randi() % map.hill_spots.size())
+	objectives = Objective.lay_out(mode, map, picks)
+
+
+func _step_objectives() -> void:
+	for o in objectives:
+		o.inside.fill(0)
+		for p: ServerPlayer in players.values():
+			if p.state.alive and o.has(p.state.pos):
+				o.inside[p.team] += 1
+		if o.step(DT) == Objective.TAKEN:
+			total_taken += 1
+			for p: ServerPlayer in players.values():
+				if p.team == o.owner and p.state.alive and o.has(p.state.pos):
+					_award(p, Protocol.AWARD_TAKEN, TAKEN_POINTS, null)
+		var paid := o.pay(DT)
+		if paid > 0:
+			scores[o.owner] += paid
 
 
 ## The people playing. Bots are only there to fill up.
@@ -965,9 +1007,19 @@ func map_votes() -> PackedInt32Array:
 	return votes
 
 
+## Votes for each GameMode.
+func mode_votes() -> PackedInt32Array:
+	var votes := PackedInt32Array()
+	votes.resize(GameMode.NAMES.size())
+	for p: ServerPlayer in players.values():
+		if not p.is_bot and p.mode_vote >= 0:
+			votes[p.mode_vote] += 1
+	return votes
+
+
 ## Which has the most votes. Between several with as many it is drawn at random,
 ## and with no votes at all that is every one of them.
-static func pick_map(votes: PackedInt32Array, with: RandomNumberGenerator) -> int:
+static func draw_winner(votes: PackedInt32Array, with: RandomNumberGenerator) -> int:
 	var most := 0
 	for n in votes:
 		most = maxi(most, n)
@@ -979,17 +1031,19 @@ static func pick_map(votes: PackedInt32Array, with: RandomNumberGenerator) -> in
 
 
 ## The scoreboard has been up long enough: count the votes and go to the map
-## that won. With nobody on the server there was no vote, and it stays put.
-## Which team gets which end is drawn again every time.
+## and the mode that won. With nobody on the server there was no vote, and
+## everything stays as it is. Which team gets which end is drawn again every time.
 func _choose_map() -> void:
 	var votes := map_votes()
-	var won := pick_map(votes, rng) if _human_count() > 0 else -1
+	var won := draw_winner(votes, rng) if _human_count() > 0 else -1
+	next_mode = draw_winner(mode_votes(), rng) if _human_count() > 0 else mode
 	for p: ServerPlayer in players.values():
 		p.map_vote = -1
+		p.mode_vote = -1
 	_votes_changed = true
 	var next := MapDB.ballot()[won] if won >= 0 else map_name
 	if won >= 0:
-		print("Next map: %s (%d of %d votes)" % [next, votes[won], Array(votes).reduce(func(a: int, b: int) -> int: return a + b, 0)])
+		print("Next: %s on %s (%d of %d votes for the map)" % [GameMode.title(next_mode), next, votes[won], Array(votes).reduce(func(a: int, b: int) -> int: return a + b, 0)])
 	var ends := _draw_ends(map)
 	if next == map_name and ends == map.swapped:
 		_start_round()
@@ -1022,27 +1076,35 @@ func _change_map(to: String, ends: bool) -> void:
 	w.put_utf8_string(map_name)
 	w.put_u8(1 if map.swapped else 0)
 	w.put_u8(MAP_LOAD_SECONDS)
+	w.put_u8(next_mode if GameMode.fits(next_mode, map) else GameMode.DEATHMATCH)
 	_broadcast(w.data_array, true)
 
 
-func _on_vote(p: ServerPlayer, choice: int) -> void:
-	if choice != Protocol.NO_VOTE and choice >= MapDB.ballot().size():
+func _on_vote(p: ServerPlayer, choice: int, what := Protocol.VOTE_MAP) -> void:
+	var options := GameMode.NAMES.size() if what == Protocol.VOTE_MODE else MapDB.ballot().size()
+	if what > Protocol.VOTE_MODE or choice != Protocol.NO_VOTE and choice >= options:
 		return
-	p.map_vote = choice if choice != Protocol.NO_VOTE else -1
+	var wish := choice if choice != Protocol.NO_VOTE else -1
+	if what == Protocol.VOTE_MODE:
+		p.mode_vote = wish
+	else:
+		p.map_vote = wish
 	_votes_changed = true
 
 
 func _send_votes() -> void:
 	_votes_changed = false
-	var votes := map_votes()
+	var maps := map_votes()
+	var modes := mode_votes()
 	for p: ServerPlayer in players.values():
 		if p.is_bot:
 			continue
 		var w := Protocol.writer(Protocol.S_VOTES)
-		w.put_u8(p.map_vote if p.map_vote >= 0 else Protocol.NO_VOTE)
-		w.put_u8(votes.size())
-		for n in votes:
-			w.put_u8(n)
+		for vote: Array in [[p.map_vote, maps], [p.mode_vote, modes]]:
+			w.put_u8(vote[0] if vote[0] >= 0 else Protocol.NO_VOTE)
+			w.put_u8(vote[1].size())
+			for n: int in vote[1]:
+				w.put_u8(n)
 		transport.send(p.peer, w.data_array, true)
 
 
@@ -1052,7 +1114,17 @@ func _send_round(winner: int) -> void:
 	w.put_u8(winner)
 	w.put_u16(maxi(0, (phase_end_tick - tick) / TICK_RATE))
 	clock.write(w)
+	_put_rules(w)
 	_broadcast(w.data_array, true)
+
+
+## What the round is about, as at the end of S_ROUND.
+func _put_rules(w: StreamPeerBuffer) -> void:
+	w.put_u8(mode)
+	w.put_u16(limits[mode])
+	w.put_u8(picks.size())
+	for i in picks:
+		w.put_u8(i)
 
 
 # ------------------------------------------------------------------ joining and leaving
@@ -1312,6 +1384,7 @@ func _on_hello(peer: int, r: StreamPeerBuffer) -> void:
 	w.put_utf8_string(map_name)
 	w.put_u8(1 if map.swapped else 0)
 	clock.write(w)
+	_put_rules(w)
 	w.put_u8(players.size())
 	for p: ServerPlayer in players.values():
 		Protocol.roster_entry(w, p.pid, p.team, p.is_bot, p.name, p.score, p.kills, p.deaths, p.state)
@@ -1438,8 +1511,9 @@ func _on_packet(peer: int, data: PackedByteArray) -> void:
 				if (how & Protocol.SPAWN_NOW) != 0 and not p.state.alive:
 					p.spawn_asked = true
 		Protocol.C_VOTE:
-			if data.size() >= 2:
-				_on_vote(p, r.get_u8())
+			if data.size() >= 3:
+				var what := r.get_u8()
+				_on_vote(p, r.get_u8(), what)
 
 
 ## Take a loadout from a client, keeping only what exists and fits. Anything
@@ -1505,6 +1579,9 @@ func _send_snapshots() -> void:
 		w.put_u16(scores[0])
 		w.put_u16(scores[1])
 		w.put_u16(time_left)
+		w.put_u8(objectives.size())
+		for o in objectives:
+			o.write(w)
 		p.state.write(w)
 		w.put_u8(players.size() - 1)
 		var data := w.data_array
@@ -1537,9 +1614,9 @@ func _print_stats() -> void:
 		if p.state.alive:
 			alive += 1
 	var kbps := (transport.bytes_out - _stats_bytes) / secs / 1024.0
-	print("[t=%ds] players %d (%d human, %d alive)  score %d-%d  kills %d  shots %d  hits %d  deaths by gun %d, knife %d, grenade %d, fall %d  grenades thrown %d  ammo pickups %d  gun swaps %d  windows broken %d  spotted %d  team changes %d  refused %d  tick avg %d us, max %d us  out %.1f KB/s" % [
+	print("[t=%ds] players %d (%d human, %d alive)  score %d-%d  kills %d  shots %d  hits %d  deaths by gun %d, knife %d, grenade %d, fall %d  grenades thrown %d  ammo pickups %d  gun swaps %d  windows broken %d  spotted %d  team changes %d  points taken %d  refused %d  tick avg %d us, max %d us  out %.1f KB/s" % [
 		tick / TICK_RATE, players.size(), humans, alive, scores[0], scores[1], total_kills, total_shots, total_hits,
-		total_deaths_by[0], total_deaths_by[1], total_deaths_by[2], total_deaths_by[3], total_thrown, total_looted, total_swapped, total_panes, spotting.total, total_switches, total_refused,
+		total_deaths_by[0], total_deaths_by[1], total_deaths_by[2], total_deaths_by[3], total_thrown, total_looted, total_swapped, total_panes, spotting.total, total_switches, total_taken, total_refused,
 		_tick_usec_sum / maxi(_tick_count, 1), _tick_usec_max, kbps])
 	_tick_usec_sum = 0
 	_tick_usec_max = 0

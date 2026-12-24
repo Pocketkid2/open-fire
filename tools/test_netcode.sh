@@ -17,7 +17,7 @@ LAG="${1:-0}"; JIT="${2:-0}"; LOSS="${3:-0}"; EXTRA="${4:-}"
 PORT=$((27900 + $$ % 90))
 SECS="${SECS:-25}"
 LOG="$(mktemp -d)"
-"$GODOT" --headless --path . -- --server --port=$PORT --map=range --bots=7 --bot-mode="${BOT_MODE:-strafe}" --bot-team=1 \
+"$GODOT" --headless --path . -- --server --port=$PORT --map=range --mode=deathmatch --bots=7 --bot-mode="${BOT_MODE:-strafe}" --bot-team=1 \
 	--net-lag=$LAG --net-jitter=$JIT --net-loss=$LOSS --duration=$((SECS + 6)) $EXTRA > "$LOG/server.log" 2>&1 &
 SERVER=$!
 sleep 2

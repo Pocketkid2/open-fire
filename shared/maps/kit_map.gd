@@ -79,6 +79,10 @@ func hotspot(pos: Vector3) -> void:
 		super(_other(pos))
 
 
+func counterpart(pos: Vector3) -> Vector3:
+	return _other(pos) if twin != ALONE else pos
+
+
 ## A place for the west team to come in, and the same for the east team.
 func spawn(x: float, y: float, z: float, yaw_deg := -90.0) -> void:
 	add_spawn(0, Vector3(x, y, z), yaw_deg)

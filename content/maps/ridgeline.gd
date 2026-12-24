@@ -83,11 +83,26 @@ func build() -> void:
 	_hot(Vector3(0, RIVER, 0)) # the gorge
 	_hot(Vector3(0, 0, 65)) # hamlet square
 	_hot(Vector3(0, 0, -71)) # farmyard
+	point_spot(Vector3(0, 0, 65))
+	point_spot(Vector3(0, 0, -64))
+	point_spot(Vector3(0, T3, 16))
+	point_spot(Vector3(0, T3, -14))
+	point_spot(Vector3(0, RIVER, 0))
+	hill_spot(Vector3(0, T3, 0)) # the stone bridge
+	hill_spot(Vector3(0, RIVER, 0)) # under it
+	hill_spot(Vector3(0, T3, 16))
 	mirror = true
 	_hot(Vector3(-25, 0, 72)) # the street outside the inn
 	_hot(Vector3(-58, 0.6, 17)) # road bridge
 	_hot(Vector3(-58, 0, -45)) # the road between the walled fields
 	_hot(Vector3(-6, 0, -81)) # inside the barn
+	point_spot(Vector3(-28, 0, 72)) # the street
+	point_spot(Vector3(-56, 0, 64)) # its far end
+	point_spot(Vector3(-36, 0, 48)) # behind the houses
+	point_spot(Vector3(-56, 0, -44)) # the road between the walled fields
+	point_spot(Vector3(-24, 0, -64)) # the farm road
+	point_spot(Vector3(-60, 0, 0)) # by the river
+	point_spot(Vector3(-24, T1, -16)) # the first terrace
 
 
 # ------------------------------------------------------------------ helpers
@@ -119,6 +134,10 @@ func window(center: Vector3, size: Vector3) -> void:
 func _spawn_both(pos: Vector3, yaw_deg: float) -> void:
 	add_spawn(0, pos, yaw_deg)
 	add_spawn(1, Vector3(-pos.x, pos.y, pos.z), -yaw_deg)
+
+
+func counterpart(pos: Vector3) -> Vector3:
+	return Vector3(-pos.x, pos.y, pos.z) if mirror else pos
 
 
 func _hot(pos: Vector3) -> void:

@@ -94,6 +94,20 @@ func build() -> void:
 	hotspot(Vector3(-30, GALLERY, 20))
 	hotspot(Vector3(0, DEEP, -21)) # a service passage
 
+	point_spot(Vector3(-30.3, 0, -12.5)) # the tickets
+	point_spot(Vector3(-26, 0, 16)) # the shops
+	point_spot(Vector3(-14, 0, 10)) # the concourse
+	point_spot(Vector3(-22, GALLERY, 20)) # the galleries
+	point_spot(Vector3(-14, GALLERY, -20))
+	point_spot(Vector3(-18, DEEP, 2)) # the island
+	point_spot(Vector3(-26, DEEP, -14)) # the south platform
+	point_spot(Vector3(0.2, 0, 12.5))
+	point_spot(Vector3(0, 0, -18)) # the waiting room
+	point_spot(Vector3(0, DEEP, 2))
+	point_spot(Vector3(0, GALLERY, 22))
+	hill_spot(Vector3(0, 0, 6))
+	hill_spot(Vector3(0, DEEP, 0))
+
 
 # ------------------------------------------------------------------ the shell
 
