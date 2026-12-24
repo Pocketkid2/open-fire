@@ -294,7 +294,7 @@ func think(tick: int) -> InputCmd:
 				steady = steady and _aimed >= _aim_need
 			# Bots carry grenades like everyone else but never throw them.
 			if melee:
-				if tick >= _react_tick and dist < def.reach + 0.3 and off < 0.5:
+				if tick >= _react_tick and dist < def.reach + 0.3 and off < def.swing_across():
 					buttons |= InputCmd.FIRE
 			elif not closing and tick >= _react_tick and off < tolerance and steady and st.reload_left <= 0.0:
 				if pull_trigger(tick, def, dist):

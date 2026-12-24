@@ -7,7 +7,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.37, first playable.** Team deathmatch on eight maps, with 24 guns
+Status: **0.38, first playable.** Team deathmatch on eight maps, with 24 guns
 and their attachments, six melee weapons, eight kinds of grenade, bots, ledges and
 windows to vault, and glass that breaks.
 
@@ -244,14 +244,14 @@ Condor with a plain barrel. For the slower rifles they are at 87, 176, 264 and
 One of each goes with you, chosen on the Loadout page. Every melee weapon kills
 from behind in one blow.
 
-| Melee | Hits from the front | Swings a minute | Reach | Good for |
-| --- | --- | --- | --- | --- |
-| Field Knife | 2 | 105 | 2.3 m | A bit of everything |
-| Hatchet | 2 | 75 | 2.4 m | Finishing anyone who has lost a quarter of their health |
-| Hook Knife | 3 | 165 | 2.1 m | Running: 17% faster with it out |
-| Lump Hammer | 1 | 46 | 2.3 m | One blow, if you can wait a third of a second for it |
-| Machete | 2 | 88 | 2.95 m | Reach |
-| Trench Spike | 3 | 125 | 2.2 m | The quickest F, gun in hand |
+| Melee | Hits from the front | Swings a minute | Reach | Covers | Good for |
+| --- | --- | --- | --- | --- | --- |
+| Field Knife | 2 | 105 | 2.3 m | 75° across | A bit of everything |
+| Hatchet | 2 | 75 | 2.4 m | 80° down | Finishing anyone who has lost a quarter of their health |
+| Hook Knife | 3 | 165 | 2.1 m | 95° across | Running: 17% faster with it out |
+| Lump Hammer | 1 | 46 | 2.3 m | 90° down | One blow, if you can wait a third of a second for it |
+| Machete | 2 | 88 | 2.95 m | 120° across | Reach and a wide sweep |
+| Trench Spike | 3 | 125 | 2.2 m | 34° ahead | The quickest F, gun in hand |
 
 | Grenade | Carried | Fuse | What it does |
 | --- | --- | --- | --- |
@@ -293,7 +293,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.37.1-2791a05f`: the version, then a fingerprint of the scripts,
+it starts (`0.38.0-2791a05f`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message that names both and says which is older. To fix it,
 run `git pull` and `godot --headless --path . --import` on both machines, and

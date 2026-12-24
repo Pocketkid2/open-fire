@@ -44,6 +44,8 @@ var protect_until := 0
 var dazzled_until := 0
 var dazzled_by := -1
 var last_damage_tick := -100000
+var lag := 0.0 ## how many ticks in the past they see everyone else
+var swing: MeleeSwing = null ## of a melee weapon, while it can still hit somebody
 var starved_ticks := 0
 
 # Lag compensation history, indexed by tick % H.

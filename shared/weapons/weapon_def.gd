@@ -59,10 +59,16 @@ extends Resource
 ## thickness (Projectile.BODY_COST). 0 stops at the first thing it hits. Walls
 ## stop every bullet for now (Projectile.through_walls).
 @export var penetration := 0.0
-## How far the hit reaches, in metres; 0 is as far as a bullet flies. A melee
-## weapon is a very short, wide "bullet": everything else about hitting,
-## including lag compensation, is the same code.
+## Melee weapons: how far from the eye it still hits, in metres.
 @export var reach := 0.0
+## The space a swing goes through (see MeleeSwing): how many degrees from where it
+## starts to where it ends, how many it covers the other way, and how steep it is:
+## 0 goes straight across, 90 straight down.
+@export var swing_arc := 60.0
+@export var swing_thick := 20.0
+@export var swing_tilt := 0.0
+## Seconds for which it can hit somebody once it lands.
+@export var swing_time := 0.1
 ## Damage multiplier for a melee hit from behind.
 @export var back_mult := 1.0
 ## Seconds from starting a swing to its landing. 0 lands it at once. `rpm` is
@@ -242,6 +248,12 @@ func shot_interval() -> float:
 ## and the other half is extra, to make it easier to hit with.
 func tool_length() -> float:
 	return (reach - ARM_REACH) * 0.5
+
+
+## Half the angle a swing covers from side to side, in radians.
+func swing_across() -> float:
+	var tilt := deg_to_rad(swing_tilt)
+	return deg_to_rad(Vector2(swing_arc * cos(tilt), swing_thick * sin(tilt)).length() * 0.5)
 
 
 func is_melee() -> bool:

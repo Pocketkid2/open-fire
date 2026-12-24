@@ -109,8 +109,9 @@ static func legs_hi_y(crouch_t: float) -> float:
 
 ## Test segment a→b against a player standing at `feet`. Returns the distance
 ## along the segment to the first hit, or -1.0. Which way they face and the
-## slope they are on only matter when they lie down.
-static func test(feet: Vector3, crouch_t: float, a: Vector3, b: Vector3, yaw := 0.0, tilt := 0.0) -> float:
+## slope they are on only matter when they lie down. `grow` metres are added to
+## them on every side, for something thicker than a bullet.
+static func test(feet: Vector3, crouch_t: float, a: Vector3, b: Vector3, yaw := 0.0, tilt := 0.0, grow := 0.0) -> float:
 	var d := b - a
 	var seg_len := d.length()
 	if seg_len < 0.00001:
@@ -118,25 +119,25 @@ static func test(feet: Vector3, crouch_t: float, a: Vector3, b: Vector3, yaw := 
 	var dir := d / seg_len
 
 	if crouch_t > 1.0:
-		return _test_lying(feet, crouch_t, a, dir, seg_len, yaw, tilt)
+		return _test_lying(feet, crouch_t, a, dir, seg_len, yaw, tilt, grow)
 
 	# Cheap reject: bounding sphere around the whole player.
 	var mid := feet + Vector3(0.0, lerpf(0.9, 0.6, crouch_t), 0.0)
 	var to_mid := mid - a
 	var along := clampf(to_mid.dot(dir), 0.0, seg_len)
-	if (a + dir * along).distance_squared_to(mid) > 1.25 * 1.25:
+	if (a + dir * along).distance_squared_to(mid) > (1.25 + grow) * (1.25 + grow):
 		return -1.0
 
 	var best := -1.0
 	var head := head_y(crouch_t)
-	var t := _ray_capsule(a, dir, feet + Vector3(0.0, head + HEAD_LO, 0.0), feet + Vector3(0.0, head + HEAD_HI, 0.0), HEAD_R)
+	var t := _ray_capsule(a, dir, feet + Vector3(0.0, head + HEAD_LO, 0.0), feet + Vector3(0.0, head + HEAD_HI, 0.0), HEAD_R + grow)
 	if t >= 0.0 and t <= seg_len:
 		best = t
 		hit_zone = ZONE_HEAD
 
 	var torso_lo := feet + Vector3(0.0, torso_lo_y(crouch_t), 0.0)
 	var torso_hi := feet + Vector3(0.0, torso_hi_y(crouch_t), 0.0)
-	t = _ray_capsule(a, dir, torso_lo, torso_hi, TORSO_R)
+	t = _ray_capsule(a, dir, torso_lo, torso_hi, TORSO_R + grow)
 	# The torso capsule's rounded top reaches up in front of the face. A
 	# bullet that goes through the head is a head hit unless it entered the
 	# torso below the neck first.
@@ -146,7 +147,7 @@ static func test(feet: Vector3, crouch_t: float, a: Vector3, b: Vector3, yaw := 
 
 	var legs_lo := feet + Vector3(0.0, LEGS_R, 0.0)
 	var legs_hi := feet + Vector3(0.0, legs_hi_y(crouch_t), 0.0)
-	t = _ray_capsule(a, dir, legs_lo, legs_hi, LEGS_R)
+	t = _ray_capsule(a, dir, legs_lo, legs_hi, LEGS_R + grow)
 	if t >= 0.0 and t <= seg_len and (best < 0.0 or t < best):
 		best = t
 		hit_zone = ZONE_LEGS
@@ -154,14 +155,14 @@ static func test(feet: Vector3, crouch_t: float, a: Vector3, b: Vector3, yaw := 
 	return best
 
 
-static func _test_lying(feet: Vector3, crouch_t: float, a: Vector3, dir: Vector3, seg_len: float, yaw: float, tilt: float) -> float:
+static func _test_lying(feet: Vector3, crouch_t: float, a: Vector3, dir: Vector3, seg_len: float, yaw: float, tilt: float, grow: float) -> float:
 	var mid := feet + _along(Vector3(0.0, 0.3, 0.7 * (crouch_t - 1.0)), crouch_t, Basis(Vector3.UP, yaw), tilt)
 	var along := clampf((mid - a).dot(dir), 0.0, seg_len)
-	if (a + dir * along).distance_squared_to(mid) > 1.35 * 1.35:
+	if (a + dir * along).distance_squared_to(mid) > (1.35 + grow) * (1.35 + grow):
 		return -1.0
 	var best := -1.0
 	for shape: Array in lying_shapes(feet, crouch_t, yaw, tilt):
-		var t := _ray_capsule(a, dir, shape[0], shape[1], shape[2])
+		var t := _ray_capsule(a, dir, shape[0], shape[1], shape[2] + grow)
 		if t >= 0.0 and t <= seg_len and (best < 0.0 or t < best):
 			best = t
 			hit_zone = shape[3]

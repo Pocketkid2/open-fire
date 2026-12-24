@@ -140,9 +140,14 @@ simulated lag both ways plus tick and snapshot timing.)
 
 ### Melee and grenades
 
-A swing is a very short-lived bullet: it flies as far as the weapon reaches and
-is tested as a small bundle of rays instead of one, with the same rewind, so it
-lands on what was in front of you on your screen. From behind it does more. With
+A swing cuts everything in a flattened cone in front of the eye
+(`shared/sim/melee_swing.gd`): a slice of a pie for a blade swung across, the
+same slice on edge for something brought down from above, a narrow cone for a
+thrust. `WeaponDef.swing_arc`, `swing_thick` and `swing_tilt` are its shape and
+`reach` its length. The server looks through it for `swing_time` seconds from
+the moment the swing lands, from wherever the player stands and looks by then,
+with the same rewind as for bullets. It hits one player, the one nearest to the
+crosshair, and never through a wall. From behind it does more. With
 a gun in hand the same swing is one key, and a timer in the player's state
 (`stab_left`) keeps the hands busy until it is over. Heavy ones land a moment
 after the key (`WeaponDef.windup`), which both sides count in the same ticks.
@@ -259,7 +264,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.37.1-3fa91c07`: the project version followed by a fingerprint of every
+`0.38.0-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu, and the

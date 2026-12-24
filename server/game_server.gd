@@ -28,9 +28,6 @@ const MAX_DROPS := 32
 const MAX_GRENADES := 48
 ## A grenade blows out windows this close, in metres.
 const GLASS_BLAST_RANGE := 7.0
-## A melee swing is tested as a bundle of rays this far to each side of the
-## aim line, so it lands on what is in front of you, not only dead centre.
-const MELEE_WIDTH := 0.28
 ## Points for the player who gets a kill, and for each other player who hurt
 ## the victim first: one point per health they took, within these limits.
 const KILL_POINTS := 100
@@ -188,6 +185,7 @@ func _physics_process(_delta: float) -> void:
 		for p: ServerPlayer in players.values():
 			p.record(tick)
 		_step_projectiles()
+		_step_swings()
 		_step_grenades()
 		_step_zones()
 		_upkeep()
@@ -291,6 +289,7 @@ func _sim(p: ServerPlayer, cmd: InputCmd) -> void:
 	var lag := 0.0
 	if not p.is_bot and lag_compensation:
 		lag = clampf(tick - cmd.render_tick, 0.0, NetConfig.MAX_REWIND_TICKS)
+	p.lag = lag
 	var spot_wait := p.state.spot_wait
 	PlayerSim.step(p.state, cmd, probe, DT, p.pid, _shots)
 	p.last_cmd = cmd
@@ -309,15 +308,18 @@ func _sim(p: ServerPlayer, cmd: InputCmd) -> void:
 		w.put_u8(_shots[0].weapon)
 		Protocol.put_v3(w, _shots[0].origin)
 		w.put_u8(_shots.size())
+		var used := WeaponDB.get_def(_shots[0].weapon, _shots[0].mods)
+		if used.is_melee():
+			p.swing = MeleeSwing.start(used, p.state.slot != PlayerState.SLOT_MELEE)
 		var felled: Array = []
 		for ev: ShotEvent in _shots:
-			var b := Projectile.from_shot(ev, p.pid, p.team, lag)
-			b.felled = felled
-			projectiles.append(b)
+			if not used.is_melee():
+				var b := Projectile.from_shot(ev, p.pid, p.team, lag)
+				b.felled = felled
+				projectiles.append(b)
 			Protocol.put_dir(w, ev.dir)
 		total_shots += 1
 		_broadcast(w.data_array, false, p.peer)
-		var used := WeaponDB.get_def(_shots[0].weapon, _shots[0].mods)
 		_alert_bots(p, used.suppressed or used.is_melee())
 	if p.state.alive and not p.state.on_floor and not p.state.climbing and not map.panes.is_empty():
 		# Diving or vaulting through a window takes the glass with it.
@@ -375,6 +377,7 @@ func _spawn(p: ServerPlayer) -> void:
 	p.entered = true
 	var spot := _pick_spawn(p.team)
 	PlayerSim.spawn(p.state, spot[0], spot[1], primary, sidearm, primary_mods, sidearm_mods, melee, nade)
+	p.swing = null
 	p.hurt_by.clear()
 	p.dazzled_until = 0
 	var lw := Protocol.writer(Protocol.S_LOADOUT)
@@ -450,14 +453,7 @@ func _hit_next(b: Projectile) -> bool:
 
 	# Test against where each enemy was when the shooter saw them.
 	var def := WeaponDB.get_def(b.weapon, b.mods)
-	var melee := def.is_melee()
 	var dir := (c - a) / seg_len
-	var side := Vector3.ZERO
-	var up := Vector3.ZERO
-	if melee:
-		side = dir.cross(Vector3.UP)
-		side = side.normalized() * MELEE_WIDTH if side.length_squared() > 0.0001 else Vector3.RIGHT * MELEE_WIDTH
-		up = side.cross(dir)
 	var when := tick - b.lag
 	var victim: ServerPlayer = null
 	var zone := Hitbox.ZONE_TORSO
@@ -468,38 +464,24 @@ func _hit_next(b: Projectile) -> bool:
 		if not q.hist_alive:
 			continue
 		var t := Hitbox.test(q.hist_pos, q.hist_crouch, a, c, q.hist_yaw, q.hist_tilt)
-		var z := Hitbox.hit_zone
-		if melee and t < 0.0:
-			for off: Vector3 in [side, -side, up, -up]:
-				t = Hitbox.test(q.hist_pos, q.hist_crouch, a + off, c + off, q.hist_yaw, q.hist_tilt)
-				if t >= 0.0:
-					z = Hitbox.hit_zone
-					break
 		if t >= 0.0 and t < limit:
 			limit = t
 			victim = q
-			zone = z
+			zone = Hitbox.hit_zone
 	# Glass does not stop a bullet. A pane on the way comes down and slows it a
 	# little, so what lies beyond has to be looked at again.
 	if not map.panes.is_empty():
 		for found: Array in probe.glass_between(a, a + dir * limit):
 			_shatter(found[0], found[1], b.vel)
-			if not melee:
-				b.through_glass(a.distance_to(found[1]))
-				return true
+			b.through_glass(a.distance_to(found[1]))
+			return true
 	if victim != null:
 		var dmg := def.damage_at(b.distance + limit) * b.speed_left()
 		if zone == Hitbox.ZONE_HEAD:
 			dmg *= def.head_mult
 		elif zone == Hitbox.ZONE_LEGS:
 			dmg *= def.legs_mult
-		if melee:
-			# From behind: the swing goes the way the victim is facing.
-			var facing := Basis(Vector3.UP, victim.state.yaw) * Vector3.FORWARD
-			var flat := Vector3(c.x - a.x, 0.0, c.z - a.z).normalized()
-			if flat.dot(facing) > 0.5:
-				dmg *= def.back_mult
-		_damage(victim, players.get(b.owner), maxi(1, roundi(dmg)), zone, b.weapon, Vector3.INF, 0.0 if melee else b.distance + limit, b.felled)
+		_damage(victim, players.get(b.owner), maxi(1, roundi(dmg)), zone, b.weapon, Vector3.INF, b.distance + limit, b.felled)
 		if victim.is_bot and bot_mode != "":
 			# Target dummies stop every bullet, so tests count one hit a shot.
 			b.dead = true
@@ -515,6 +497,82 @@ func _hit_next(b: Projectile) -> bool:
 		return b.go_through(limit, depth, depth)
 	b.distance += seg_len
 	return false
+
+
+# ------------------------------------------------------------------ melee
+
+func _step_swings() -> void:
+	for p: ServerPlayer in players.values():
+		if p.swing == null:
+			continue
+		if not p.state.alive or _cut(p, p.swing) or p.swing.ticks_left <= 1:
+			p.swing = null
+		else:
+			p.swing.ticks_left -= 1
+
+
+## One tick of a swing, from where the player stands and looks by now. Returns true
+## if it hit somebody, which ends it.
+func _cut(p: ServerPlayer, swing: MeleeSwing) -> bool:
+	var def := WeaponDB.get_def(swing.weapon)
+	var eye := p.state.eye_pos()
+	var view := Basis.from_euler(Vector3(p.state.pitch, p.state.yaw, 0.0))
+	var ahead := view * Vector3.FORWARD
+	if swing.fresh:
+		swing.fresh = false
+		var wall := probe.ray(eye, eye + ahead * def.reach)
+		_smash(eye, wall.position if not wall.is_empty() else eye + ahead * def.reach)
+	var fan := MeleeSwing.fan(def, swing.left_handed)
+	var when := tick - p.lag
+	var far := def.reach + 2.0 # nobody is longer than that, even lying down
+	var nearest := fan.size()
+	var victim: ServerPlayer = null
+	var zone := Hitbox.ZONE_TORSO
+	var at := Vector3.ZERO
+	for q: ServerPlayer in players.values():
+		if q.team == p.team or q.pid == p.pid:
+			continue
+		# Where they were when the one swinging saw them, as with bullets.
+		q.history_at(when)
+		if not q.hist_alive or q.hist_pos.distance_squared_to(eye) > far * far:
+			continue
+		for i in nearest:
+			var line := view * fan[i]
+			var t := Hitbox.test(q.hist_pos, q.hist_crouch, eye, eye + line * def.reach, q.hist_yaw, q.hist_tilt, MeleeSwing.EDGE)
+			if t < 0.0:
+				continue
+			var hit_zone := Hitbox.hit_zone
+			if not probe.ray(eye, eye + line * t).is_empty():
+				continue # there is a wall between
+			nearest = i
+			victim = q
+			zone = hit_zone
+			at = eye + line * t
+			break
+	if victim == null:
+		return false
+	_smash(eye, at)
+	var dmg := def.damage_near
+	if zone == Hitbox.ZONE_HEAD:
+		dmg *= def.head_mult
+	elif zone == Hitbox.ZONE_LEGS:
+		dmg *= def.legs_mult
+	# From behind: they are looking the same way as whoever hits them.
+	var to_them := victim.hist_pos - p.state.pos
+	to_them.y = 0.0
+	if to_them.length_squared() < 0.01:
+		to_them = Vector3(ahead.x, 0.0, ahead.z)
+	if to_them.normalized().dot(Basis(Vector3.UP, victim.hist_yaw) * Vector3.FORWARD) > 0.5:
+		dmg *= def.back_mult
+	_damage(victim, p, maxi(1, roundi(dmg)), zone, swing.weapon, Vector3.INF, 0.0, [])
+	return true
+
+
+## Break the windows between two points, if there are any.
+func _smash(from: Vector3, to: Vector3) -> void:
+	if not map.panes.is_empty():
+		for found: Array in probe.glass_between(from, to):
+			_shatter(found[0], found[1], to - from)
 
 
 # ------------------------------------------------------------------ glass

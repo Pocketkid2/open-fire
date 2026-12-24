@@ -15,7 +15,7 @@ const GRENADE := 3
 const STAT_NAMES: Array[String] = ["Damage", "Fire rate", "Range", "Penetration", "Hip accuracy", "Recoil control", "Aim speed", "Mobility"]
 const FACT_NAMES: Array[String] = ["Fire", "Rounds a minute", "Magazine", "Spare rounds", "Ammunition", "Damage", "Reload", "Bullet speed"]
 const MELEE_STATS: Array[String] = ["Damage", "From behind", "Swing speed", "Reach", "Quick swing", "Mobility"]
-const MELEE_FACTS: Array[String] = ["Hits to kill", "Damage", "From behind", "Reach", "Swings a minute", "Lands after", "Quick swing", "Running with it"]
+const MELEE_FACTS: Array[String] = ["Hits to kill", "Damage", "From behind", "Reach", "Covers", "Swings a minute", "Lands after", "Quick swing"]
 const GRENADE_FACTS: Array[String] = ["You carry", "Fuse", "When it lands", "Thrown at", "Effect", "Strength", "Reaches", "Lasts"]
 ## How a gun fires is written beside its name in one of these colours.
 const FIRE_COLORS := {
@@ -333,8 +333,7 @@ static func fact_names_of(def: WeaponDef) -> Array[String]:
 static func facts_of(def: WeaponDef) -> PackedStringArray:
 	if def.is_melee():
 		return PackedStringArray([str(ceili(PlayerState.MAX_HEALTH / def.damage_near)), str(roundi(def.damage_near)), str(roundi(def.damage_near * def.back_mult)),
-				"%.1f m" % def.reach, str(roundi(def.rpm)), "%.2f s" % def.windup if def.windup > 0.0 else "At once", "%.2f s" % def.quick,
-				"%d%% faster" % roundi(def.move_mult * 100.0 - 100.0) if def.move_mult > 1.0 else "No faster"])
+				"%.1f m" % def.reach, "%d° %s" % [roundi(def.swing_arc), "ahead" if def.swing_arc == def.swing_thick else ("down" if def.swing_tilt > 45.0 else "across")], str(roundi(def.rpm)), "%.2f s" % def.windup if def.windup > 0.0 else "At once", "%.2f s" % def.quick])
 	if def.is_grenade():
 		var strength := "%d damage" % roundi(def.damage_near)
 		var lasts := "%.0f s" % def.lasts

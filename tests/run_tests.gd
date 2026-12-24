@@ -59,6 +59,9 @@ func _run() -> void:
 	_test_bot_looking()
 	_test_bot_routes()
 	_test_server_rules()
+	await process_frame # or the next server's map is built inside the last one's
+	await _test_swings()
+	await process_frame
 	_test_hibernation()
 	_test_teams()
 	_test_spotting()
@@ -891,7 +894,6 @@ func _test_ballistics() -> void:
 		return -1
 	check(zone.call(0.0) != Hitbox.ZONE_HEAD, "aimed dead on, the bullet passes under the head")
 	check(zone.call(def.drop_at(100.0)) == Hitbox.ZONE_HEAD, "held over by the drop, it hits the head")
-	check(WeaponDB.get_def(WeaponDB.melee_id).bullet_gravity == 0.0, "a knife swing does not fall")
 	_test_tracker(guns)
 
 
@@ -1230,22 +1232,6 @@ func _test_melee() -> void:
 	run(st, 3, 127, 0, InputCmd.SPRINT | InputCmd.FIRE, shots)
 	check(shots.size() == 1, "a swing lands straight out of a sprint")
 
-	# The swing is a bullet that stops at arm's length.
-	var ev: ShotEvent = shots[0]
-	var b := Projectile.from_shot(ev, 0, 0, 0.0)
-	var reached := 0.0
-	for i in 6:
-		b.advance(DT)
-		if b.dead:
-			break
-		reached += b.seg_from.distance_to(b.seg_to)
-		b.distance += b.seg_from.distance_to(b.seg_to)
-	check(near(reached, knife.reach, 0.01) and b.dead, "the swing reaches %.2f m and no further" % reached)
-	var target := ev.origin + ev.dir * 1.5 - Vector3(0.0, 1.2, 0.0)
-	b = Projectile.from_shot(ev, 0, 0, 0.0)
-	b.advance(DT)
-	check(Hitbox.test(target, 0.0, b.seg_from, b.seg_to) >= 0.0, "someone 1.5 m ahead is hit")
-	check(Hitbox.test(target + ev.dir * 1.6, 0.0, b.seg_from, b.seg_to) < 0.0, "someone 3.1 m ahead is not")
 	check(knife.damage_near * knife.back_mult >= PlayerState.MAX_HEALTH and knife.damage_near < PlayerState.MAX_HEALTH, "from behind it kills outright; from the front it takes two")
 	c = make_cmd(st, 0, 0, InputCmd.SLOT_A)
 	PlayerSim.step(st, c, _probe, DT, 0, shots)
@@ -1739,7 +1725,7 @@ func _test_zones() -> void:
 func _test_grenade_effects() -> void:
 	print("what grenades do")
 	var srv := GameServer.new()
-	srv.port = 27937
+	srv.port = 27977
 	srv.map_name = "crossdock"
 	srv.bot_mode = "still"
 	root.add_child(srv)
@@ -2677,6 +2663,114 @@ func _test_health_bar() -> void:
 	bar.free()
 
 
+## The space each melee weapon cuts through, on a real GameServer.
+func _test_swings() -> void:
+	print("swings")
+	var srv := GameServer.new()
+	srv.port = 27977
+	srv.map_name = "crossdock"
+	srv.fill = 0
+	root.add_child(srv)
+	srv.set_physics_process(false)
+	var a := srv._add_player("A", true, 0)
+	var b := srv._add_player("B", true, 0)
+	var c := srv._add_player("C", true, 0)
+	c.team = b.team
+	var here := Vector3(-46, 0, 0)
+	var put := func(p: ServerPlayer, pos: Vector3, yaw: float, melee: int, crouch := 0.0) -> void:
+		PlayerSim.spawn(p.state, pos, yaw, WeaponDB.primaries[0], WeaponDB.sidearms[0], 0, 0, melee)
+		p.state.crouch_t = crouch
+		p.state.equip_left = 0.0
+		p.protect_until = 0
+		p.record(srv.tick)
+	var far_away := here + Vector3(0, 0, 40)
+	# Swings `id` once at somebody `distance` off, `aside` degrees to the right of
+	# where A looks and with A looking `up`, and tells whether it landed.
+	var lands := func(id: int, distance: float, aside: float, up := 0.0, quick := false, crouch := 0.0) -> bool:
+		var yaw := -PI * 0.5
+		put.call(a, here, yaw, id)
+		put.call(c, far_away, 0.0, id)
+		put.call(b, here + Vector3.FORWARD.rotated(Vector3.UP, yaw - deg_to_rad(aside)) * distance, yaw + PI, id, crouch)
+		a.state.pitch = deg_to_rad(up)
+		a.swing = MeleeSwing.start(WeaponDB.get_def(id), quick)
+		while a.swing != null:
+			srv._step_swings()
+		return b.state.health < PlayerState.MAX_HEALTH
+	# The furthest `lands` still says yes to, going up from `from` in steps.
+	var most := func(from: float, step: float, ask: Callable) -> float:
+		var at := from
+		while absf(at) < 180.0 and ask.call(at + step):
+			at += step
+		return at
+	var wide := {}
+	var table: PackedStringArray = []
+	for id in WeaponDB.melees:
+		var def := WeaponDB.get_def(id)
+		var out: float = most.call(0.8, 0.05, func(d: float) -> bool: return lands.call(id, d, 0.0))
+		var right: float = most.call(0.0, 2.0, func(deg: float) -> bool: return lands.call(id, 1.8, deg))
+		var left: float = -most.call(0.0, -2.0, func(deg: float) -> bool: return lands.call(id, 1.8, deg))
+		var over: float = most.call(0.0, 2.0, func(deg: float) -> bool: return lands.call(id, 1.8, 0.0, deg))
+		wide[def.blade] = left + right
+		table.append("%s %.2f m, %.0f° left %.0f° right, %.0f° above" % [def.display_name, out, left, right, over])
+		# To the skin of somebody a third of a metre thick, and a hand further.
+		check(out > def.reach + 0.3 and out < def.reach + Hitbox.TORSO_R + MeleeSwing.EDGE + 0.05, "%s: reaches somebody %.2f m away" % [def.display_name, out])
+		var sure := rad_to_deg(def.swing_across())
+		check(minf(left, right) >= sure and maxf(left, right) <= sure + 26.0, "%s: from %.0f° on the left to %.0f° on the right of where one looks" % [def.display_name, left, right])
+		check(not lands.call(id, 0.9, 180.0) and not lands.call(id, 0.9, -130.0), "%s: never somebody behind one's back" % def.display_name)
+		check(lands.call(id, 1.2, 0.0, 0.0, false, 1.0), "%s: somebody crouching in front is hit looking straight ahead" % def.display_name)
+	print("        ", "\n        ".join(table))
+	check(wide[WeaponDef.BLADE_MACHETE] > wide[WeaponDef.BLADE_HOOK] and wide[WeaponDef.BLADE_HOOK] > wide[WeaponDef.BLADE_KNIFE] and wide[WeaponDef.BLADE_KNIFE] > wide[WeaponDef.BLADE_HATCHET] and wide[WeaponDef.BLADE_KNIFE] > wide[WeaponDef.BLADE_SPIKE], "a machete sweeps widest, then the hook, then the knife; what comes from above or goes straight in is narrow")
+	# A slice on its side reaches lower than one that lies flat.
+	var hammer := WeaponDB.find("Lump Hammer")
+	var spike := WeaponDB.find("Trench Spike")
+	check(lands.call(hammer, 1.6, 0.0, 50.0) and not lands.call(spike, 1.6, 0.0, 50.0), "a hammer that comes down from above hits somebody below where one looks, a thrust does not")
+	# Left-handed it is the other way round.
+	var machete := WeaponDB.find("Machete")
+	var one := MeleeSwing.fan(WeaponDB.get_def(machete), false)
+	var other := MeleeSwing.fan(WeaponDB.get_def(machete), true)
+	var mirrored := one.size() == other.size() and one[0].is_equal_approx(Vector3.FORWARD)
+	for dir in one:
+		mirrored = mirrored and Array(other).any(func(o: Vector3) -> bool: return o.is_equal_approx(dir * Vector3(-1.0, 1.0, 1.0)))
+	check(mirrored, "the left hand swings the same the other way round, and the middle comes first")
+
+	# Of two in the way it takes the one in the middle of the view, and only that one.
+	put.call(a, here, -PI * 0.5, machete)
+	put.call(b, here + Vector3(1.0, 0, 1.2), PI * 0.5, machete)
+	put.call(c, here + Vector3(2.4, 0, 0), PI * 0.5, machete)
+	a.swing = MeleeSwing.start(WeaponDB.get_def(machete), false)
+	while a.swing != null:
+		srv._step_swings()
+	check(c.state.health < PlayerState.MAX_HEALTH and b.state.health == PlayerState.MAX_HEALTH, "of two in reach it hits the one nearest to the crosshair, and nobody else")
+	# Turning into somebody while the blade is still moving counts.
+	put.call(a, here, PI * 0.5, machete)
+	put.call(b, here + Vector3(1.6, 0, 0), PI * 0.5, machete)
+	a.swing = MeleeSwing.start(WeaponDB.get_def(machete), false)
+	srv._step_swings()
+	var not_yet := b.state.health == PlayerState.MAX_HEALTH and a.swing != null
+	a.state.yaw = -PI * 0.5
+	srv._step_swings()
+	check(not_yet and b.state.health < PlayerState.MAX_HEALTH and a.swing == null, "turning into somebody while it is still going by hits them, once")
+	# Walls stop it.
+	var wall := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(0.1, 4.0, 6.0)
+	shape.shape = box
+	wall.add_child(shape)
+	wall.collision_layer = 1
+	srv.add_child(wall)
+	wall.global_position = here + Vector3(0.8, 1.0, 0.0)
+	PhysicsServer3D.body_set_state(wall.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, wall.global_transform)
+	await physics_frame
+	await physics_frame
+	var through: bool = lands.call(machete, 1.5, 0.0)
+	wall.queue_free()
+	await physics_frame
+	await physics_frame
+	check(not through and lands.call(machete, 1.5, 0.0), "nothing is hit through a wall")
+	srv.queue_free()
+
+
 ## The server's own rulings, on a real GameServer driven by hand: knife hits,
 ## blasts, cover, team mates, and picking up ammunition.
 func _test_server_rules() -> void:
@@ -2706,8 +2800,8 @@ func _test_server_rules() -> void:
 		for q: ServerPlayer in srv.players.values():
 			q.record(srv.tick)
 		srv._sim(p, make_cmd(p.state, 0, 0, InputCmd.FIRE))
-		srv._step_projectiles()
-		srv._step_projectiles()
+		while p.swing != null:
+			srv._step_swings()
 
 	# --- knife
 	var knife := WeaponDB.get_def(WeaponDB.melee_id)
@@ -3287,8 +3381,7 @@ func _test_spotting() -> void:
 	b.protect_until = 0
 	a.protect_until = 0
 	srv._sim(a, make_cmd(a.state, 0, 0, InputCmd.MELEE))
-	srv._step_projectiles()
-	srv._step_projectiles()
+	srv._step_swings()
 	var knife := WeaponDB.get_def(WeaponDB.melee_id)
 	check(b.state.health == PlayerState.MAX_HEALTH - roundi(knife.damage_near) and a.state.slot == 0, "a quick swing with a gun in hand cuts like the knife (health %d)" % b.state.health)
 	srv.queue_free()

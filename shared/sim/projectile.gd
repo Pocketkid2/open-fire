@@ -33,9 +33,6 @@ var lag := 0.0
 var distance := 0.0
 var life := 0.0
 var dead := false
-## Metres after which it stops. Bullets fly until they hit or fade; a melee
-## swing is a "bullet" that reaches a couple of metres.
-var reach := MAX_DISTANCE
 ## Seconds it had already been flying when the tick it was fired in ended.
 ## The first advance() covers that as well, so the path is swept from the
 ## muzzle on and nothing standing close in front of the gun is skipped.
@@ -66,8 +63,6 @@ static func from_shot(ev: ShotEvent, p_owner: int, p_team: int, p_lag: float) ->
 	p.team = p_team
 	p.lag = p_lag
 	p.penetration = def.penetration
-	if def.reach > 0.0:
-		p.reach = def.reach
 	# A shot fired partway through the tick has already flown a little.
 	p.head_start = maxf(ev.sub_t, 0.0)
 	return p
@@ -80,9 +75,9 @@ func advance(dt: float) -> void:
 	head_start = 0.0
 	vel.y -= gravity * t
 	var step := vel * t
-	# Stop at the end of its reach. The caller adds this segment to `distance`
+	# Stop at MAX_DISTANCE. The caller adds this segment to `distance`
 	# when it tests it, so the next advance() finds nothing left and ends it.
-	var left := reach - distance
+	var left := MAX_DISTANCE - distance
 	if step.length_squared() > left * left:
 		step = step.normalized() * maxf(left, 0.0)
 	pos += step
