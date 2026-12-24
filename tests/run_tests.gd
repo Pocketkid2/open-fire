@@ -58,6 +58,7 @@ func _run() -> void:
 	_test_bot_looking()
 	_test_bot_routes()
 	_test_server_rules()
+	_test_hibernation()
 	_test_teams()
 	_test_spotting()
 	_test_pointing()
@@ -2970,6 +2971,36 @@ func _test_server_rules() -> void:
 	check(Console.tidy("Ann \u001b[31m\u202eB\n[b]") == "Ann [31mB[b]", "a name cannot steer the terminal it is printed in")
 	check(Console.paint("x", Console.RED) == "\u001b[91mx\u001b[0m", "colours are put around a line")
 	srv.free()
+
+
+func _test_hibernation() -> void:
+	print("hibernation")
+	var srv := GameServer.new()
+	srv.port = 27933
+	srv.map_name = "crossdock"
+	srv.fill = 4
+	root.add_child(srv)
+	srv.set_physics_process(false)
+	var fps := Engine.max_fps
+	var step := func(n: int) -> int:
+		var from := srv.tick
+		for i in n:
+			srv._physics_process(NetConfig.TICK_DT)
+		return srv.tick - from
+	check(step.call(GameServer.HIBERNATE_AFTER + 20) == GameServer.HIBERNATE_AFTER + 20 and not srv.hibernating, "a server that is not told to hibernate never does")
+	srv.hibernates = true
+	check(step.call(GameServer.HIBERNATE_AFTER - 1) == GameServer.HIBERNATE_AFTER - 1 and not srv.hibernating, "one that is waits a few seconds after the last person")
+	check(step.call(50) == 0 and srv.hibernating, "and then the match stands still")
+	check(Engine.max_fps == GameServer.HIBERNATE_RATE and Engine.physics_ticks_per_second == GameServer.HIBERNATE_RATE, "and the server runs %d times a second" % GameServer.HIBERNATE_RATE)
+	srv.transport._heard[77] = Time.get_ticks_msec()
+	check(step.call(10) == 10 and not srv.hibernating, "it goes on the moment somebody connects")
+	check(Engine.max_fps == fps and Engine.physics_ticks_per_second == NetConfig.TICK_RATE, "at full speed")
+	check(step.call(GameServer.HIBERNATE_AFTER * 2) == GameServer.HIBERNATE_AFTER * 2, "and for as long as they are there")
+	srv.transport._heard.clear()
+	step.call(GameServer.HIBERNATE_AFTER + 5)
+	check(srv.hibernating, "when they are gone it stops again")
+	srv.free()
+	check(Engine.max_fps == fps and Engine.physics_ticks_per_second == NetConfig.TICK_RATE, "closing the server leaves the engine as it was")
 
 
 func _test_teams() -> void:

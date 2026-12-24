@@ -65,6 +65,10 @@ var round_seconds := 600
 var print_stats := false
 ## Shut down once every human has left. Used by servers a client starts for itself.
 var quit_when_empty := false
+## Pause the match while nobody is connected, bots or not, and look only a few
+## times a second whether somebody is at the door. Off unless asked for, so that
+## tests can step an empty server.
+var hibernates := false
 var net_lag_ms := 0.0
 var net_jitter_ms := 0.0
 var net_loss := 0.0
@@ -97,6 +101,12 @@ var _peer_pid: Dictionary = {} # ENet peer -> pid
 var _shots: Array = []
 var _regen_acc := 0.0
 var _next_drop_id := 1
+const HIBERNATE_AFTER := 5 * TICK_RATE ## ticks without anybody connected
+const HIBERNATE_RATE := 10 ## looks at the door per second
+var hibernating := false
+var _alone_ticks := 0
+var _awake_fps := 0
+
 var _next_grenade_id := 1
 var _empty_seconds := 0
 var _votes_changed := false
@@ -147,6 +157,7 @@ func _ready() -> void:
 		push_error("Server: cannot listen on UDP port %d (%s)" % [port, error_string(err)])
 		get_tree().quit(1)
 		return
+	transport.peer_connected.connect(func(_peer: int) -> void: _wake())
 	transport.peer_disconnected.connect(_on_peer_disconnected)
 	transport.packet.connect(_on_packet)
 
@@ -164,6 +175,8 @@ func _physics_process(_delta: float) -> void:
 		return
 	var t0 := Time.get_ticks_usec()
 	transport.poll()
+	if hibernates and _hibernate():
+		return
 	tick += 1
 
 	if phase == Protocol.PHASE_PLAYING:
@@ -213,6 +226,40 @@ func _physics_process(_delta: float) -> void:
 		if _empty_seconds > 20:
 			print("No players left, shutting down.")
 			get_tree().quit()
+
+
+## Whether there is nothing to do for want of anybody to do it for.
+func _hibernate() -> bool:
+	if transport.peer_count() > 0:
+		_alone_ticks = 0
+		_wake()
+		return false
+	if not hibernating:
+		_alone_ticks += 1
+		if _alone_ticks < HIBERNATE_AFTER:
+			return false
+		hibernating = true
+		_awake_fps = Engine.max_fps
+		Engine.max_fps = HIBERNATE_RATE
+		Engine.physics_ticks_per_second = HIBERNATE_RATE
+		print("Nobody is here. The match is paused until somebody connects.")
+	return true
+
+
+## The match goes on where it stopped.
+func _wake() -> void:
+	if not hibernating:
+		return
+	hibernating = false
+	Engine.max_fps = _awake_fps
+	Engine.physics_ticks_per_second = TICK_RATE
+	_stats_time = Time.get_ticks_msec()
+	_stats_bytes = transport.bytes_out
+	print("Somebody is connecting. The match goes on.")
+
+
+func _exit_tree() -> void:
+	_wake()
 
 
 # ------------------------------------------------------------------ players

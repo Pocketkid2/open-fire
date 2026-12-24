@@ -7,7 +7,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.36, first playable.** Team deathmatch on eight maps, with 24 guns
+Status: **0.37, first playable.** Team deathmatch on eight maps, with 24 guns
 and their attachments, six melee weapons, eight kinds of grenade, bots, ledges and
 windows to vault, and glass that breaks.
 
@@ -288,11 +288,12 @@ Open or forward the UDP port.
 | `--round-time` | 600 | Seconds |
 | `--no-day-cycle` | off | Each map stays at its own time of day |
 | `--stats` | off | Print tick time and traffic every 5 seconds |
+| `--no-hibernate` | off | Bots play on with nobody there. Otherwise the match pauses until somebody connects, and the server uses next to nothing |
 
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.36.0-2791a05f`: the version, then a fingerprint of the scripts,
+it starts (`0.37.0-2791a05f`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message that names both and says which is older. To fix it,
 run `git pull` and `godot --headless --path . --import` on both machines, and

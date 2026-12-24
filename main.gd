@@ -16,6 +16,7 @@ extends Node
 ##     --no-day-cycle         every map stays at its own time of day
 ##     --stats                print a status line every 5 seconds
 ##     --quit-when-empty      shut down after the last human leaves
+##     --no-hibernate         play on with nobody there (otherwise the match pauses)
 ##   --connect=host[:port]    join a server straight away
 ##   --quickplay              start a private server with bots and join it
 ##     --map=vespers          (the menu's map picker otherwise)
@@ -171,6 +172,7 @@ func _start_server() -> void:
 	server.clock.running = not CmdArgs.has("no-day-cycle")
 	server.print_stats = CmdArgs.has("stats")
 	server.quit_when_empty = CmdArgs.has("quit-when-empty")
+	server.hibernates = not CmdArgs.has("no-hibernate") and not server.quit_when_empty
 	server.net_lag_ms = CmdArgs.get_float("net-lag")
 	server.net_jitter_ms = CmdArgs.get_float("net-jitter")
 	server.net_loss = CmdArgs.get_float("net-loss")
@@ -222,6 +224,8 @@ static func server_help() -> String:
 		row.call("--stats", "off", "Print tick time and traffic every 5 seconds. Always on"),
 		row.call("", "", "in tools/server.sh"),
 		row.call("--quit-when-empty", "off", "Shut down when the last person leaves"),
+		row.call("--no-hibernate", "off", "Let the bots play on with nobody there. Otherwise the match"),
+		row.call("", "", "pauses until somebody connects, and the server rests"),
 		row.call("--duration=SECONDS", "off", "Shut down after this long"),
 		row.call("--build-id", "", "Print this copy's build id and quit. Players need the same one"),
 		row.call("--help", "", "Print this and quit"),

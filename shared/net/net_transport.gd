@@ -107,6 +107,11 @@ func drop(peer: int) -> void:
 		_peer.disconnect_peer(peer, true)
 
 
+## How many are connected, whether they have joined the match yet or not.
+func peer_count() -> int:
+	return _heard.size()
+
+
 ## How many seconds ago a peer was last heard. A client asks about SERVER_PEER,
 ## a server also while peer_disconnected is being told about somebody.
 func silence(peer: int) -> float:
