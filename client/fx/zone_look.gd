@@ -3,7 +3,7 @@ extends Node3D
 ## Draws one Zone: the smoke or the fire a grenade has left, patch for patch as
 ## the server reckons with it.
 
-const TONGUES := 5 ## flames to a patch
+const TONGUES := 5.5 ## flames to a patch a metre in radius; a larger one has more
 
 static var _puff: SphereMesh
 static var _tongue: CylinderMesh
@@ -59,7 +59,7 @@ func _build_fire() -> void:
 	rng.seed = hash(zone.pos)
 	var at: Array[Transform3D] = []
 	for i in zone.spots.size():
-		for k in TONGUES:
+		for k in roundi(TONGUES * zone.sizes[i] * zone.sizes[i]):
 			var out := Vector3(rng.randf_range(-1.0, 1.0), 0.0, rng.randf_range(-1.0, 1.0)) * zone.sizes[i] * 0.62
 			var wide := rng.randf_range(0.34, 0.62)
 			at.append(Transform3D(Basis.from_scale(Vector3(wide, rng.randf_range(0.6, 1.35), wide)), zone.spots[i] + out))

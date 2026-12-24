@@ -1585,7 +1585,7 @@ func _test_grenade_kinds() -> void:
 	var burner := WeaponDB.get_def(WeaponDB.find("Incendiary Grenade"))
 	var bottle := WeaponDB.get_def(WeaponDB.find("Molotov"))
 	check(hits >= 2 and ticks == burner.fuse_ticks(), "an incendiary grenade bounces, %d times, and goes off after %.1f s" % [hits, ticks * DT])
-	check(near(pow(burner.range_far / bottle.range_far, 2.0), 1.25, 0.01) and burner.lasts == 10.0, "it covers a quarter more floor than a Molotov, for %.0f s" % burner.lasts)
+	check(near(burner.range_far / bottle.range_far, 1.2, 0.01) and burner.lasts == 10.0, "its fire reaches a fifth further than a Molotov's, %.1f m, for %.0f s" % [burner.range_far, burner.lasts])
 	check(not bottle.has_fuse() and bottle.reserve == WeaponDB.get_def(WeaponDB.grenade_id).reserve and bottle.damage_near < burner.damage_near, "of which there are as many as frags, and which burn a little less")
 
 	g = _thrown("Sticky Charge", Vector3(-49.0, 1.6, 0), Vector3(-1, 0, 0))
@@ -1699,7 +1699,7 @@ func _test_zones() -> void:
 				hot[id] += 0.01 if burning else 0.0
 				cold += int(not burning and off.length() < reach * 0.95)
 	check(cold == 0, "there is nowhere to stand in the middle of one")
-	check(near(hot[fire_id] / hot[WeaponDB.find("Molotov")], 1.25, 0.03), "an incendiary's covers %.0f m², a Molotov's %.0f" % [hot[fire_id], hot[WeaponDB.find("Molotov")]])
+	check(near(hot[fire_id] / hot[WeaponDB.find("Molotov")], 1.44, 0.04), "an incendiary's covers %.0f m², a Molotov's %.0f" % [hot[fire_id], hot[WeaponDB.find("Molotov")]])
 	check(not f.burns(Vector3(-38, 1.6, 2)), "but not somebody jumping over it")
 	var high := Zone.left_by(fire_id, Vector3(-38, 3.0, 2), _probe, 0, 0)
 	check(high.spots.size() == f.spots.size() and near(high.spots[0].y, 0.0, 0.02), "one that bursts in the air falls to the floor")

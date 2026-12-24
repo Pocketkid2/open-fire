@@ -261,7 +261,7 @@ from behind in one blow.
 | Sticky Charge | 2 | 3.0 s | Holds on to walls, ceilings and enemies. 6.2 m |
 | Flash | 3 | 1.6 s | Blinds for up to 3.6 s: longest up close and looking at it. The Game page has a black flash instead of a white one |
 | Smoke | 4 | 3.0 s | 15 seconds of cloud that nobody can see, spot or be spotted through, bots included. Puts out fires |
-| Incendiary | 2 | 4.0 s | Bounces. 10 seconds of burning floor, 3.8 m around, 28 damage a second |
+| Incendiary | 2 | 4.0 s | Bounces. 10 seconds of burning floor, 4.1 m around, 28 damage a second |
 | Molotov | 3 | none | Breaks on contact. 7 seconds of burning floor, 3.4 m around, 24 damage a second |
 
 If somebody you blinded is killed by a team mate meanwhile, you get an assist.
@@ -293,7 +293,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.38.0-2791a05f`: the version, then a fingerprint of the scripts,
+it starts (`0.38.1-2791a05f`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message that names both and says which is older. To fix it,
 run `git pull` and `godot --headless --path . --import` on both machines, and
