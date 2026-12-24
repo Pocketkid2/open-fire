@@ -45,6 +45,7 @@ func _run() -> void:
 	_test_under()
 	_test_launcher()
 	_test_chambers()
+	_test_empties()
 	_test_ballistics()
 	_test_locust()
 	_test_burst_fire()
@@ -599,7 +600,7 @@ func _test_bipod() -> void:
 func _test_gun_list() -> void:
 	print("the list of guns")
 	var guns := WeaponDB.primaries + WeaponDB.sidearms
-	check(WeaponDB.primaries.size() == 20 and WeaponDB.sidearms.size() == 5, "there are %d primaries and %d sidearms" % [WeaponDB.primaries.size(), WeaponDB.sidearms.size()])
+	check(WeaponDB.primaries.size() == 20 and WeaponDB.sidearms.size() == 6, "there are %d primaries and %d sidearms" % [WeaponDB.primaries.size(), WeaponDB.sidearms.size()])
 	var seen := {}
 	var lines: PackedStringArray = []
 	for group: Array in WeaponDB.by_category(guns):
@@ -4136,7 +4137,7 @@ func _test_under() -> void:
 
 ## The launcher that is a gun of its own.
 func _test_launcher() -> void:
-	print("a grenade launcher for a primary")
+	print("a grenade launcher of its own")
 	const FIRE := InputCmd.FIRE
 	var id := WeaponDB.find("Bullfrog Launcher")
 	var def := WeaponDB.get_def(id)
@@ -4145,7 +4146,26 @@ func _test_launcher() -> void:
 	check(def.damage_near == slung.damage_near and def.range_far == slung.range_far and def.throw_speed > slung.throw_speed, "they are as strong as those from under a rifle and fly faster")
 	check(range(AttachmentDef.SLOT_COUNT).all(func(slot: int) -> bool: return WeaponDB.options(def, slot).size() == 1), "nothing can be fitted to it")
 	var st := _holding(id)
-	check(st.slot == 0 and st.ammo() == 1 and st.reserve() == def.reserve, "one is in it, and %d more" % def.reserve)
+	check(st.slot == 0 and st.ammo() == 1 and st.reserve() == 11, "one is in it, and %d more" % st.reserve())
+	# The same one for a sidearm, with fewer grenades.
+	var small := WeaponDB.get_def(WeaponDB.find("Bullfrog Launcher", WeaponDB.sidearms))
+	var other: Array[String] = []
+	for p: Dictionary in def.get_property_list():
+		if p.usage & PROPERTY_USAGE_SCRIPT_VARIABLE and not p.name in ["id", "slot_type", "reserve"] and def.get(p.name) != small.get(p.name):
+			other.append(p.name)
+	check(small.id != id and not WeaponDB.primaries.has(small.id) and other.is_empty(), "it is a sidearm as well, the same in everything else %s" % [other])
+	var side := _holding(small.id)
+	check(side.slot == 1 and side.ammo() == 1 and side.reserve() == 4 and small.max_rounds() == 5, "which comes with five in all")
+	var chosen := [Settings.primary, Settings.sidearm]
+	Settings.primary = def.display_name
+	Settings.sidearm = def.display_name
+	var loadout := Settings.loadout()
+	Settings.primary = chosen[0]
+	Settings.sidearm = chosen[1]
+	check(loadout[0] == id and loadout[2] == small.id, "chosen by the same name in either place, each is the right one")
+	var drop := AmmoDrop.from_state(st, 1, 0)
+	side.pos = st.pos
+	check(drop.offer(side)[1] == 0 and drop.can_swap(side), "a full one takes no more off the ground, but can be swapped for the one lying there")
 	var fired := 0
 	var ticks := 0
 	var thrown := true
@@ -4183,6 +4203,7 @@ func _test_launcher() -> void:
 		brain.skill = i / 600.0
 		bots[brain.pick_gun(WeaponDB.primaries)] = true
 	check(not bots.has(id) and bots.size() >= WeaponDB.primaries.size() - 1, "bots carry every primary but this one")
+	check(range(300).all(func(_i: int) -> bool: return brain.pick_gun(WeaponDB.sidearms) != small.id), "nor is it their sidearm")
 	var facts := LoadoutPanel.facts_of(def)
 	check(facts.size() == LoadoutPanel.fact_names_of(def).size() and facts[0] == "Single shot" and facts[5] == "140 damage" and facts[7] == "4.6 m", "the loadout says what it does: %s" % ", ".join(facts))
 
@@ -4233,7 +4254,88 @@ func _test_chambers() -> void:
 			if not _meets(faces, Vector3(hole.x, hole.y + r * 1.22, 1.0), Vector3(hole.x, hole.y + r * 1.22, -1.0)):
 				solid.append(d.display_name + " has no wall")
 		gun.free()
-	check(looked == 4 * (2 + 2 + 1 + 1 + 6) and solid.is_empty(), "two double barrels, two launchers and a revolver are hollow where the rounds go in %s" % [solid])
+	check(looked == 4 * (2 + 2 + 1 + 1 + 1 + 6) and solid.is_empty(), "two double barrels, two launchers and a revolver are hollow where the rounds go in %s" % [solid])
+
+
+## What has been fired comes out again: guns loaded by hand throw their empties
+## clear or have them tipped out, and a pump throws one every time it is worked.
+func _test_empties() -> void:
+	print("empties")
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	var vm := Viewmodel.new()
+	cam.add_child(vm)
+	var pumps := 0
+	var emptied := 0
+	var wrong: Array[String] = []
+	var tipped := 0.0
+	var choices: Array = (WeaponDB.primaries + WeaponDB.sidearms).map(func(id: int) -> Array: return [id, 0])
+	for n: String in ["Grenade Launcher", "Underbarrel Shotgun"]:
+		var att := WeaponDB.find_attachment(n)
+		choices.append([WeaponDB.primaries[0], WeaponDB.with_mod(0, att.slot, att.index)])
+	for choice: Array in choices:
+		var def := WeaponDB.get_def(choice[0], choice[1])
+		var used := def.under if def.under != null else def
+		var st := _holding(def.id, def.mods)
+		if used != def:
+			for i in 90:
+				run(st, 1, 0, 0, InputCmd.UNDER if i == 0 else 0)
+		if st.def() != used:
+			wrong.append(used.display_name + " is not in hand")
+			continue
+		for i in 20:
+			vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
+		var cases: Array[Node3D] = []
+		for i in 8:
+			var node := vm.gun.get_node_or_null("Case%d" % i) as Node3D
+			if node != null:
+				cases.append(node)
+		var by_pump := used.action == WeaponDef.ACTION_PUMP
+		var by_hand := used.mag_kind() in [WeaponDef.MAG_BREAK, WeaponDef.MAG_CYLINDER] or (used.launches() and used != def)
+		if cases.size() != (1 if by_pump else used.mag_size if by_hand else 0):
+			wrong.append("%s has %d" % [used.display_name, cases.size()])
+			continue
+		if cases.is_empty():
+			continue
+		if cases.any(func(c: Node3D) -> bool: return c.visible):
+			wrong.append(used.display_name + " shows them too early")
+		pumps += int(by_pump)
+		emptied += int(by_hand)
+		# Fire until something has to come out, and watch each on its way.
+		var high := {}
+		var low := {}
+		var last := {}
+		var seen := {}
+		var guns_way := 0.0
+		for i in 60 * 9:
+			var before := st.reload_left
+			run(st, 1, 0, 0, InputCmd.FIRE if i % 40 == 0 and (st.ammo() > 0 and (by_hand or i == 0)) else 0)
+			if before > 0.0 and st.reload_left == 0.0:
+				break
+			vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
+			for c in cases:
+				if not c.visible:
+					continue
+				var at := (cam.global_transform.affine_inverse() * c.global_transform).origin
+				high[c] = maxf(high.get(c, -INF), at.y)
+				low[c] = minf(low.get(c, INF), at.y)
+				last[c] = at
+				seen[c] = seen.get(c, 0.0) + DT
+				if used.mag_kind() == WeaponDef.MAG_CYLINDER:
+					guns_way = maxf(guns_way, rad_to_deg(asin((cam.global_transform.basis.inverse() * vm.gun.global_transform.basis * Vector3.FORWARD).normalized().y)))
+		if used.mag_kind() == WeaponDef.MAG_CYLINDER:
+			tipped = guns_way
+		for c in cases:
+			if not seen.has(c) or seen[c] < 0.2 or high[c] - low[c] < 0.4:
+				wrong.append("%s: %s seen for %.2f s, falls %.2f m" % [used.display_name, c.name, seen.get(c, 0.0), high.get(c, 0.0) - low.get(c, 0.0)])
+		for i in 90:
+			run(st, 1)
+			vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
+		if cases.any(func(c: Node3D) -> bool: return c.visible):
+			wrong.append(used.display_name + " still shows them afterwards")
+	check(pumps == 2 and emptied == 6 and wrong.is_empty(), "%d pumps throw a hull at every stroke, and what was in %d other guns falls out as they are loaded %s" % [pumps, emptied, wrong])
+	check(tipped > 60.0, "the revolver is held muzzle up for it (%.0f degrees)" % tipped)
+	cam.free()
 
 
 ## `st` as its owner gets it from the server.
@@ -4260,14 +4362,16 @@ func _test_sidearm_reloads() -> void:
 		for i in 30:
 			vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
 		var def := WeaponDB.get_def(id)
-		var part := vm.gun.get_node("Mag/Rounds" if vm.gun.has_node("Mag/Rounds") else "Mag") as MeshInstance3D
+		var filled := vm.gun.get_node("Mag/Rounds" if vm.gun.has_node("Mag/Rounds") else "Mag") as MeshInstance3D
+		var spent := vm.gun.get_node_or_null("Case0") as MeshInstance3D
 		var seen := [0.0, 0.0]
 		var steps := int(def.reload_time / DT)
 		for i in steps:
 			var p := float(i) / steps
 			st.reload_left = def.reload_time * (1.0 - p)
 			vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
-			if p < 0.15 or p > 0.62 or not part.is_visible_in_tree():
+			var part := spent if spent != null and p < 0.4 else filled
+			if p < 0.12 or p > 0.62 or not part.is_visible_in_tree():
 				continue
 			var at := cam.global_transform.affine_inverse() * part.global_transform * part.get_aabb().get_center()
 			var clear := at.z < -0.05 and absf(at.y / at.z) < t_half(80.0) and absf(at.x / at.z) < t_half(80.0) * 16.0 / 9.0
@@ -5390,7 +5494,7 @@ func _test_bot_trigger() -> void:
 ## Blasts and windows are recordings of a few seconds, and near and far blasts
 ## hand over smoothly.
 func _test_long_sounds() -> void:
-	for want: Array in [["explosion", 4, 2.5], ["explosion_far", 3, 3.0], ["glass", 5, 1.5], ["bounce", 4, 0.2]]:
+	for want: Array in [["explosion", 4, 2.5], ["explosion_far", 3, 3.0], ["explosion_40mm", 4, 2.0], ["shot_launcher", 4, 0.8], ["shot_launcher_break", 4, 0.8], ["glass", 5, 1.5], ["bounce", 4, 0.2]]:
 		var good := 0
 		for i in int(want[1]):
 			var stream := load("%s/%s_%d.wav" % [Sfx.AUDIO_DIR, want[0], i + 1]) as AudioStreamWAV
@@ -5478,6 +5582,8 @@ func _test_gun_sounds() -> void:
 		var def := WeaponDB.get_def(id)
 		if def.slot_type > 1:
 			continue
+		if id == WeaponDB.find(def.display_name, WeaponDB.sidearms) and WeaponDB.find(def.display_name) != id:
+			continue # the same gun as the primary of that name
 		check(not sets.has(def.sound_set), "the %s has a sound no other gun has (%s)" % [def.display_name, def.sound_set])
 		sets[def.sound_set] = true
 		for kind: String in ["", "_sup"]:

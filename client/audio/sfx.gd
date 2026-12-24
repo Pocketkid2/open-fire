@@ -169,13 +169,14 @@ func loop_on(node: Node3D, sound: String, volume_db: float) -> void:
 
 
 ## A grenade going off at `pos`, heard from wherever the camera is.
-func play_blast(pos: Vector3, volume_db: float, pitch: float) -> void:
+## `near` is the recording for close by; far away they all sound the same.
+func play_blast(pos: Vector3, volume_db: float, pitch: float, near := "explosion") -> void:
 	if not _enabled:
 		return
 	var cam := get_viewport().get_camera_3d()
 	var far := far_share(cam.global_position.distance_to(pos)) if cam != null and _streams.has("explosion_far") else 0.0
 	if far < 1.0:
-		play_long_at("explosion", pos, volume_db + linear_to_db(sqrt(1.0 - far)), pitch)
+		play_long_at(near if _streams.has(near) else "explosion", pos, volume_db + linear_to_db(sqrt(1.0 - far)), pitch)
 	if far > 0.0:
 		play_long_at("explosion_far", pos, volume_db + linear_to_db(sqrt(far)), pitch)
 

@@ -360,19 +360,19 @@ func _connect_to(host: String, port: int, message: String) -> void:
 ##   --melee="Hatchet" --grenade="Smoke Grenade"
 func _wanted_loadout() -> PackedInt32Array:
 	var lo := Settings.loadout()
-	var primary := WeaponDB.find(CmdArgs.get_string("primary"))
-	if WeaponDB.primaries.has(primary):
+	var primary := WeaponDB.find(CmdArgs.get_string("primary"), WeaponDB.primaries)
+	if primary >= 0:
 		lo[0] = primary
 		lo[1] = Settings.mods_for(primary)
-	var sidearm := WeaponDB.find(CmdArgs.get_string("sidearm"))
-	if WeaponDB.sidearms.has(sidearm):
+	var sidearm := WeaponDB.find(CmdArgs.get_string("sidearm"), WeaponDB.sidearms)
+	if sidearm >= 0:
 		lo[2] = sidearm
 		lo[3] = Settings.mods_for(sidearm)
-	var melee := WeaponDB.find(CmdArgs.get_string("melee"))
-	if WeaponDB.melees.has(melee):
+	var melee := WeaponDB.find(CmdArgs.get_string("melee"), WeaponDB.melees)
+	if melee >= 0:
 		lo[4] = melee
-	var grenade := WeaponDB.find(CmdArgs.get_string("grenade"))
-	if WeaponDB.grenades.has(grenade):
+	var grenade := WeaponDB.find(CmdArgs.get_string("grenade"), WeaponDB.grenades)
+	if grenade >= 0:
 		lo[5] = grenade
 	if CmdArgs.has("attach"):
 		for slot_i in [0, 2]:

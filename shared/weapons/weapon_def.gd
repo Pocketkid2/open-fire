@@ -36,6 +36,9 @@ extends Resource
 ## with that round still in place leaves the gun holding mag_size + 1.
 @export var chambered := true
 @export var reserve := 120
+## A primary that is also offered as a sidearm, where it comes with this many spare
+## rounds. Below 0 it is not.
+@export var sidearm_reserve := -1
 ## From empty to ready to fire again. A gun loaded round by round is quicker
 ## the fewer it needs (see `loads_singly`).
 @export var reload_time := 2.2

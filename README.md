@@ -1,3 +1,5 @@
+<img src="assets/logo/start.png" alt="Open Fire" width="640">
+
 # Open Fire
 
 An open-source, self-hostable multiplayer movement shooter built on Godot 4:
@@ -7,7 +9,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.49, first playable.** Three modes on eight maps, with 25 guns
+Status: **0.50, first playable.** Three modes on eight maps, with 25 guns
 and their attachments, six melee weapons, eight kinds of grenade, bots, ledges and
 windows to vault, and glass that breaks.
 
@@ -220,9 +222,10 @@ The assault and marksman rifles can carry a **grenade launcher** or a **shotgun*
 under the barrel, with two rounds in place of two magazines. The grenades go off on
 whatever they hit; the marks under the crosshair are for 25, 50 and 75 m.
 
-The **Bullfrog Launcher** is a primary of its own. It breaks open for one 40 mm
-grenade at a time and carries seven more. Aim it and a ladder stands up on the
-barrel, with a rung at each of those marks. Bots leave it alone.
+The **Bullfrog Launcher** is a gun of its own and breaks open for one 40 mm grenade
+at a time. As a primary it comes with twelve, as a sidearm with five. Aim it and a
+ladder stands up on the barrel, with a rung at each of those marks. Bots leave it
+alone.
 
 A long barrel adds 12% to the speed. A suppressor takes 10% off, and 15% off the
 range; it muffles the shot and hides the flash, so bots only hear it from close by.
@@ -322,7 +325,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.49.1-2791a05f`: the version, then a fingerprint of the scripts,
+it starts (`0.50.0-2791a05f`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message that names both and says which is older. To fix it,
 run `git pull` and `godot --headless --path . --import` on both machines, and

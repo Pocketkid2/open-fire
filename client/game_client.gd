@@ -1583,7 +1583,8 @@ func _on_explode(r: StreamPeerBuffer) -> void:
 			_blast_pos = pos
 			_blast_usec = Time.get_ticks_usec()
 			fx.explosion(pos, size)
-			sfx.play_blast(pos, 8.0, randf_range(0.94, 1.06) / sqrt(size))
+			# Hardly any higher for a small one: played faster it would lose its thump.
+			sfx.play_blast(pos, 8.0, randf_range(0.95, 1.05) / pow(size, 0.15), "explosion_40mm" if def.launches() else "explosion")
 			if view and state.alive:
 				var d := state.eye_pos().distance_to(pos)
 				if d < 16.0 * size:

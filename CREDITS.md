@@ -29,9 +29,10 @@ blasts, footsteps, breaking glass and weapon-handling sounds are recordings
 | Weapons and first-person arms | Built from the numbers in `content/weapons/*.tres` by `client/player/gun_builder.gd` |
 | Player characters | `client/player/character_model.gd`, `client/player/helmet_mesh.gd` |
 | Gunshots, blasts, bouncing grenades, footsteps, breaking glass, and everything done to a gun by hand | Recordings in `assets/audio/sfx/`, cut and mixed by `tools/make_sfx.py` |
-| The low note and the hiss in each blast and in the heavy rifle's shot, the knocks in the sounds of working it, the knock under each window, the notes and the knock in the kill sounds, the knock in each landing, and all of sliding (`slide_*.wav`) and of the shot of the grenade launcher under a rifle (`shot_launcher_1.wav` to `shot_launcher_3.wav`) | Synthesized by `tools/make_sfx.py` and mixed with the recordings |
+| The low note and the hiss in each blast and in the heavy rifle's shot, the knocks in the sounds of working it, the knock under each window, the notes and the knock in the kill sounds, the knock in each landing, and all of sliding (`slide_*.wav`) | Synthesized by `tools/make_sfx.py` and mixed with the recordings |
 | Every other sound (hits, moving about, knife, throwing, interface) | Synthesized at startup by `client/audio/sfx.gd`, which also stands in for any recording that is missing |
 | Interface | Godot's built-in font, laid out in `client/ui/` |
+| Logo, icon and start screen (`assets/logo/`) | Drawn for Open Fire; the shapes are in `assets/logo/source/*.svg` |
 
 ### Rules for adding third-party assets
 
@@ -53,6 +54,8 @@ Add a row to the table below for every file or pack that you did not make.
 | `assets/audio/sfx/shot_rifle_long_*.wav` (the Kite: an M16A4) | U.S. Marine Corps video by Lance Cpl. Daniel Lobo, *India Company Table 2 Range* (DOD_103603126). The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement | Public domain | <https://www.dvidshub.net/video/480517> |
 | `assets/audio/sfx/shot_pdw_*.wav` (the Hornet: an MP5) | U.S. Army video by Pierre-Etienne Courtejoie, *Healthcare Soldier Shoots with MP5 and M11 in PSD postures* (DOD_102383734). The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement | Public domain | <https://www.dvidshub.net/video/400111> |
 | `assets/audio/sfx/shot_launcher_break_*.wav` (the Bullfrog: an M320) | U.S. Army video by Staff Sgt. Olivia Lauer, *B-ROLL: U.S. Army Soldiers conduct M320 and M500 qualification ranges in Estonia* (DOD_112220628). The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement | Public domain | <https://www.dvidshub.net/video/1033420/b-roll-us-army-soldiers-conduct-m320-and-m500-qualification-ranges-estonia> |
+| `assets/audio/sfx/shot_launcher_[1-4].wav` (the launcher under a rifle: an M203), and two of the blasts of its grenades (`explosion_40mm_*.wav`) | U.S. Army video by Staff Sgt. Teddy Wade, *M203 Grenade Launcher Training at Forward Operating Base Airborne* (DOD_100056492). The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement | Public domain | <https://www.dvidshub.net/video/72137/m203-grenade-launcher-training-forward-operating-base-airborne> |
+| the other two of those blasts | U.S. Marine Corps video by Lance Cpl. Christopher England, *3rd Force Recon Grenade Launcher Range: B-Roll* (DOD_107904028). The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement | Public domain | <https://www.dvidshub.net/video/760367/3rd-force-recon-grenade-launcher-range-b-roll> |
 | `assets/audio/sfx/shot_*_sup_*.wav` (every suppressed shot: the crack on top, from a 7.62 mm rifle with a suppressor on) | U.S. Marine Corps video by Sgt. Trent A. Henry and Cpl. Joseph Helms, *B-Roll: Advanced Sniper Course 25-2* (DOD_111291052). The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement | Public domain | <https://www.dvidshub.net/video/976762> |
 | the `carbine_short`, `pistol_heavy`, `rifle_heavy`, `rifle_long` and `pdw` sets: the thump under each, and the ring of the place after the two rifles | Still North Media, *The Free Firearm Sound Library* (as above) | CC0 1.0 | <https://opengameart.org/content/the-free-firearm-sound-library> |
 | `assets/audio/sfx/mag_out.wav`, `mag_in.wav`, `rack.wav` | zer0_sol, *Handgun Reload Sound Effect* | CC0 1.0 | <https://opengameart.org/content/handgun-reload-sound-effect> |
@@ -62,7 +65,7 @@ Add a row to the table below for every file or pack that you did not make.
 | `assets/audio/sfx/step_*.wav`, `run_*.wav`, `land_*.wav` (boots walking, running and landing) | USC Cinema and/or Sunset Editorial Collection, *Red Library: Footsteps 2 and 4* (R10-50, R30-17) | CC0 1.0 | <https://archive.org/details/Red_Library_Footsteps_2>, <https://archive.org/details/Red_Library_Footsteps_4> |
 | `assets/audio/sfx/glass_*.wav` (windows breaking) | USC Cinema and/or Sunset Editorial Collection, *Red Library: Crashes* (R28-11, R28-12, R28-13) | CC0 1.0 | <https://archive.org/details/Red_Library_Crashes> |
 | the same files: the glass close by and the falling pieces | USC Cinema and/or Sunset Editorial Collection, *SSE Library: GLASS* (Small and medium glass breaking) | CC0 1.0 | <https://archive.org/details/SSE_Library_GLASS> |
-| `assets/audio/sfx/explosion_*.wav` (grenades, near and far) | USC Cinema and/or Sunset Editorial Collection, *SSE Library: EXPLOSIONS* (Grenade explodes, Hand grenade, Explosion good, Dynamite explosion, Single heavy explosions 1, Heavy explosions 2 takes, Incoming shells explosions) | CC0 1.0 | <https://archive.org/details/SSE_Library_EXPLOSIONS> |
+| `assets/audio/sfx/explosion_*.wav` (grenades, near and far; under the films in the 40 mm ones) | USC Cinema and/or Sunset Editorial Collection, *SSE Library: EXPLOSIONS* (Grenade explodes, Hand grenade, Explosion good, Dynamite explosion, Single heavy explosions 1, Heavy explosions 2 takes, Incoming shells explosions) | CC0 1.0 | <https://archive.org/details/SSE_Library_EXPLOSIONS> |
 | the same files: the crack at the front of the near ones | Still North Media, *The Free Firearm Sound Library* (as above) | CC0 1.0 | <https://opengameart.org/content/the-free-firearm-sound-library> |
 | `assets/audio/sfx/bounce_*.wav` (a grenade landing), and the struck metal in `kill.wav` and `kill_head.wav` | rubberduck, *75 CC0 breaking / falling / hit sfx* | CC0 1.0 | <https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx> |
 
@@ -100,6 +103,7 @@ does vary by up to 4%, so that repeats do not sound alike.)
 | Briar Double Barrel | `shotgun_double` | Mossberg Model 190, 12 gauge |
 | Gorse Auto Shotgun | `shotgun_auto` | Winchester Model 12, 12 gauge |
 | Bullfrog Launcher | `launcher_break` | M320 grenade launcher, 40 mm (film) |
+| Grenade Launcher, under a rifle | `launcher` | M203 grenade launcher, 40 mm (film) |
 | Badger LMG | `lmg` | AK-47, 7.62x39 |
 | Locust LMG | `lmg_light` | Winchester Model 1894, .32 Special |
 | Pocket Nine | `pistol` | Walther PPQ, 9 mm |

@@ -552,7 +552,9 @@ if (-not $NoShortcut) {
         $link.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
         $link.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $launchScript + '"'
         $link.WorkingDirectory = $GameDir
-        $link.IconLocation = "$godot,0"
+        $icon = Join-Path $GameDir 'assets\logo\icon.ico'
+        if (-not (Test-Path -LiteralPath $icon)) { $icon = $godot }
+        $link.IconLocation = "$icon,0"
         $link.Description = 'Open Fire: update and play'
         $link.Save()
         Write-Host ''

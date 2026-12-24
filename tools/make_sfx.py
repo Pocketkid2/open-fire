@@ -20,7 +20,7 @@ source libraries unpacked somewhere (see CREDITS.md for where they come from):
         --film-explosions /path/to/SSE_Library_EXPLOSIONS \
         --film-guns /path/to/SSE_Library_GUNS
 
---launcher needs no source: it is the shot of the one under another gun. Any source left out is skipped, and the game synthesizes whatever has no file.
+Any source left out is skipped, and the game synthesizes whatever has no file.
 The output is plain 16-bit mono .wav: these are short, and uncompressed sound
 costs nothing to play and starts on the exact sample.
 
@@ -125,12 +125,18 @@ FILM_SHOTS = {
     # An M45A1, which is a .45 pistol. The crack is its own; the rest see FILM_BOOM.
     "pistol_heavy": ("DOD_105856239", [74.20, 81.42, 89.40, 91.80], 1.9, 1.7, "Mosin Nagant/M_26P.wav", 1.9, "Nova/O_17P.wav", 0.60, -14.0),
 }
-# A launcher that is a gun of its own: an M320, which is one too, filmed on a range.
-# There is no crack to it, so nothing goes over or under it: the lowest part of the
-# recording is lifted and the place added. (film, where the shots lie in it, seconds
-# to keep, drive, how much low, loudness); the film is let go after the thump, before
-# the camera has turned itself up again.
-FILM_LAUNCHER = ("DOD_112220628", [215.43, 201.21, 170.12, 207.14], 0.9, 2.2, 0.55, -16.5)
+# Grenade launchers, both filmed on ranges. There is no crack to one, so nothing goes
+# over or under it: the lowest part of the same recording is lifted, which is the
+# thump, and the place added. The film is let go after the thump, before the camera
+# has turned itself up again.
+# set name -> (film, where the shots lie in it, seconds to keep, drive, what is done
+#              to it, how much low, seconds the low lasts, loudness)
+FILM_LAUNCHERS = {
+    # The one that is a gun of its own: an M320, which is one too.
+    "launcher_break": ("DOD_112220628", [215.43, 201.21, 170.12, 207.14], 0.9, 2.2, SHOT_EQ, 1.0, 0.24, -16.0),
+    # The one under a rifle: an M203 under an M4.
+    "launcher": ("DOD_100056492", [52.62, 91.03, 116.70, 23.94], 0.9, 1.8, "highpass=f=40,bass=g=9:f=170,equalizer=f=340:t=o:w=0.8:g=4,treble=g=-4:f=5000", 1.5, 0.24, -16.5),
+}
 FILM_LAUNCHER_CURVE = [(0.0, 1.0), (0.12, 1.0), (0.3, 0.3), (0.9, 0.0)]
 # A pistol for rounds as big as a thumb booms where a .45 snaps. Nobody has a clean
 # recording of one to give away, so a 12 gauge shotgun goes under the crack.
@@ -409,21 +415,21 @@ def build_film_shots(films, lib, out_dir, way):
             suppressed(shot, loudness, i, os.path.join(out_dir, "shot_%s_sup_%d.wav" % (name, i + 1)), way, films)
 
 
-def build_film_launcher(films, out_dir):
-    """The launcher that is a gun of its own: shot_launcher_break_*.wav."""
-    film, times, seconds, drive, low_level, loudness = FILM_LAUNCHER
-    film = os.path.join(films, film + ".mp4")
-    if not os.path.exists(film):
-        print("skip shot_launcher_break: %s is missing" % os.path.basename(film))
-        return
-    for i, about in enumerate(times):
-        shot = normal(film_shot(film, about, seconds, SHOT_EQ), drive)
-        low = normal(film_shot(film, about, 0.35, LOW_BAND))
-        lay(shot, fade(low, 0.001, 0.2), 0.0, low_level)
-        by_curve(shot, FILM_LAUNCHER_CURVE)
-        shot = ring_out(shot, 0.55, 0.2, 1800, 0.012)
-        fade(shot, 0.002, seconds * 0.6)
-        write_to_momentary(os.path.join(out_dir, "shot_launcher_break_%d.wav" % (i + 1)), shot, loudness)
+def build_film_launchers(films, out_dir):
+    """Grenades leaving a launcher: shot_launcher_*.wav and shot_launcher_break_*.wav."""
+    for name, (film, times, seconds, drive, eq, low_level, low_seconds, loudness) in FILM_LAUNCHERS.items():
+        film = os.path.join(films, film + ".mp4")
+        if not os.path.exists(film):
+            print("skip shot_%s: %s is missing" % (name, os.path.basename(film)))
+            continue
+        for i, about in enumerate(times):
+            shot = normal(film_shot(film, about, seconds, eq), drive)
+            low = normal(film_shot(film, about, low_seconds + 0.15, LOW_BAND))
+            lay(shot, fade(low, 0.001, low_seconds), 0.0, low_level)
+            by_curve(shot, FILM_LAUNCHER_CURVE)
+            shot = ring_out(shot, 0.55, 0.2, 1800, 0.012)
+            fade(shot, 0.002, seconds * 0.6)
+            write_to_momentary(os.path.join(out_dir, "shot_%s_%d.wav" % (name, i + 1)), shot, loudness)
 
 
 def clean_shots(path):
@@ -599,11 +605,25 @@ BLASTS = [
     ("EXPLReal_Dynamite", 0.07, "AK-47/C_28P.wav"),
 ]
 BLAST_SECONDS = 2.9
+# What is done to the old recording of each: they are all box and no floor, so the
+# lowest part is lifted and the part above it let down.
+BLAST_EQ = "highpass=f=34,bass=g=8:f=85,equalizer=f=320:t=o:w=1.3:g=-3,treble=g=9:f=2800"
+# The 40 mm grenades out of a launcher, small charges with a hard thump. These are
+# the real thing, filmed from a hillside away, where the thump arrives a moment
+# after the hiss of the splinters, which fly faster than sound. Here they come
+# together, the hiss for the crack, and an old recording goes under them for the roar.
+# (film, where the hiss starts in it, old recording, where it starts)
+SHELL_BLASTS = [
+    ("DOD_100056492", 28.88, "EXPLReal_Explosion_good", 0.11),
+    ("DOD_100056492", 142.77, "EXPLReal_Grenade_explodes", 0.05),
+    ("DOD_107904028", 128.36, "EXPLReal_Dynamite", 0.07),
+    ("DOD_107904028", 136.01, "EXPLReal_Hand_grenade", 0.78),
+]
+SHELL_BLAST_SECONDS = 2.4
 # These recordings are stereo, and ffmpeg mixes them a little differently when it
 # changes the rate in the same step.
 THEN_MONO = "aformat=channel_layouts=stereo,aformat=channel_layouts=mono"
 BLAST_LOUDNESS = -7.5
-LAUNCHER_LOUDNESS = -17.5
 # From far off only the boom gets through, later and longer than the bang.
 FAR_BLASTS = [("EXPLReal_Single_heavy_explosions_1", 0.03), ("EXPLReal_Heavy_explosions_2_takes", 5.23), ("EXPLReal_Incoming", 15.41)]
 FAR_BLAST_SECONDS = 3.6
@@ -817,10 +837,10 @@ def build_blasts(tapes, lib, out_dir):
     up from a distance."""
     for i, (name, start, crack_file) in enumerate(BLASTS):
         a = silence(BLAST_SECONDS)
-        body = cut(tapes, name, start, 2.8, "highpass=f=38,bass=g=4:f=95,treble=g=9:f=2800")
+        body = cut(tapes, name, start, 2.8, BLAST_EQ)
         lay(a, shaped(dense(body, 1.8), lambda t: 0.7 * math.exp(-t / 0.4) + 0.5 * math.exp(-t / 1.4)), 0.0, 1.0)
         lay(a, burst(0.25, random.Random(500 + i), 15000, 3000, 0.03, 0.03, 0.2), 0.0, 0.4)
-        lay(a, punch(0.8, 130, 45, 0.045, 0.18, 1.3), 0.0, 0.45)
+        lay(a, punch(0.9, 150, 46, 0.05, 0.22, 1.5), 0.0, 1.0)
         path = os.path.join(lib, crack_file)
         at = onsets(path)
         crack = decode(path, at[i % len(at)] - 0.003, 0.1, "aresample=%d,%s,highpass=f=1500,treble=g=6:f=4500" % (RATE, THEN_MONO))
@@ -837,6 +857,28 @@ def build_blasts(tapes, lib, out_dir):
         write_to_momentary(os.path.join(out_dir, "explosion_far_%d.wav" % (i + 1)), a, FAR_BLAST_LOUDNESS)
 
 
+def build_shell_blasts(films, tapes, out_dir):
+    """Grenades out of a launcher going off: explosion_40mm_1.wav and up."""
+    for i, (name, about, body_name, start) in enumerate(SHELL_BLASTS):
+        path = os.path.join(films, name + ".mp4")
+        if not os.path.exists(path):
+            print("skip explosion_40mm: %s is missing" % os.path.basename(path))
+            return
+        near = decode(path, about - 0.05, 0.25, "lowpass=f=250")
+        thump = about - 0.05 + next(k for k, x in enumerate(near) if abs(x) > peak(near) * 0.3) / RATE - 0.005
+        a = silence(SHELL_BLAST_SECONDS)
+        real = level(decode(path, thump, 1.2, "highpass=f=36,bass=g=9:f=100,treble=g=4:f=3000"))
+        lay(a, shaped(dense(real, 2.0), lambda t: 0.75 * math.exp(-t / 0.13) + 0.35 * math.exp(-t / 0.5)), 0.0, 1.0)
+        body = cut(tapes, body_name, start, 2.2, BLAST_EQ)
+        lay(a, shaped(dense(body, 1.8), lambda t: 0.6 * math.exp(-t / 0.22) + 0.35 * math.exp(-t / 0.9)), 0.0, 1.0)
+        hiss = decode(path, about - 0.002, max(thump - about, 0.03) + 0.002, "highpass=f=1600,treble=g=5:f=5000")
+        lay(a, level(fade(hiss, 0.0004, 0.03)), 0.0, 0.6)
+        lay(a, burst(0.2, random.Random(700 + i), 15000, 3500, 0.02, 0.022, 0.2), 0.0, 0.3)
+        lay(a, punch(0.8, 170, 50, 0.04, 0.17, 1.5), 0.0, 0.85)
+        a = fade(ring_out(a, 1.1, 0.10, 1800, 0.03), 0.0003, 1.1)
+        write_to_momentary(os.path.join(out_dir, "explosion_40mm_%d.wav" % (i + 1)), a, BLAST_LOUDNESS)
+
+
 def build_bounces(pack, out_dir):
     """A grenade landing: bounce_1.wav and up."""
     for i, (hit, knock) in enumerate(BOUNCES):
@@ -846,26 +888,6 @@ def build_bounces(pack, out_dir):
         fade(a, 0.0005, 0.2)
         write_wav(os.path.join(out_dir, "bounce_%d.wav" % (i + 1)), level(a, 0.85))
         print("bounce_%d  %.2f s" % (i + 1, len(a) / RATE))
-
-
-def build_launcher(out_dir):
-    """A grenade leaving a launcher: shot_launcher_*.wav. A small charge in a wide
-    pipe makes no crack, only a hollow thump and the breath after it."""
-    for i, (note, seed) in enumerate(((64, 3), (61, 8), (67, 21))):
-        rng = random.Random(seed)
-        a = silence(0.9)
-        lay(a, punch(0.5, note * 3.4, note, 0.022, 0.085, 1.9, 0.0012), 0.0, 1.0)
-        for times, gain, dies in ((4.3, 0.42, 0.045), (6.9, 0.2, 0.03), (11.2, 0.09, 0.016)):
-            pipe = silence(0.3)
-            for j in range(len(pipe)):
-                t = j / RATE
-                pipe[j] = math.sin(2 * math.pi * note * times * t) * min(t / 0.0015, 1) * math.exp(-t / dies)
-            lay(a, pipe, 0.001, gain)
-        lay(a, burst(0.12, rng, 5200, 700, 0.012, 0.02, 0.2), 0.0, 0.5)
-        lay(a, burst(0.7, rng, 1500, 260, 0.09, 0.12, 0.35), 0.006, 0.22)
-        a = ring_out(a, 0.5, 0.16, 1800, 0.012)
-        fade(a, 0.0003, 0.3)
-        write_to_momentary(os.path.join(out_dir, "shot_launcher_%d.wav" % (i + 1)), a, LAUNCHER_LOUDNESS)
 
 
 def build_kills(pack, out_dir):
@@ -915,7 +937,6 @@ def main():
     ap.add_argument("--film-crashes", help="a folder with the Red Library Crashes recordings (flac); needs --film-glass")
     ap.add_argument("--film-glass", help="a folder with the SSE Library GLASS recordings (wav); needs --film-crashes")
     ap.add_argument("--film-explosions", help="a folder with the SSE Library EXPLOSIONS recordings (wav); needs --firearms")
-    ap.add_argument("--launcher", action="store_true", help="the shot of the grenade launcher under a gun, which needs no recordings")
     ap.add_argument("--film-guns", help="a folder with the SSE Library GUNS recordings (wav)")
     ap.add_argument("--out", default=os.path.join(here, "..", "assets", "audio", "sfx"))
     args = ap.parse_args()
@@ -927,7 +948,7 @@ def main():
     if args.range_films and args.firearms:
         build_film_shots(args.range_films, args.firearms, args.out, args.suppressor)
     if args.range_films:
-        build_film_launcher(args.range_films, args.out)
+        build_film_launchers(args.range_films, args.out)
     if args.film_footsteps:
         build_steps(args.film_footsteps, args.out)
     if args.pieces:
@@ -937,10 +958,10 @@ def main():
         build_windows(args.film_crashes, args.film_glass, args.out)
     if args.film_explosions and args.firearms:
         build_blasts(args.film_explosions, args.firearms, args.out)
+    if args.film_explosions and args.range_films:
+        build_shell_blasts(args.range_films, args.film_explosions, args.out)
     if args.film_guns:
         build_heavy_handling(args.film_guns, args.out)
-    if args.launcher:
-        build_launcher(args.out)
     build_handling(
         {"handgun_reload": args.handgun_reload, "shotgun_rack": args.shotgun_rack, "handling_guns": args.handling_guns, "foley": args.foley},
         args.out,

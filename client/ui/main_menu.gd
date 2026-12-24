@@ -7,6 +7,8 @@ signal join_server(address: String)
 signal quit_game
 
 const OPTIONS_WIDTH := 800.0
+const TITLE := "res://assets/logo/title.png"
+const TITLE_HEIGHT := 88.0
 
 var options: OptionsTabs
 var _status: Label
@@ -38,8 +40,22 @@ func _ready() -> void:
 	_panel(0.0, 20.0, 424.0).add_child(scroll)
 	_scroll = scroll
 
-	col.add_child(UiKit.label("OPEN FIRE", 36))
-	col.add_child(UiKit.label(BuildInfo.text(), 16, UiKit.ACCENT))
+	var logo := TextureRect.new()
+	logo.texture = load(TITLE)
+	logo.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
+	logo.custom_minimum_size.y = TITLE_HEIGHT
+	logo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# The version goes beside it, level with the letters, on two lines.
+	var version := UiKit.label(BuildInfo.text().replace(" (", "\n").trim_suffix(")"), 13, UiKit.ACCENT)
+	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	version.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var head := HBoxContainer.new()
+	head.add_child(logo)
+	head.add_child(version)
+	col.add_child(head)
 
 	_heading(col, "You")
 	_name = LineEdit.new()

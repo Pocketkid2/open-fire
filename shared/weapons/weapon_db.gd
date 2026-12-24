@@ -66,22 +66,33 @@ static func load_all() -> void:
 		if def == null:
 			push_error("WeaponDB: %s is not a WeaponDef" % n)
 			continue
-		def.id = defs.size()
-		defs.append(def)
-		match def.slot_type:
-			0:
-				primaries.append(def.id)
-			1:
-				sidearms.append(def.id)
-			WeaponDef.SLOT_MELEE:
-				melees.append(def.id)
-			WeaponDef.SLOT_GRENADE:
-				grenades.append(def.id)
+		_add(def)
+	# After all the others, so that the files keep their places.
+	for def: WeaponDef in defs.duplicate():
+		if def.sidearm_reserve >= 0:
+			var small := def.duplicate() as WeaponDef
+			small.slot_type = 1
+			small.reserve = def.sidearm_reserve
+			_add(small)
 	if primaries.is_empty() or sidearms.is_empty() or melees.is_empty() or grenades.is_empty():
 		push_error("WeaponDB: need at least one weapon of every kind")
 		return
 	melee_id = melees[0]
 	grenade_id = grenades[0]
+
+
+static func _add(def: WeaponDef) -> void:
+	def.id = defs.size()
+	defs.append(def)
+	match def.slot_type:
+		0:
+			primaries.append(def.id)
+		1:
+			sidearms.append(def.id)
+		WeaponDef.SLOT_MELEE:
+			melees.append(def.id)
+		WeaponDef.SLOT_GRENADE:
+			grenades.append(def.id)
 
 
 static func _resource_names(path: String) -> Array[String]:
@@ -123,9 +134,11 @@ static func by_category(ids: Array[int]) -> Array:
 	return out
 
 
-static func find(display_name: String) -> int:
+## The weapon called that, or -1. One that is both a primary and a sidearm is there
+## twice: name the list to look in, or it is the primary.
+static func find(display_name: String, among: Array[int] = []) -> int:
 	for d in defs:
-		if d.display_name == display_name:
+		if d.display_name == display_name and (among.is_empty() or among.has(d.id)):
 			return d.id
 	return -1
 

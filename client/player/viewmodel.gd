@@ -65,6 +65,11 @@ var _slide: Node3D # a pistol's
 var _slide_t := 0.0
 var _pump: Node3D
 var _pump_rest := Vector3.ZERO
+var _hull: Node3D # the empty shell that comes out as the pump is worked
+var _hull_rest := Transform3D.IDENTITY
+var _hull_from := Transform3D.IDENTITY # where it was when it was thrown
+var _hull_t := INF # and how long ago that is
+var _worked := 0.0 # how far the pump had been worked last time
 var _bolt: Node3D
 var _bolt_rest := Vector3.ZERO
 var _muzzle: Node3D
@@ -117,6 +122,11 @@ const SWING_TIME := 0.3
 ## Pointing somebody out, from the hand leaving the gun to its being back.
 const POINT_TIME := 1.0
 const SLIDE_TIME := 0.055
+## A pump is all the way back at this point of being worked, and out goes the
+## empty, at so many metres and radians a second.
+const PUMP_BACK := 0.42
+const HULL_PUSH := Vector3(1.25, 1.15, 0.45)
+const HULL_SPIN := Vector3(-6.0, 9.0, 5.0)
 const RIGHT_REST := Vector3(0.0, -0.055, 0.035)
 const RIGHT_TURN := Vector3(0.593, 0.384, 0.0)
 ## The same with a melee weapon: closer to its own line, so that the back of the
@@ -145,6 +155,10 @@ func set_weapon(p_def: WeaponDef) -> void:
 	firing = def
 	_pump = gun.get_node_or_null("UnderPump" if def.under != null else "Pump") as Node3D
 	_pump_rest = _pump.position if _pump else Vector3.ZERO
+	_hull = gun.get_node_or_null("Case0") as Node3D if _pump else null
+	_hull_rest = _hull.transform if _hull else Transform3D.IDENTITY
+	_hull_t = INF
+	_worked = 0.0
 	_bolt = gun.get_node_or_null("Bolt") as Node3D
 	_bolt_rest = _bolt.position if _bolt else Vector3.ZERO
 	_melee = def.is_melee()
@@ -505,6 +519,11 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 		_throw_arm.visible = false
 	position = pos
 	rotation = rot
+	if _hull != null:
+		_hull.visible = _hull_t < ReloadMotion.AIRBORNE
+		if _hull.visible:
+			_hull.transform = transform.affine_inverse() * ReloadMotion.falling(_hull_from, HULL_PUSH, HULL_SPIN, _hull_t)
+			_hull_t += delta
 
 	# Through a scope you see the scope picture, not the gun.
 	var scoped := def.sight != null and def.sight.scope_overlay
@@ -806,7 +825,11 @@ func _work_action(t: float) -> void:
 	var active := t > 0.0 and t < 1.0
 	if _pump != null:
 		# Back, then forward again, with the hand that holds it.
-		var pull := smoothstep(0.0, 0.42, t) * (1.0 - smoothstep(0.55, 0.97, t)) if active else 0.0
+		var pull := smoothstep(0.0, PUMP_BACK, t) * (1.0 - smoothstep(0.55, 0.97, t)) if active else 0.0
+		if active and _hull != null and _worked > 0.0 and _worked < PUMP_BACK and t >= PUMP_BACK:
+			_hull_t = 0.0
+			_hull_from = transform * _hull_rest
+		_worked = t if active else 0.0
 		var back := Vector3(0.0, 0.0, 0.085 * pull)
 		_pump.position = _pump_rest + back
 		if _left_arm and active:

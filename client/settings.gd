@@ -157,8 +157,8 @@ static func loadout() -> PackedInt32Array:
 
 ## The weapon called that, or the first there is if none of `among` is.
 static func _known(weapon_name: String, among: Array[int]) -> int:
-	var id := WeaponDB.find(weapon_name)
-	return id if among.has(id) else among[0]
+	var id := WeaponDB.find(weapon_name, among)
+	return id if id >= 0 else among[0]
 
 
 static func apply_volume() -> void:

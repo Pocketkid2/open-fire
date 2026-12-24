@@ -15,10 +15,12 @@ extends RefCounted
 ##               the slide, locked back when the gun is empty, is let go at the end
 ##   belt box    feed cover up, box off and on, belt laid across, cover down
 ##   tube        shells pushed in one at a time, for as many as it takes
-##   cylinder    swung out, emptied, filled all at once, swung in
+##   cylinder    swung out, tipped up so that the empties fall out of it, filled
+##               all at once, swung in
 ##   break       hinged open, both shells thrown clear, two more in, shut; the
 ##               same with one fat grenade, whose empty case comes out
-##   launcher    under a gun: its barrel slid forward, a grenade in, slid back
+##   launcher    under a gun: its barrel slid forward, which leaves the empty
+##               case behind for a spring to throw out, a grenade in, slid back
 
 const COVER_OPEN := -1.15
 const BARRELS_OPEN := -0.72
@@ -41,6 +43,18 @@ const PALM := Vector3(-0.03, -0.03, 0.04)
 ## out, holding things off the corner of its end.
 const ELBOW_LEFT := Vector3(-0.75, -0.65, 0.3)
 const PALM_SIDE := Vector3(-0.09, -0.02, 0.03)
+
+## Empties. When in the reload they leave the gun, how long one is worth drawing,
+## and how a launcher under a gun is held for it.
+const POPS := 0.13
+const DUMPED := 0.225
+const UNDER_POPS := 0.2
+const AIRBORNE := 0.75
+const OVER_ON_ITS_SIDE := Vector3(20, 10, -72)
+const OVER_AT := Vector3(-0.045, 0.1, -0.02)
+## Falling out of a revolver no two go at quite the same moment, or the same way.
+const DUMP_LATER: Array[float] = [0.0, 0.026, 0.01, 0.05, 0.018, 0.038] ## seconds
+const IN_CHAMBER := 0.033 ## metres before one is out
 
 ## How far forward the barrel of a launcher slides.
 const LAUNCHER_OPENS := 0.1
@@ -77,7 +91,12 @@ func _init(def: WeaponDef, gun: Node3D, rest: Vector3, rest_rot: Vector3) -> voi
 	_kind = def.mag_kind()
 	_rest = rest
 	_rest_rot = rest_rot
-	for n: String in ["Mag", "Mag/Rounds", "Handle", "Slide", "Cover", "Barrels", "UnderBarrel", "UnderRound"]:
+	var names: Array[String] = ["Mag", "Mag/Rounds", "Handle", "Slide", "Cover", "Barrels", "UnderBarrel", "UnderRound"]
+	if _kind == WeaponDef.MAG_CYLINDER or _kind == WeaponDef.MAG_BREAK or (def.under != null and def.under.launches()):
+		# The empty that a pump throws out has nothing to do with loading.
+		for i in 6:
+			names.append("Case%d" % i)
+	for n in names:
 		var node := gun.get_node_or_null(n) as Node3D
 		if node != null:
 			_part[n] = node
@@ -101,7 +120,7 @@ func _init(def: WeaponDef, gun: Node3D, rest: Vector3, rest_rot: Vector3) -> voi
 ## guns that take them one by one.
 static func cues(def: WeaponDef, chambers: bool, shells: int) -> Array:
 	if def.launches() and def.slot_type == WeaponDef.SLOT_UNDER:
-		return [[0.14, "mag_out", -5.0, 0.5], [0.61, "shell", -3.0, 0.4], [0.82, "cylinder", -1.0, 1.2]]
+		return [[0.14, "mag_out", -5.0, 0.5], [0.24, "ammo", -10.0, 0.2], [0.61, "shell", -3.0, 0.4], [0.82, "cylinder", -1.0, 1.2]]
 	match def.mag_kind():
 		WeaponDef.MAG_TUBE:
 			var out: Array = []
@@ -186,7 +205,7 @@ func rest() -> void:
 	regrip = 0.0
 	for n: String in _part:
 		_part[n].transform = _home[n]
-		_part[n].visible = n != "UnderRound" and (n != "Mag" or _kind != WeaponDef.MAG_TUBE)
+		_part[n].visible = n != "UnderRound" and not n.begins_with("Case") and (n != "Mag" or _kind != WeaponDef.MAG_TUBE)
 
 
 func pose(p: float, chambers: bool, shells: int) -> void:
@@ -207,6 +226,28 @@ func pose(p: float, chambers: bool, shells: int) -> void:
 				_pistol(p, chambers)
 
 
+## Something thrown `t` seconds ago, from `from` with `push` metres a second and
+## turning by `spin` radians a second.
+static func falling(from: Transform3D, push: Vector3, spin: Vector3, t: float) -> Transform3D:
+	var turned := Basis(spin.normalized(), spin.length() * t) * from.basis
+	return Transform3D(turned, from.origin + push * t + Vector3.DOWN * 0.5 * FALL * t * t)
+
+
+## How the gun is held at this moment, as its holder sees it.
+func _held() -> Transform3D:
+	return Transform3D(Basis.from_euler(gun_rot), gun_pos)
+
+
+## Empty `i`, `t` seconds after it left the gun at `from`. That and the push are as
+## the holder sees them, so it does not go along with whatever the gun does next.
+func _toss(i: int, from: Transform3D, push: Vector3, spin: Vector3, t: float) -> void:
+	var n := "Case%d" % i
+	if t < 0.0 or t > AIRBORNE or not _part.has(n):
+		return
+	_part[n].visible = true
+	_part[n].transform = _held().affine_inverse() * falling(from, push, spin, t)
+
+
 ## Seconds since moment `at`.
 func _since(p: float, at: float) -> float:
 	return maxf(p - at, 0.0) * _def.reload_time
@@ -219,8 +260,8 @@ func _since(p: float, at: float) -> float:
 func pose_under(p: float) -> void:
 	rest()
 	var over := track(p, [0.0, Vector3.ZERO, 0.14, Vector3.ONE, 0.72, Vector3.ONE, 0.86, Vector3.ONE * 0.3, 1.0, Vector3.ZERO]).x
-	gun_rot = _deg(Vector3(20, 10, -72)) * over
-	gun_pos = Vector3(-0.045, 0.1, -0.02) * over
+	gun_rot = _deg(OVER_ON_ITS_SIDE) * over
+	gun_pos = OVER_AT * over
 	# The hand that fires it goes back to the grip for this, out of the way.
 	regrip = over
 	# Pushing the grenade home nudges it, and so does the barrel as it locks.
@@ -239,6 +280,11 @@ func pose_under(p: float) -> void:
 	var away := grip + upright * Vector3(-0.22, -0.4, 0.12)
 	hand = track(p, [0.0, _rest, 0.13, on_barrel, 0.21, on_barrel + slid, 0.33, away, 0.41, away, 0.53, grip + short, 0.62, grip, 0.66, grip, 0.75, on_barrel + slid, 0.83, on_barrel, 0.97, _rest])
 	_reach(arm, smoothstep(0.02, 0.14, p) * (1.0 - smoothstep(0.83, 0.97, p)))
+	if p > 0.13 and p < UNDER_POPS:
+		_show("Case0", true)
+	elif p >= UNDER_POPS and _home.has("Case0"):
+		var from: Transform3D = Transform3D(Basis.from_euler(_deg(OVER_ON_ITS_SIDE)), OVER_AT) * _home["Case0"]
+		_toss(0, from, Vector3(-0.35, 1.25, 0.55), Vector3(-7.0, 3.0, 2.0), _since(p, UNDER_POPS))
 	if p > 0.37 and p < 0.83:
 		_show("UnderRound", true)
 		_move("UnderRound", hand - grip if p < 0.62 else Vector3.ZERO)
@@ -372,13 +418,20 @@ func _tube(done: float, chambers: bool, shells: int) -> void:
 	gun_rot.x += 0.03 * smoothstep(0.55, 0.66, u) * (1.0 - smoothstep(0.7, 0.9, u))
 
 
+func _hold_cylinder(p: float) -> Transform3D:
+	# Muzzle up and leaning away, for the empties to drop out past the arm, with a
+	# shake, then down and over, so that the back of the cylinder is seen as the new
+	# ones go in.
+	gun_rot = _deg(track(p, [0.0, Vector3.ZERO, 0.1, Vector3(20, 4, 14), 0.2, Vector3(60, 0, -14), 0.24, Vector3(68, 0, -20), 0.32, Vector3(60, 0, -18), 0.46, Vector3(-18, 26, -28), 0.62, Vector3(-20, 26, -28), 0.76, Vector3(4, 10, 0), 0.82, Vector3(9, 2, 12), 1.0, Vector3.ZERO]))
+	gun_pos = track(p, [0.0, Vector3.ZERO, 0.2, Vector3(-0.06, 0.13, -0.02), 0.235, Vector3(-0.06, 0.105, -0.02), 0.27, Vector3(-0.06, 0.13, -0.02), 0.34, Vector3(-0.06, 0.12, -0.02), 0.46, Vector3(-0.05, 0.08, 0.05), 0.62, Vector3(-0.05, 0.08, 0.05), 0.82, Vector3(-0.02, 0.0, 0.03), 1.0, Vector3.ZERO])
+	return _held()
+
+
 func _cylinder(p: float) -> void:
-	# Muzzle up to let the empties drop, then down and over, so that the back of
-	# the cylinder is seen as the new ones go in.
-	gun_rot = _deg(track(p, [0.0, Vector3.ZERO, 0.1, Vector3(20, 4, 14), 0.2, Vector3(52, 6, 10), 0.3, Vector3(50, 6, 10), 0.44, Vector3(-18, 26, -28), 0.62, Vector3(-20, 26, -28), 0.76, Vector3(4, 10, 0), 0.82, Vector3(9, 2, 12), 1.0, Vector3.ZERO]))
-	gun_pos = track(p, [0.0, Vector3.ZERO, 0.2, Vector3(-0.05, 0.03, 0.05), 0.3, Vector3(-0.05, 0.03, 0.05), 0.44, Vector3(-0.05, 0.08, 0.05), 0.62, Vector3(-0.05, 0.08, 0.05), 0.82, Vector3(-0.02, 0.0, 0.03), 1.0, Vector3.ZERO])
+	var tipped := _hold_cylinder(DUMPED + 0.04)
+	_hold_cylinder(p)
 	var upright := Basis.from_euler(gun_rot).inverse()
-	fist = Transform3D(upright, upright * GRIP_FREE * smoothstep(0.32, 0.44, p) * (1.0 - smoothstep(0.62, 0.76, p)))
+	fist = Transform3D(upright, upright * GRIP_FREE * smoothstep(0.1, 0.2, p) * (1.0 - smoothstep(0.62, 0.76, p)))
 	var open := smoothstep(0.08, 0.15, p) * (1.0 - smoothstep(0.76, 0.82, p))
 	# It swings on an arm at the bottom left of the frame.
 	var pivot := Vector3(-0.006, _def.body_size.y * 0.04, _mag.z)
@@ -390,26 +443,38 @@ func _cylinder(p: float) -> void:
 	var beside := arm * PALM_SIDE + upright * Vector3(-0.03, -0.055, 0.0)
 	var full := out + beside + Vector3(0.0, 0.0, 0.03)
 	var away := out + beside + upright * Vector3(-0.2, -0.4, 0.1)
-	hand = track(p, [0.0, _rest, 0.08, _mag + beside, 0.15, out + beside, 0.2, out + beside + Vector3(0.0, 0.0, -0.1), 0.24, out + beside + Vector3(0.0, 0.0, -0.07), 0.28, out + beside + Vector3(0.0, 0.0, -0.1),
-			0.37, away, 0.42, away, 0.52, full + Vector3(0.0, 0.0, 0.06), 0.6, full, 0.66, full + upright * Vector3(-0.03, 0.0, 0.0), 0.76, out + beside, 0.82, _mag + beside, 0.94, _rest])
+	hand = track(p, [0.0, _rest, 0.08, _mag + beside, 0.15, out + beside, 0.18, out + beside, 0.27, away, 0.42, away, 0.52, full + Vector3(0.0, 0.0, 0.06), 0.6, full, 0.66, full + upright * Vector3(-0.03, 0.0, 0.0), 0.76, out + beside, 0.82, _mag + beside, 0.94, _rest])
 	_reach(arm, smoothstep(0.0, 0.08, p) * (1.0 - smoothstep(0.82, 0.94, p)))
 	if not _part.has("Mag/Rounds"):
 		return
 	var rounds: Node3D = _part["Mag/Rounds"]
-	if p >= 0.21 and p < 0.45:
-		# Pushed out of the back, and then they fall.
-		var t := _since(p, 0.25)
-		rounds.position = Vector3(0.0, 0.0, 0.034 * smoothstep(0.21, 0.25, p) + 0.35 * t) + swing.inverse() * Vector3(0.0, -0.5 * FALL * t * t, 0.0)
-		rounds.visible = t < 0.42
+	if p >= 0.08 and p < 0.45:
+		# What is in there now has been fired: it slides out by its own weight, one
+		# a little after the other, and falls past the grip.
+		rounds.visible = false
+		var chambers: Transform3D = _part["Mag"].transform * _home["Mag"].affine_inverse()
+		var sliding := sqrt(2.0 * IN_CHAMBER / FALL)
+		for i in 6:
+			var n := "Case%d" % i
+			if not _part.has(n):
+				continue
+			var t := _since(p, DUMPED) - DUMP_LATER[i]
+			var case: Transform3D = chambers * _home[n]
+			if t < sliding:
+				_show(n, true)
+				_part[n].transform = Transform3D(case.basis, case.origin + case.basis.z * 0.5 * FALL * maxf(t, 0.0) * maxf(t, 0.0))
+			else:
+				var out_of := tipped * Transform3D(case.basis, case.origin + case.basis.z * IN_CHAMBER)
+				var a := TAU * i / 6.0
+				_toss(i, out_of, out_of.basis.z * FALL * sliding * 0.8 + Vector3(cos(a) * 0.14 - 0.12, 0.0, sin(a) * 0.12), Vector3(5.0 * sin(a * 2.0 + 1.0), 2.0, 6.0 * cos(a * 3.0 + 0.5)), t - sliding)
 	elif p >= 0.45 and p < 0.6:
 		rounds.position = swing.inverse() * (hand - full)
 
 
-func _break(p: float) -> void:
+func _hold_break(p: float) -> Transform3D:
 	gun_rot = _deg(track(p, [0.0, Vector3.ZERO, 0.09, Vector3(8, 6, -8), 0.17, Vector3(34, 8, -12), 0.3, Vector3(26, 8, -12), 0.46, Vector3(20, 10, -14), 0.6, Vector3(22, 10, -14), 0.72, Vector3(16, 6, -8), 0.78, Vector3(3, 2, -2), 0.84, Vector3(9, 1, -2), 1.0, Vector3.ZERO]))
 	gun_pos = track(p, [0.0, Vector3.ZERO, 0.12, Vector3(-0.05, 0.03, 0.03), 0.6, Vector3(-0.06, 0.035, 0.04), 0.78, Vector3(-0.03, 0.02, 0.02), 1.0, Vector3.ZERO])
-	var long := _def.stock_length > 0.0
-	if long:
+	if _def.stock_length > 0.0:
 		# The breech of a long gun is further off: bring it back and up to look into.
 		var near := smoothstep(0.08, 0.26, p) * (1.0 - smoothstep(0.6, 0.8, p))
 		gun_pos += Vector3(0.02, 0.02, 0.1) * near
@@ -420,6 +485,13 @@ func _break(p: float) -> void:
 		gun_rot += _deg(Vector3(-24, 14, -8)) * tipped
 		gun_pos += Vector3(0.0, -0.02, 0.0) * tipped
 		fist.origin = GRIP_FREE * tipped
+	return _held()
+
+
+func _break(p: float) -> void:
+	var opened := _hold_break(POPS)
+	_hold_break(p)
+	var long := _def.stock_length > 0.0
 	var upright := Basis.from_euler(gun_rot).inverse()
 	var open := smoothstep(0.05, 0.12, p) * (1.0 - smoothstep(0.71, 0.78, p))
 	var barrels: Node3D = _part["Barrels"]
@@ -450,11 +522,16 @@ func _break(p: float) -> void:
 	shells.transform = breech
 	# What went off is not in the case any more.
 	_show("Mag/Rounds", p >= 0.4)
-	if p >= 0.13 and p < 0.4:
-		# Thrown clear over the shooter's hand, turning over.
-		var t := _since(p, 0.13)
-		shells.transform = Transform3D(breech.basis * Basis(Vector3.RIGHT, minf(t, 0.7) * 9.0), breech.origin + breech.basis.z * 1.1 * t + Vector3(0.0, 1.0 * t - 0.5 * FALL * t * t, 0.0))
-		shells.visible = t < 0.45
+	if p >= POPS and p < 0.4:
+		# Thrown clear over the shooter's hand, each turning over in its own way.
+		shells.visible = false
+		var two := _def.mag_size > 1
+		for i in _def.mag_size:
+			var n := "Case%d" % i
+			if _home.has(n):
+				var from: Transform3D = opened * breech * chamber.affine_inverse() * _home[n]
+				var side := i * 2.0 - 1.0 if two else 0.0
+				_toss(i, from, from.basis.z * 1.1 + Vector3(0.3 + side * 0.16, 0.85 + side * 0.1, 0.0), Vector3(9.0 + side * 2.5, side * 2.0, side * 3.0), _since(p, POPS))
 	elif p >= 0.4 and p < 0.57:
 		shells.transform = Transform3D(breech.basis, breech.origin + (hand - seated))
 
