@@ -6,7 +6,7 @@
 script = ExtResource("1")
 display_name = "Duckbill Choke"
 slot = 1
-summary = "Flattens the pattern: half as tall, half again as wide."
+summary = "Spreads the pellets sideways: 50% wider, but only half as tall."
 classes = 16
 spread_wide = 1.5
 spread_tall = 0.5

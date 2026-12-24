@@ -40,6 +40,7 @@ var _class: Label
 var _summary: Label
 var _preview: GunPreview
 var _sights: SightPreview
+var _spread: SpreadPreview
 var _fact_names: Array[Label] = []
 var _facts: Array[Label] = []
 var _bar_names: Array[Label] = []
@@ -155,15 +156,22 @@ func _build_gun(side: VBoxContainer) -> void:
 		stats.add_child(bar)
 		_bars.append(bar)
 
+	# The attachments, and beside them what they do to where the shots go.
+	var lower := HBoxContainer.new()
+	lower.add_theme_constant_override("separation", 12)
+	side.add_child(lower)
 	var fitted := VBoxContainer.new()
 	fitted.add_theme_constant_override("separation", 4)
-	side.add_child(fitted)
+	fitted.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lower.add_child(fitted)
+	_spread = SpreadPreview.new()
+	lower.add_child(_spread)
 	for slot in AttachmentDef.SLOT_COUNT:
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 10)
 		fitted.add_child(line)
 		var slot_label := UiKit.label(AttachmentDef.SLOT_NAMES[slot], 13, UiKit.MUTED)
-		slot_label.custom_minimum_size.x = 84
+		slot_label.custom_minimum_size.x = 78
 		line.add_child(slot_label)
 		var picker := OptionButton.new()
 		picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -285,8 +293,10 @@ func _refresh() -> void:
 	_summary.text = base.summary
 	_preview.show_def(def)
 	_sights.visible = _slot < MELEE
+	_spread.visible = _slot < MELEE
 	if _slot < MELEE:
 		_sights.show_def(def)
+		_spread.show_def(def, base)
 	var facts := facts_of(def)
 	var change := _changes(base, def)
 	var fact_names := fact_names_of(def)

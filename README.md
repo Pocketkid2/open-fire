@@ -7,7 +7,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.44, first playable.** Three modes on eight maps, with 24 guns
+Status: **0.45, first playable.** Three modes on eight maps, with 24 guns
 and their attachments, six melee weapons, eight kinds of grenade, bots, ledges and
 windows to vault, and glass that breaks.
 
@@ -181,8 +181,9 @@ over. It waits while an enemy is inside too.
 ### Guns
 
 The Loadout page lists them by kind, each labelled with how it fires: AUTO,
-BURST, SEMI, BOLT or PUMP. Click one for its numbers and what you see when you
-aim with it; click that view for a larger one.
+BURST, SEMI, BOLT or PUMP. Click one for its numbers, what you see when you aim
+with it, and where its shots land on somebody 10 m away, from the hip and aimed.
+That changes with the attachments; a grey ring shows the gun without them.
 
 Bullets take time to arrive and fall on the way. They stop at walls, but the
 stronger ones go through people, losing speed and damage. The last column is
@@ -317,7 +318,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.44.1-2791a05f`: the version, then a fingerprint of the scripts,
+it starts (`0.45.0-2791a05f`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message that names both and says which is older. To fix it,
 run `git pull` and `godot --headless --path . --import` on both machines, and

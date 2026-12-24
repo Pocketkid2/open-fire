@@ -417,7 +417,7 @@ func _test_attachments() -> void:
 		var flat: Vector2 = extent.call(with_duck)
 		var tight: Vector2 = extent.call(with_full)
 		check(near(round_pattern.x / round_pattern.y, 1.0, 0.12), "a plain shotgun's pattern is round (%.3f wide, %.3f tall)" % [round_pattern.x, round_pattern.y])
-		check(near(flat.x / round_pattern.x, 1.5, 0.02) and near(flat.y / round_pattern.y, 0.5, 0.02), "a duckbill makes it half again as wide and half as tall (%.3f wide, %.3f tall)" % [flat.x, flat.y])
+		check(near(flat.x / round_pattern.x, 1.5, 0.02) and near(flat.y / round_pattern.y, 0.5, 0.02), "a duckbill makes it 50%% wider and half as tall (%.3f wide, %.3f tall)" % [flat.x, flat.y])
 		check(near(tight.x / round_pattern.x, 0.5, 0.03) and near(tight.y / round_pattern.y, 0.5, 0.03), "a full choke's pellets land in half the width and height (%.3f, %.3f)" % [tight.x, tight.y])
 		check(DetRng.cone(0.3, 0.1, 0.05, 1234) == DetRng.cone(0.3, 0.1, 0.05, 1234, 1.0, 1.0), "a round cone is exactly what it was before patterns had a shape")
 	for id in WeaponDB.defs.size():
@@ -713,6 +713,32 @@ func _test_loadout_page() -> void:
 	check(long.is_empty(), "with everything fitted each still fits it without scrolling %s" % [long])
 	check(wide.is_empty(), "and no fact is cut off %s" % [wide])
 
+	# Where the shots go.
+	var spread := panel._spread
+	var apart: Array[String] = []
+	for id: int in WeaponDB.primaries + WeaponDB.sidearms:
+		var d := WeaponDB.get_def(id)
+		for aimed: bool in [false, true]:
+			var st := PlayerState.new()
+			st.on_floor = true
+			st.aim_t = 1.0 if aimed else 0.0
+			var far := SpreadPreview.reach(d, aimed)
+			var inside := true
+			for hit in SpreadPreview.hits(d, aimed):
+				inside = inside and (hit / far.max(Vector2.ONE * 0.0001)).length() < 1.01
+			if not inside or not near(far.x, tan(deg_to_rad(WeaponSim.spread_degrees(st, d))) * 10.0, 0.001) or SpreadPreview.reach(d, aimed, true).x < far.x:
+				apart.append(d.display_name)
+	check(apart.is_empty(), "every gun's spread is pictured as the game has it %s" % [apart])
+	var pump := WeaponDB.find("Bramble Shotgun")
+	Settings.set_mods(pump, WeaponDB.with_mod(0, AttachmentDef.SLOT_BARREL, WeaponDB.find_attachment("Duckbill Choke").index))
+	panel._show_slot(0)
+	panel._choose(pump)
+	var plain := SpreadPreview.reach(spread._base, false)
+	var flat := SpreadPreview.reach(spread._def, false)
+	check(spread.visible and near(flat.x, plain.x * 1.5, 0.001) and near(flat.y, plain.y * 0.5, 0.001) and SpreadPreview.hits(spread._def, false).size() == 10 and SpreadPreview.size_text(spread._def, false) == "173 × 58 cm",
+		"with a duckbill all ten pellets land in a flat pattern (%s, plain %s)" % [SpreadPreview.size_text(spread._def, false), SpreadPreview.size_text(spread._base, false)])
+	Settings.set_mods(pump, 0)
+
 	# The view through the sights.
 	var sights := panel._sights
 	var rifle := WeaponDB.find("Condor Heavy Rifle")
@@ -738,7 +764,7 @@ func _test_loadout_page() -> void:
 		await process_frame
 	check(sights._viewport.render_target_update_mode != SubViewport.UPDATE_ALWAYS and not sights.is_processing(), "and it is a still picture, which costs nothing once it is taken")
 	panel._show_slot(LoadoutPanel.MELEE)
-	check(not sights.visible, "there is none for a knife")
+	check(not sights.visible and not spread.visible, "there is none for a knife")
 	view.queue_free()
 	await process_frame
 	Settings.attachments = kept
