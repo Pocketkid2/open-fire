@@ -15,7 +15,7 @@ const C_LEAVE := 8 ## leaving on purpose; who goes without this has lost the con
 
 # --- server to client
 const S_WELCOME := 16
-const S_REJECT := 17 ## string reason
+const S_REJECT := 17 ## string reason, and if it is for the version: string build id (the same in every version)
 const S_JOIN := 18 ## roster entry
 const S_LEAVE := 19 ## u8 pid
 const S_SNAPSHOT := 20

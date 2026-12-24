@@ -1,0 +1,37 @@
+# Tries what the Release workflow has just published on a Mac. Nothing waits for this,
+# but a cross here means that somebody should have a look.
+name: Mac
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Number of the Release run to try
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  try:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ inputs.run || github.event.workflow_run.id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Play, host and update
+        run: |
+          if ! gh run download "$RUN" --name build --dir build; then
+            echo "That run made nothing new."
+            exit 0
+          fi
+          python3 tools/package/try.py build mac

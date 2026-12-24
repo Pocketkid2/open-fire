@@ -9,7 +9,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.53, first playable.** Three modes on ten maps, with 25 guns
+Status: **0.54, first playable.** Three modes on ten maps, with 25 guns
 and their attachments, six melee weapons, eight kinds of grenade, bots, ledges and
 windows to vault, walls to shoot through, and glass that breaks.
 
@@ -29,78 +29,25 @@ windows to vault, walls to shoot through, and glass that breaks.
 They are made for 16 to 32 players. `--map=range` opens one more, a firing range with
 every material in every thickness.
 
-## Install
-
-You need **Git** with Git LFS, and **Godot 4.8 or newer** (the standard build,
-not the .NET one). There is nothing to compile, and the same program runs the
-game and the server.
-
-**macOS**, with [Homebrew](https://brew.sh):
-
-```sh
-brew install git git-lfs
-brew install --cask godot
-```
-
-**Windows**: run the installer in PowerShell. It offers to install Git and Godot
-with winget if they are missing, downloads the game and puts an **Open Fire** icon
-on the desktop, which updates the game each time it starts it.
-
-```powershell
-iwr https://raw.githubusercontent.com/Pocketkid2/open-fire/main/tools/windows/install.ps1 -UseBasicParsing -OutFile "$env:TEMP\openfire-install.ps1"
-powershell -ExecutionPolicy Bypass -File "$env:TEMP\openfire-install.ps1"
-```
-
-It asks what the icon should do (bot match, join a server or main menu) and
-with what settings; anything can be left to "ask me every time". Run it again
-to change that. To uninstall, delete the icon and `%LOCALAPPDATA%\OpenFire`.
-To install by hand instead, use `winget install --id Git.Git -e` and
-`winget install --id GodotEngine.GodotEngine -e`, then open a new terminal.
-
-**Linux**: install `git`, `git-lfs`, `curl` and `unzip` from your distribution,
-and Godot from the official release, since packages are often a version behind
-(on 64-bit ARM, use `linux.arm64`):
-
-```sh
-curl -LO https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip
-unzip Godot_v4.8-stable_linux.x86_64.zip
-mkdir -p ~/.local/bin
-mv Godot_v4.8-stable_linux.x86_64 ~/.local/bin/godot
-```
-
-`~/.local/bin` has to be on your `PATH`. Playing needs OpenGL 3.3 or newer; a
-server needs no graphics at all.
-
-**Then get the project:**
-
-```sh
-git lfs install
-git clone https://github.com/Pocketkid2/open-fire.git
-cd open-fire
-```
-
 ## Play
 
-```sh
-tools/play.sh                         # straight into a match against bots
-tools/play.sh --bots=16 --skill=0.8   # bigger match, harder bots (0 easy .. 1 hard)
-tools/play.sh --connect=host:port     # join a server
-tools/play.sh --menu                  # main menu
-```
+Download the game for your system, unpack it and start it. It gets every later
+version by itself.
 
-If Godot is not on your `PATH`, use `GODOT=/path/to/godot tools/play.sh`. On
-Windows, use the desktop icon, or run Godot from the project folder with the
-game's options after a bare `--`. The first line is needed after cloning and
-after pulling changes:
+| | |
+| --- | --- |
+| **Windows** | [OpenFire-windows.zip](https://github.com/Pocketkid2/open-fire/releases/latest/download/OpenFire-windows.zip) |
+| **Mac** | [OpenFire-mac.zip](https://github.com/Pocketkid2/open-fire/releases/latest/download/OpenFire-mac.zip) |
+| **Linux** | [OpenFire-linux.tar.gz](https://github.com/Pocketkid2/open-fire/releases/latest/download/OpenFire-linux.tar.gz), or [for ARM](https://github.com/Pocketkid2/open-fire/releases/latest/download/OpenFire-linux-arm64.tar.gz) |
 
-```
-godot --path . --import
-godot --path . -- --quickplay --bots=16 --skill=0.8
-```
+The first start needs a click more, because the game is not signed:
 
-`--team=orange` or `blue`, `--primary="Wasp SMG"`, `--sidearm="Pocket Nine"`,
-`--melee="Hatchet"`, `--grenade="Smoke Grenade"` and
-`--attach="Reflex Sight,Suppressor"` choose what the menus also let you choose.
+- **Windows** may say that it protected your PC. Click **More info**, then **Run anyway**.
+- **Mac** says that it could not check the app. Click **Done**, open **System
+  Settings > Privacy & Security**, scroll down and click **Open Anyway**.
+
+To play with others, type the address of their server under **Join a server**. If it
+has another version, the game gets that one and joins again.
 
 Every round starts at a random hour, and a day goes by in 20 minutes. With
 `--no-day-cycle` each map stays at its own time of day.
@@ -308,19 +255,25 @@ If somebody you blinded is killed by a team mate meanwhile, you get an assist.
 
 ## Host a server
 
-```sh
-tools/server.sh                                   # 16-player match on UDP 27565
-tools/server.sh --map=vespers --bots=12 --max-players=24 --score-limit=75
-```
+A server is the same download. It gets new versions by itself when nobody is on it.
 
-On Windows: `godot_console --headless --path . -- --server --stats --bots=16`
-(plain `godot` with Scoop). Players join from the main menu with your address.
-Open or forward the UDP port.
+- **Windows**: double-click **Host a server**.
+- **Linux**, also without a screen:
+  ```sh
+  curl -L https://github.com/Pocketkid2/open-fire/releases/latest/download/OpenFire-linux.tar.gz | tar xz
+  OpenFire/host-a-server.sh --map=vespers --max-players=24
+  ```
+- **Mac**, in the Terminal:
+  ```sh
+  "/Applications/Open Fire.app/Contents/MacOS/Open Fire" --headless -- --server --bots=16
+  ```
+
+Players join from the main menu with your address. Open or forward the UDP port.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--port` | 27565 | UDP port |
-| `--bots` | 0 (16 in `server.sh`) | Bots fill the match up to this many players and make room as people join |
+| `--bots` | 0 (16 in the scripts) | Bots fill the match up to this many players and make room as people join |
 | `--skill` | 0.5 | Bot difficulty, 0 to 1. Better bots also carry more kinds of gun |
 | `--damage` | 1.0 | Multiplies all damage, 0.5 to 2.0, for testing |
 | `--toughness` | | How hard things are to shoot through, as in `wood:0.2,metal:1`, for testing |
@@ -330,27 +283,59 @@ Open or forward the UDP port.
 | `--round-time` | 600 | Seconds |
 | `--no-day-cycle` | off | Each map stays at its own time of day |
 | `--stats` | off | Print tick time and traffic every 5 seconds |
+| `--no-update` | off | Stay with this version |
 | `--no-hibernate` | off | Bots play on with nobody there. Otherwise the match pauses until somebody connects, and the server uses next to nothing |
 
 `--help` lists every option.
 
-**Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.53.3-2791a05f`: the version, then a fingerprint of the scripts,
-weapons and maps), and the main menu shows yours. A client with another one is
-turned away with a message that names both and says which is older. To fix it,
-run `git pull` and `godot --headless --path . --import` on both machines, and
-start both again.
+Everyone plays with exactly the version the server has. Downloads see to that by
+themselves; for the project's files, use `git pull` on both sides.
 
 ## Development
 
+You need **Git** with Git LFS, and **Godot 4.8** (the standard build, not the .NET
+one). There is nothing to compile.
+
+```sh
+brew install git git-lfs && brew install --cask godot                          # macOS
+winget install --id Git.Git -e; winget install --id GodotEngine.GodotEngine -e # Windows
 ```
+
+On Linux, take Godot [from its site](https://godotengine.org/download/linux/), since
+packages are often a version behind. Then:
+
+```sh
+git lfs install
+git clone https://github.com/Pocketkid2/open-fire.git
+cd open-fire
+tools/play.sh                         # straight into a match against bots
+tools/play.sh --connect=host:port     # join a server
+tools/play.sh --menu                  # main menu
+tools/server.sh                       # a server, with 16 players on UDP 27565
+```
+
+If Godot is not on your `PATH`, use `GODOT=/path/to/godot tools/play.sh`. On Windows,
+run Godot from the project folder with the game's options after a bare `--`. The first
+line is needed after cloning and after pulling changes:
+
+```
+godot --path . --import
+godot --path . -- --quickplay --bots=16 --skill=0.8
+```
+
+`--team=orange` or `blue`, `--primary="Wasp SMG"`, `--sidearm="Pocket Nine"`,
+`--melee="Hatchet"`, `--grenade="Smoke Grenade"` and
+`--attach="Reflex Sight,Suppressor"` choose what the menus also let you choose.
+
+```
+boot/      what a download starts with: gets the newest version and runs it
 shared/    simulation used by both sides: movement, weapons, hit boxes, protocol, maps
 server/    game server, match rules, bots
 client/    prediction, interpolation, input, view, effects, audio, interface
 content/   weapons, attachments and maps
 assets/    recorded sounds, pictures of the maps
 tests/     headless tests and tools that render or measure things
-tools/     run and test scripts; tools/windows/ has the Windows installer and launcher
+tools/     run, test and packing scripts; tools/windows/ has an installer that uses Git
 docs/      how the netcode and shooting through walls work
 ```
 
@@ -358,6 +343,7 @@ docs/      how the netcode and shooting through walls work
 tools/test.sh          # unit tests, then hit registration at several latencies
 tools/test.sh quick    # unit tests only
 tools/wallbang.sh      # what goes through what: tests it and writes docs/WALLBANG.md
+tools/package.sh       # the downloads, for every system (needs Godot's export templates)
 godot --path . -- --quickplay --map=yard --selftest-input  # keys and mouse through the real input path
 godot --path . -- --quickplay --autopilot --duration=60 --hitch-log   # a match that plays itself
 godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=/tmp/gallery.png
@@ -365,6 +351,11 @@ godot --path . --resolution 1920x1080 --script tests/visual_gallery.gd -- --out=
 
 `--net-lag=75 --net-jitter=10 --net-loss=0.02` gives any server or client a bad
 connection (lag is one way, in ms).
+
+**Releases** make themselves: whatever is pushed to `main` and passes the tests is
+packed, tried on Windows and Linux, and published by
+[GitHub](.github/workflows/release.yml). Everybody's game and every server then get it.
+It is tried on a Mac after that.
 
 ## Licence
 

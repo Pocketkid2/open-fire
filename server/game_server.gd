@@ -1534,12 +1534,14 @@ func _award(p: ServerPlayer, reason: int, points: int, about: ServerPlayer, flow
 func _refuse_build(peer: int, theirs: String, who: String) -> void:
 	total_refused += 1
 	Console.say(BuildInfo.refusal_note(BuildInfo.id(), theirs, who), Console.YELLOW)
-	_reject(peer, BuildInfo.refusal(BuildInfo.id(), theirs))
+	_reject(peer, BuildInfo.refusal(BuildInfo.id(), theirs), BuildInfo.id())
 
 
-func _reject(peer: int, reason: String) -> void:
+func _reject(peer: int, reason: String, build := "") -> void:
 	var w := Protocol.writer(Protocol.S_REJECT)
 	w.put_utf8_string(reason)
+	if build != "":
+		w.put_utf8_string(build)
 	transport.send(peer, w.data_array, true)
 	transport.flush()
 	get_tree().create_timer(0.5).timeout.connect(func() -> void: transport.kick(peer))

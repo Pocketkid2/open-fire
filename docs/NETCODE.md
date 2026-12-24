@@ -274,7 +274,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.53.3-3fa91c07`: the project version followed by a fingerprint of every
+`0.54.0-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu, and the
@@ -283,8 +283,12 @@ of the first message (protocol, build id, name) must never change its layout.
 
 Sounds and settings are not part of the fingerprint. `godot --headless
 --path . -- --build-id` prints a copy's id; the server prints its own when it
-starts. Exported builds have no script sources to fingerprint, so run
-`-- --write-build-id` before exporting to save the id into `build_id.txt`.
+starts. The downloads have no script sources to fingerprint, so `tools/package.sh`
+saves the id into `build_id.txt` before it packs them.
+
+A download that is turned away starts again with the server's version, which it gets
+from the project's releases under the build id, and joins (`shared/updates.gd`,
+`boot/starter.gd`). The id stands behind the text of the refusal, and has to stay there.
 
 ## Packets
 

@@ -87,6 +87,7 @@ func _run() -> void:
 	_test_figure()
 	_test_health_bar()
 	_test_build_id()
+	_test_updates()
 	_test_server_help()
 	_test_clock()
 	_test_daylight()
@@ -4765,6 +4766,40 @@ func _test_build_id() -> void:
 	check(noted.call("0.11.0-0badc0de").contains("this server is out of date") and noted.call("0.10.1-0badc0de").contains("same number"), "whichever it is")
 	check(BuildInfo.tidy("0.1.0-ab12\n[b]x[/b] \u001b[31m") == "0.1.0-ab12bxb31m", "an id from a stranger is stripped to plain characters")
 	check(BuildInfo.tidy("") == "unknown" and BuildInfo.tidy("x".repeat(500)).length() == 40, "and cut to a sane length")
+
+
+## The copies people download, which get new versions by themselves.
+func _test_updates() -> void:
+	print("updates")
+	var starter: Script = load("res://boot/starter.gd")
+	check(starter.HOME == Updates.HOME and starter.UPDATE == Updates.UPDATE, "the starter and the game agree on where versions are and how a server asks for one")
+	var same := true
+	for id: String in ["0.54.0-3fa91c07", "1.0-00000000", BuildInfo.id(), "", "0.54.0", "0-unstamped", "../0.54.0-3fa91c07", "0.54.0-3fa91c07/..", "0.54.0-3FA91C07", "0.54.0-3fa91c07\n"]:
+		same = same and starter.is_id(id) == Updates.is_id(id)
+	check(same and Updates.is_id(BuildInfo.id()) and Updates.is_id("1.0-00000000"), "and on what the id of a version looks like")
+	check(not Updates.is_id("../0.54.0-3fa91c07") and not Updates.is_id("0.54.0-3fa91c07/..") and not Updates.is_id("0.54.0-3fa91c07\n") and not Updates.is_id("0-unstamped"), "which cannot lead anywhere else on the disk")
+	var good := {"id": "0.54.0-3fa91c07", "made": 1.0, "starter": 1.0, "size": 10.0, "sha256": "ab".repeat(32)}
+	check(starter.check(good) == good and starter.check(null).is_empty() and starter.check([1]).is_empty() and starter.check({}).is_empty(), "it takes what an update.json should be and nothing else")
+	var odd := true
+	for change: Array in [["id", "../x"], ["id", 5.0], ["made", "x"], ["size", 0.0], ["sha256", "zz".repeat(32)], ["sha256", "ab"], ["starter", null]]:
+		var bad := good.duplicate()
+		bad[change[0]] = change[1]
+		odd = odd and starter.check(bad).is_empty()
+	check(odd, "not even with one thing in it wrong")
+	var args := Updates.rejoin_args("0.54.0-3fa91c07", "10.0.0.5:27565", PackedStringArray(["--name=Ann", "--connect=other", "--build=0.53.3-63d31aa5", "--no-update"]), false)
+	check(args == PackedStringArray(["--", "--name=Ann", "--build=0.54.0-3fa91c07", "--connect=10.0.0.5:27565"]), "whoever joins a server with another version starts again with that one (%s)" % " ".join(args))
+	check(not Updates.packaged() and Updates.missing() == "", "none of which a copy from the project's files does")
+	# What the download has in it and new versions do not replace.
+	var settings: PackedStringArray = []
+	for line in FileAccess.get_file_as_string("res://project.godot").replace("\r", "").split("\n"):
+		if not line.begins_with("config/version="):
+			settings.append(line)
+	for line in FileAccess.get_file_as_string("res://.github/workflows/release.yml").replace("\r", "").split("\n"):
+		if line.contains("GODOT_VERSION:"):
+			settings.append(line.strip_edges())
+	var mark := "\n".join(settings).sha256_text().left(8)
+	check(starter.SETTINGS == mark, "the starter goes with these project settings and this Godot. If not, see NUMBER and NEEDED in boot/starter.gd, then set SETTINGS to \"%s\"" % mark)
+	check(starter.NEEDED <= starter.NUMBER, "and is not older than the game needs")
 
 
 ## The time of day, which both sides work out for themselves.

@@ -1,0 +1,56 @@
+name: Godot
+description: The sounds and pictures, Godot with its export templates, and the project imported.
+inputs:
+  templates:
+    description: Whether to get the export templates too
+    default: "false"
+runs:
+  using: composite
+  steps:
+    # Git LFS traffic is limited to so much a month, for everybody who clones the
+    # project together, so what has been fetched before is kept.
+    - id: lfs
+      shell: bash
+      run: echo "key=$(git lfs ls-files --long | sha256sum | cut -c 1-16)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .git/lfs/objects
+        key: lfs-${{ steps.lfs.outputs.key }}
+        restore-keys: lfs-
+    - shell: bash
+      run: git lfs pull
+
+    - id: godot
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/godot
+        key: godot-${{ env.GODOT_VERSION }}-${{ runner.arch }}
+    - if: steps.godot.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        mkdir -p ~/godot && cd ~/godot
+        curl -sSfL --retry 3 -o godot.zip "https://github.com/godotengine/godot/releases/download/$GODOT_VERSION/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+        echo "$GODOT_SHA512  godot.zip" | sha512sum -c -
+        unzip -q godot.zip && rm godot.zip && mv Godot_v* godot
+    - id: templates
+      if: inputs.templates == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.local/share/godot/export_templates
+        key: templates-${{ env.GODOT_VERSION }}
+    - if: inputs.templates == 'true' && steps.templates.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        to=~/.local/share/godot/export_templates/${GODOT_VERSION/-/.}
+        mkdir -p "$to"
+        curl -sSfL --retry 3 -o "$RUNNER_TEMP/templates.zip" "https://github.com/godotengine/godot/releases/download/$GODOT_VERSION/Godot_v${GODOT_VERSION}_export_templates.tpz"
+        echo "$TEMPLATES_SHA512  $RUNNER_TEMP/templates.zip" | sha512sum -c -
+        # Only those that tools/package.sh needs, of more than a gigabyte.
+        unzip -qj "$RUNNER_TEMP/templates.zip" templates/version.txt templates/icudt_godot.dat templates/windows_release_x86_64.exe \
+          templates/linux_release.x86_64 templates/linux_release.arm64 templates/macos.zip -d "$to"
+        rm "$RUNNER_TEMP/templates.zip"
+
+    - shell: bash
+      run: |
+        echo "GODOT=$HOME/godot/godot" >> "$GITHUB_ENV"
+        ~/godot/godot --headless --path . --import > "$RUNNER_TEMP/import.txt" 2>&1 || { cat "$RUNNER_TEMP/import.txt"; exit 1; }

@@ -1,0 +1,140 @@
+# Every version of the game that is pushed to main and passes the tests becomes a
+# release, which is where the copies people have downloaded get it from (see
+# boot/starter.gd). The downloads are tried on Windows and Linux first, and on a Mac
+# after that, because Macs can take long to come by (mac.yml).
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+
+# One at a time and in order. Of several that wait, only the newest is built.
+concurrency:
+  group: release
+
+permissions:
+  contents: read
+
+env:
+  # Changing this means new downloads for everybody: see NEEDED in boot/starter.gd.
+  GODOT_VERSION: 4.8-stable
+  GODOT_SHA512: 3b56f9fe8f0ea24c9af9ed820d6f7897664aef4aa0fba5fa8cfc2ed6022782bba1a7a1ca69b940e680b0e942b3e154c651db1609c9eb9c96f31f2fad8352193b
+  TEMPLATES_SHA512: 1a9f118018565249d83751c9278940b08c1c00bf5c02951a55741a122cefed497fe7178832ec3818b3887f7adab03b0e4f07b0526080325292d2a08679f7e307
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/godot
+      - name: Unit tests
+        run: |
+          "$GODOT" --headless --path . --script tests/run_tests.gd > tests.txt 2>&1 || true
+          grep -E "FAIL|SCRIPT ERROR|passed, " tests.txt || tail -50 tests.txt
+          grep -q " passed, 0 failed" tests.txt && ! grep -q "SCRIPT ERROR" tests.txt
+
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      id: ${{ steps.what.outputs.id }}
+      state: ${{ steps.what.outputs.state }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/godot
+        with:
+          templates: "true"
+      - name: See whether there is anything new
+        id: what
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$("$GODOT" --headless --path . -- --build-id | sed -n 's/^BUILD //p')
+          state=new
+          if gh release view "v$id" > /dev/null 2>&1; then
+            # The same rules, but maybe other sounds.
+            state=changed
+            gh release download "v$id" -p update.json -O released.json && grep -q "$(sh tools/package/from.sh)" released.json && state=released
+          fi
+          echo "$id: $state"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+      - name: Pack
+        if: steps.what.outputs.state != 'released'
+        run: |
+          tools/package.sh build
+          OPENFIRE_STAMP=99.0.0-00000001 tools/package.sh build/next game
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.what.outputs.state != 'released'
+        with:
+          name: build
+          path: build
+          compression-level: 0
+          retention-days: 3
+
+  try:
+    needs: build
+    if: needs.build.outputs.state != 'released'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { on: windows-2025, system: windows }
+          - { on: ubuntu-24.04, system: linux }
+          - { on: ubuntu-24.04-arm, system: linux-arm64 }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build
+          path: build
+      - name: Play, host and update
+        shell: bash
+        run: $(command -v python3 || command -v python) tools/package/try.py build ${{ matrix.system }}
+
+  publish:
+    needs: [test, build, try]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ID: ${{ needs.build.outputs.id }}
+      STATE: ${{ needs.build.outputs.state }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build
+          path: build
+      - name: Publish
+        run: |
+          files="build/OpenFire-windows.zip build/OpenFire-mac.zip build/OpenFire-linux.tar.gz build/OpenFire-linux-arm64.tar.gz build/game.pck build/update.json"
+          if [ "$STATE" = changed ]; then
+            gh release upload "v$ID" --clobber $files
+            exit 0
+          fi
+          since=$(git describe --tags --abbrev=0 --match 'v*-*' HEAD 2> /dev/null || true)
+          {
+            cat tools/package/notes.md
+            git log --no-merges --format='- %s' ${since:+$since..HEAD} | head -40
+          } > notes.txt
+          # The files go up first and all of it appears at once.
+          gh release create "v$ID" --target "$GITHUB_SHA" --latest --title "Open Fire ${ID%%-*}" --notes-file notes.txt $files
+      - name: Keep the big files of the newest five only
+        # A server with an older version still finds game.pck, and so do its players.
+        run: |
+          gh release list --limit 20 --json tagName --jq '.[5:][].tagName' | while read -r tag; do
+            gh release view "$tag" --json assets --jq '.assets[].name' | grep '^OpenFire-' | while read -r file; do
+              gh release delete-asset "$tag" "$file" --yes
+            done
+          done

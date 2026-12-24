@@ -99,6 +99,8 @@ func _ready() -> void:
 	get_tree().set_auto_accept_quit(false)
 	_stats_bar = StatsBar.new()
 	add_child(_stats_bar)
+	if Updates.packaged():
+		add_child(Updates.new())
 	if OS.has_feature("macos"):
 		add_child(MacMouse.new())
 
@@ -196,6 +198,10 @@ func _start_server() -> void:
 	for entry in Surface.use(CmdArgs.get_string("toughness")):
 		push_warning("--toughness: '%s' is not <material>:<number>. The materials are %s." % [entry, ", ".join(Surface.NAMES)])
 	add_child(server)
+	if Updates.packaged():
+		var updates := Updates.new()
+		updates.server = server
+		add_child(updates)
 	var duration := CmdArgs.get_float("duration")
 	if duration > 0.0:
 		get_tree().create_timer(duration).timeout.connect(func() -> void: get_tree().quit())
@@ -215,8 +221,9 @@ static func server_help() -> String:
 	return "\n".join(PackedStringArray([
 		"Open Fire dedicated server, build %s" % BuildInfo.id(),
 		"",
-		"  tools/server.sh [options]",
-		"  godot --headless --path . -- --server [options]     (Windows: godot_console)",
+		"  OpenFire --headless -- --server [options]           the download, which updates itself",
+		"  tools/server.sh [options]                           the project's files",
+		"  godot --headless --path . -- --server [options]     the same (Windows: godot_console)",
 		"",
 		"  Option                Default   Meaning",
 		"",
@@ -246,6 +253,8 @@ static func server_help() -> String:
 		row.call("--quit-when-empty", "off", "Shut down when the last person leaves"),
 		row.call("--no-hibernate", "off", "Let the bots play on with nobody there. Otherwise the match"),
 		row.call("", "", "pauses until somebody connects, and the server rests"),
+		row.call("--no-update", "off", "Stay with this version. Otherwise the download gets new"),
+		row.call("", "", "ones by itself when nobody is there"),
 		row.call("--duration=SECONDS", "off", "Shut down after this long"),
 		row.call("--build-id", "", "Print this copy's build id and quit. Players need the same one"),
 		row.call("--help", "", "Print this and quit"),
@@ -319,6 +328,8 @@ func _quick_play(players: int, skill: float, damage: float) -> void:
 	args.append_array(["--", "--server", "--port=%d" % port, "--bots=%d" % clampi(players, 1, NetConfig.MAX_PLAYERS),
 			"--skill=%.2f" % skill, "--damage=%.2f" % damage,
 			"--map=%s" % CmdArgs.get_string("map", Settings.map), "--mode=%s" % CmdArgs.get_string("mode", Settings.mode), "--quit-when-empty"])
+	if Updates.packaged():
+		args.append("--build=" + BuildInfo.id())
 	if CmdArgs.has("no-day-cycle"):
 		args.append("--no-day-cycle")
 	if CmdArgs.has("toughness"):
@@ -418,12 +429,29 @@ func _on_joined() -> void:
 
 
 func _on_client_gone(reason: String) -> void:
+	var theirs := _client.server_build if _client else ""
+	if Updates.packaged() and theirs != "":
+		if Updates.is_id(theirs) and Updates.missing() == "":
+			_follow(theirs)
+			return
+		reason = Updates.sorry(theirs)
 	if CmdArgs.has("connect") or CmdArgs.has("quickplay"):
 		if CmdArgs.get_float("duration") > 0.0:
 			print("CLIENT_ERROR ", reason)
 			_quit(1)
 			return
 	_show_menu.call_deferred(reason)
+
+
+## Start again with version `build`, which the server we were joining has.
+func _follow(build: String) -> void:
+	var address := "%s:%d" % [_client.address, _client.port]
+	print("The server has version %s. Starting again with that." % build)
+	if _menu:
+		_menu.set_status("The server has version %s. Getting that…" % build.get_slice("-", 0), true)
+		await get_tree().create_timer(0.7).timeout
+	OS.set_restart_on_exit(true, Updates.rejoin_args(build, address, OS.get_cmdline_user_args(), DisplayServer.get_name() == "headless"))
+	_quit()
 
 
 func _drop_client() -> void:

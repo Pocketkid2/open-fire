@@ -7,5 +7,5 @@ export_presets.cfg
 .DS_Store
 *.tmp
 
-# Written by --write-build-id just before exporting; never kept in the repository.
+# Written by --write-build-id before packing; never kept in the repository.
 build_id.txt

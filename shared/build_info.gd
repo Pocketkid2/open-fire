@@ -15,9 +15,9 @@ extends RefCounted
 ## recording only changes what you hear), settings (they live outside the
 ## project), tests/ and tools/ (not part of the running game).
 ##
-## An exported build has no script sources to read. Run the project once with
-## `-- --write-build-id` before exporting; that saves the id to build_id.txt,
-## which is used whenever the sources are not there.
+## A packed copy has no script sources to read. tools/package.sh saves the id to
+## build_id.txt before it packs one, with `-- --write-build-id`, and that is used
+## whenever the sources are not there.
 
 const DIRS: Array[String] = ["res://client", "res://content", "res://server", "res://shared"]
 const FILES: Array[String] = ["res://main.gd", "res://main.tscn"]
@@ -29,7 +29,7 @@ static var _id := ""
 
 ## The project's version number, as set in Project Settings.
 static func version() -> String:
-	return str(ProjectSettings.get_setting("application/config/version", "0"))
+	return id().get_slice("-", 0)
 
 
 ## Version number and fingerprint together. Two copies of the game with the
@@ -37,9 +37,11 @@ static func version() -> String:
 static func id() -> String:
 	if _id == "":
 		var mark := fingerprint()
-		if mark == "":
-			mark = FileAccess.get_file_as_string(STAMP).strip_edges().get_slice("-", 1) if FileAccess.file_exists(STAMP) else ""
-		_id = "%s-%s" % [version(), mark if mark != "" else "unstamped"]
+		if mark != "":
+			_id = "%s-%s" % [ProjectSettings.get_setting("application/config/version", "0"), mark]
+		else:
+			# Not the project settings, which are those of the starter (boot/starter.gd).
+			_id = FileAccess.get_file_as_string(STAMP).strip_edges() if FileAccess.file_exists(STAMP) else "0-unstamped"
 	return _id
 
 
@@ -80,10 +82,10 @@ static func _newer(a: String, b: String) -> int:
 
 
 ## Eight hex digits that change whenever any file of the game does, or "" if
-## the files cannot be read (an exported build).
+## the files cannot be read (a packed copy, which still has the shaders).
 static func fingerprint() -> String:
 	var paths := files()
-	if paths.is_empty():
+	if not paths.has(FILES[0]):
 		return ""
 	var ctx := HashingContext.new()
 	ctx.start(HashingContext.HASH_SHA256)

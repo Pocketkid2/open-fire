@@ -21,6 +21,9 @@ signal joined
 signal failed(reason: String)
 signal closed(reason: String)
 
+## The version of the server, once it has turned us away for having another.
+var server_build := ""
+
 const DT := NetConfig.TICK_DT
 const TICK_RATE := NetConfig.TICK_RATE
 const CONNECT_TIMEOUT := 8.0
@@ -807,7 +810,10 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 		Protocol.S_WELCOME:
 			_on_welcome(r)
 		Protocol.S_REJECT:
-			_fail(r.get_utf8_string())
+			var why := r.get_utf8_string()
+			if r.get_available_bytes() > 4:
+				server_build = BuildInfo.tidy(r.get_utf8_string())
+			_fail(why)
 		Protocol.S_SNAPSHOT:
 			if in_game:
 				_on_snapshot(r)
