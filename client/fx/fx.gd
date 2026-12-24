@@ -12,15 +12,24 @@ const MAX_PUFFS := 24
 const MAX_MARKS := 64
 const MAX_BLASTS := 4
 const BLAST_FLASH := 0.24 ## seconds the flash of one lasts
+const FLASH_REACH := 3.0 ## metres it gets
 const BLAST_BURN := 1.6 ## and its fire, by when the last of it has cooled
 const FLAMES := 26 ## lumps of fire in one
 const FLAMES_REACH := 3.1 ## metres the fastest of them get
+## One that sets the place on fire has more of it: this many lumps go along the
+## ground, to cover all that is about to burn, and this many up, each so big for
+## every metre of its radius.
+const FLAMES_ALONG := 56
+const FLAMES_UP := 30
+const FLAMES_SIZE := 0.36
+const FLAMES_MOST := FLAMES_ALONG + FLAMES_UP
 const MAX_SHATTERS := 6 ## windows breaking at once
 const MAX_SHARDS := 180 ## pieces per window
 const SHARD := 0.24 ## metres: about how big a piece of a small window is
 const SHATTER_LIFE := 7.0 ## seconds the pieces lie there
 
 var client: GameClient
+var brass: SpentCases ## the empties
 
 var _tracer_nodes: Array[MeshInstance3D] = []
 var _tracer_free: Array[int] = []
@@ -40,6 +49,10 @@ var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	_enabled = MapBase.is_visual()
+	brass = SpentCases.new()
+	brass.on = _enabled
+	brass.probe = client.probe if client else null
+	add_child(brass)
 	if not _enabled:
 		return
 	_tracer_mat = StandardMaterial3D.new()
@@ -197,8 +210,8 @@ func _build_blasts() -> void:
 		flames.transform_format = MultiMesh.TRANSFORM_3D
 		flames.use_custom_data = true
 		flames.mesh = lump
-		flames.instance_count = FLAMES
-		for k in FLAMES:
+		flames.instance_count = FLAMES_MOST
+		for k in FLAMES_MOST:
 			flames.set_instance_transform(k, Transform3D.IDENTITY)
 		var burning := ShaderMaterial.new()
 		burning.shader = preload("res://client/fx/fireball.gdshader")
@@ -206,7 +219,7 @@ func _build_blasts() -> void:
 		fire.multimesh = flames
 		fire.material_override = burning
 		fire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		fire.custom_aabb = AABB(Vector3.ONE * -6.0, Vector3.ONE * 12.0)
+		fire.custom_aabb = AABB(Vector3.ONE * -7.0, Vector3.ONE * 14.0)
 		fire.visible = false
 		add_child(fire)
 		_blasts.append([fireball, fire_mat, debris, smoke, scorch, 99.0, 1.0, false, fire, burning])
@@ -216,6 +229,12 @@ func _build_blasts() -> void:
 ## whatever floor is just below. `size` is 1 for the frag grenade's.
 func explosion(at: Vector3, size := 1.0) -> void:
 	_burst(at, size, false)
+
+
+## One that sets everything within `radius` metres on fire. All of that is in its
+## flames from the start.
+func firebomb(at: Vector3, radius: float) -> void:
+	_burst(at, radius * 1.1 / FLASH_REACH, false, radius)
 
 
 ## One that only makes light: a white ball of it, no debris, nothing burnt.
@@ -229,7 +248,7 @@ func zone(z: Zone) -> void:
 		add_child(ZoneLook.new(client, z))
 
 
-func _burst(at: Vector3, size: float, white: bool) -> void:
+func _burst(at: Vector3, size: float, white: bool, burns := 0.0) -> void:
 	if not _enabled:
 		return
 	var blast: Array = _blasts[_blast_i]
@@ -258,9 +277,11 @@ func _burst(at: Vector3, size: float, white: bool) -> void:
 		return
 	fire.global_position = centre
 	blast[9].set_shader_parameter("age", 0.0)
-	blast[9].set_shader_parameter("size", size)
-	for k in FLAMES:
-		var way := _flame_way(centre, k, size)
+	blast[9].set_shader_parameter("size", FLAMES_SIZE * burns if burns > 0.0 else size)
+	var lumps := FLAMES_MOST if burns > 0.0 else FLAMES
+	fire.multimesh.visible_instance_count = lumps
+	for k in lumps:
+		var way := _burning_way(centre, k, burns) if burns > 0.0 else _flame_way(centre, k, size)
 		fire.multimesh.set_instance_custom_data(k, Color(way.x, way.y, way.z, _rng.randf()))
 	var floor_hit := client.probe.ray(at + Vector3(0.0, 0.3, 0.0), at + Vector3(0.0, -0.9, 0.0)) if client and client.probe else {}
 	scorch.visible = not floor_hit.is_empty()
@@ -275,16 +296,33 @@ func _burst(at: Vector3, size: float, white: bool) -> void:
 ## up than down, along a floor or a wall that is in the way and never through one.
 func _flame_way(centre: Vector3, k: int, size: float) -> Vector3:
 	var y := 1.0 - 1.45 * (k + 0.5) / FLAMES
-	var turn := k * 2.39996 + _rng.randf_range(-0.35, 0.35)
-	var dir := Vector3(cos(turn) * sqrt(1.0 - y * y), y, sin(turn) * sqrt(1.0 - y * y))
-	var far := FLAMES_REACH * size * sqrt(_rng.randf_range(0.03, 1.0))
+	return _blown(centre, _heading(k, y), FLAMES_REACH * size * sqrt(_rng.randf_range(0.03, 1.0)), 0.3 * size)
+
+
+## The same for one that leaves everything within `radius` burning: the first of
+## them lie evenly all over that, right out to its edge, and the rest go up.
+func _burning_way(centre: Vector3, k: int, radius: float) -> Vector3:
+	if k < FLAMES_ALONG:
+		return _blown(centre, _heading(k, 0.0, 0.1), radius * sqrt((k + 1.0) / FLAMES_ALONG), 0.3)
+	return _blown(centre, _heading(k, 1.0 - 0.8 * (k - FLAMES_ALONG + 0.5) / FLAMES_UP), radius * sqrt(_rng.randf_range(0.1, 1.0)), 0.3)
+
+
+## Where the `k`th of many goes, so that they go evenly to all sides. `y` is how
+## much of it is upwards.
+func _heading(k: int, y: float, untidy := 0.35) -> Vector3:
+	var turn := k * 2.39996 + _rng.randf_range(-untidy, untidy)
+	return Vector3(cos(turn) * sqrt(1.0 - y * y), y, sin(turn) * sqrt(1.0 - y * y))
+
+
+## `far` metres from `centre` along `dir`, but staying `gap` from what is in the way.
+func _blown(centre: Vector3, dir: Vector3, far: float, gap: float) -> Vector3:
 	if client == null or client.probe == null:
 		return dir * far
 	for i in 2:
-		var hit := client.probe.ray(centre, centre + dir * (far + 0.3 * size))
+		var hit := client.probe.ray(centre, centre + dir * (far + gap))
 		if hit.is_empty():
 			return dir * far
-		var room := maxf(centre.distance_to(hit.position) - 0.3 * size, 0.0)
+		var room := maxf(centre.distance_to(hit.position) - gap, 0.0)
 		if room > far * 0.5 or i == 1:
 			return dir * minf(room, far)
 		dir = (dir.slide(hit.normal) + hit.normal * 0.12).normalized()
@@ -305,7 +343,7 @@ func _step_blasts(delta: float) -> void:
 		var u := clampf(age / BLAST_FLASH, 0.0, 1.0)
 		fireball.visible = u < 1.0
 		# Out fast, then thinning to nothing.
-		fireball.scale = Vector3.ONE * lerpf(0.4, 3.0, 1.0 - (1.0 - u) * (1.0 - u)) * float(blast[6])
+		fireball.scale = Vector3.ONE * lerpf(0.4, FLASH_REACH, 1.0 - (1.0 - u) * (1.0 - u)) * float(blast[6])
 		var mat: StandardMaterial3D = blast[1]
 		mat.albedo_color = Color(1.0, 1.0, 1.0, 1.0 - u) if blast[7] else Color(1.0, lerpf(0.85, 0.4, u), lerpf(0.55, 0.1, u), (1.0 - u) * 0.9)
 
@@ -445,6 +483,7 @@ func prewarm(at: Vector3) -> void:
 	_blast_i = 0
 	_shatter_at(at, Vector3.RIGHT, Vector3.BACK, 0.8, 0.5, at, Vector3.FORWARD)
 	_shatter_i = 0
+	brass.throw(WeaponDB.get_def(WeaponDB.primaries[0]), Transform3D(Basis.IDENTITY, at))
 	_tracer_nodes[0].global_position = at
 	_tracer_nodes[0].visible = true
 	_marks[0].global_position = at + Vector3(0.4, 0.0, 0.0)
@@ -474,6 +513,7 @@ func end_prewarm() -> void:
 	_blasts[0][4].visible = false
 	_shatters[0][0].visible = false
 	_shatters[0][2] = 99.0
+	brass.clear()
 	# Slot 0 may have gone to a real bullet in the meantime; leave that alone.
 	if _tracer_free.has(0):
 		_tracer_nodes[0].visible = false

@@ -272,6 +272,12 @@ func set_weapon(id: int, mods := 0) -> void:
 	_pose_arms()
 
 
+## Where the empties of `def` leave the gun: the one in hand or the one under it.
+func port_transform(def: WeaponDef) -> Transform3D:
+	var port := _gun.get_node_or_null("UnderPort" if def.slot_type == WeaponDef.SLOT_UNDER else "Port") as Node3D if _gun else null
+	return port.global_transform if port else gun_transform()
+
+
 func muzzle_position() -> Vector3:
 	if _gun:
 		var muzzle := _gun.get_node_or_null("Muzzle") as Node3D

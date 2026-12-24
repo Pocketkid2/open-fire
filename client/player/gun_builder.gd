@@ -34,8 +34,10 @@ extends RefCounted
 ##                     with its front sight and any choke on it
 ##          "Barrels/Ladder"  a launcher's sight, lying flat; pose_ladder()
 ##                     stands it up
-##          "Case0" and up  the empties of a gun that is loaded by hand, one by
-##                     one where they come out, hidden until they do
+##          "Port"     where the empties of any other gun leave it, on the
+##                     right; "UnderPort" on one under a gun
+##          "Case0" and up  the empties of a gun that opens up to be loaded, one
+##                     by one where they come out, hidden until they do
 ##   meta   "sight_height"  where the eye lines up when aiming
 ##          "sight_z"       where along the gun the sight nearest to the eye is
 ##          "support"       where the other hand holds on
@@ -43,6 +45,13 @@ extends RefCounted
 
 const BRASS := Color(0.78, 0.58, 0.26)
 const COPPER := Color(0.66, 0.36, 0.2)
+## What is left of a round: how thick, how long, and whether it narrows to a neck.
+## The little ones are a quarter or so bigger than they really are, to be seen at all.
+const CASES := {
+	"4.6 mm": [0.0056, 0.04, true], "5.56 mm": [0.0062, 0.05, true], "7.62 mm": [0.0072, 0.056, true], "12.7 mm": [0.0102, 0.099, true],
+	"9 mm": [0.0066, 0.026, false], ".50": [0.008, 0.038, false], "12 gauge": [0.0098, 0.056, false],
+}
+const CASE_SHINE := 0.12 ## brass catches the light, whichever way it turns
 const SLAB := 3 ## WeaponDef.receiver_style of the big pistol
 const RING := 4 ## AttachmentDef.shape of a sight that replaces the iron ones
 const BIPOD := 3 ## and of what goes under the barrel without being held
@@ -69,6 +78,7 @@ const SHELL_RED := Color(0.62, 0.12, 0.09)
 static var _bodies := {}
 static var _fitted := {}
 static var _materials := {}
+static var _spent := {}
 static var _flame: CylinderMesh
 static var _plain := false ## what is being built right now
 
@@ -127,8 +137,12 @@ static func build(def: WeaponDef, plain := false) -> Node3D:
 		node.position = part.at
 		node.visible = part.get("shown", true)
 	var ends := {"Muzzle": fit.muzzle}
+	if body.has("port"):
+		ends["Port"] = body.port
 	if fit.hung.has("muzzle"):
 		ends["UnderMuzzle"] = fit.hung.muzzle
+	if fit.hung.has("port"):
+		ends["UnderPort"] = fit.hung.port
 	for end: String in ends:
 		var muzzle := Marker3D.new()
 		muzzle.name = end
@@ -333,6 +347,7 @@ static func _long_gun(def: WeaponDef) -> Dictionary:
 	if guard > 0.0:
 		under = barrel_y - minf(h * 0.24, w * 0.44) + 0.002 if def.guard_style == 2 else h * 0.24
 	return {"shape": m, "parts": parts, "sights_on": sights_on, "rail_back": rail_back, "guard": guard, "front": front, "barrel_y": barrel_y, "under": under,
+			"port": Vector3(h * 0.24, h * 0.88, port_z) if bolt_gun else Vector3(right + 0.006, h * 0.69, port_z),
 			"support": Vector3(-0.012, h * 0.1, front - len * 0.22)}
 
 
@@ -549,19 +564,35 @@ static func _shell(m: GunMesh, a: Vector3, b: Vector3, r: float, color: Color) -
 	m.rod(split, b, r, 10)
 
 
+## What `def` throws out for every round it fires, or null.
+static func spent_case(def: WeaponDef) -> Mesh:
+	if not def.throws_cases() or not CASES.has(def.ammo_type):
+		return null
+	var color := _shell_color(def) if def.weapon_class == WeaponDef.CLASS_SHOTGUN else BRASS
+	var key := "%s|%s" % [def.ammo_type, color.to_html()]
+	if not _spent.has(key):
+		var c: Array = CASES[def.ammo_type]
+		_spent[key] = _empty(c[0], c[1], color, c[2])
+	return _spent[key]
+
+
 ## An empty case with its middle at the origin, open at the front: a shotgun
-## shell, or in brass from end to end what a grenade or a pistol round leaves.
-static func _empty(r: float, length: float, color := BRASS) -> Mesh:
+## shell, or in brass from end to end what a grenade or a pistol round leaves, or
+## a rifle's, which narrows to a neck.
+static func _empty(r: float, length: float, color := BRASS, necked := false) -> Mesh:
 	var m := GunMesh.new(_plain)
 	var back := Vector3(0.0, 0.0, length * 0.5)
 	if color == BRASS:
-		m.paint(BRASS, GunMesh.BRASS)
-		m.rod(back, -back, r, 10)
+		m.paint(BRASS, GunMesh.BRASS, CASE_SHINE)
+		m.rod(back, back * -0.4 if necked else -back, r, 10)
 		m.rod(back, back * 0.88, r * 1.1, 10)
+		if necked:
+			m.rod(back * -0.4, back * -0.62, r, 10, r * 0.64)
+			m.rod(back * -0.62, -back, r * 0.64, 10)
 	else:
 		_shell(m, back, -back, r, color)
 	m.paint(HOLE, GunMesh.POLYMER)
-	m.rod(-back * 0.98, -back * 1.01, r * 0.84, 10)
+	m.rod(-back * 0.98, -back * 1.01, r * (0.5 if necked else 0.84), 10)
 	return m.commit()
 
 
@@ -672,7 +703,7 @@ static func _pump_gun(def: WeaponDef) -> Dictionary:
 	_shell(shell, Vector3(0.0, 0.0, 0.029), Vector3(0.0, 0.0, -0.029), 0.0098, _shell_color(def))
 	return {"shape": m, "sights_on": ".", "rail_back": 0.032, "guard": 0.0, "front": front, "barrel_y": barrel_y, "under": 0.0,
 			"support": pump_at + Vector3(-0.01, -0.028, 0.0),
-			"cases": [{"mesh": _empty(0.0098, 0.056, _shell_color(def)), "at": Vector3(w * 0.39 + 0.008, h * 0.64, front * 0.5)}],
+			"port": Vector3(w * 0.39 + 0.008, h * 0.64, front * 0.5),
 			"parts": [{"name": "Pump", "mesh": pump.commit(), "at": pump_at},
 				{"name": "Mag", "mesh": shell.commit(), "at": Vector3(0.0, 0.012, front * 0.62), "shown": false}]}
 
@@ -871,7 +902,7 @@ static func _pistol(def: WeaponDef) -> Dictionary:
 	var mag := GunMesh.new(_plain)
 	# Slim enough to go up inside the grip.
 	_box_mag(mag, Vector3(minf(def.mag_dims.x, w * 0.62), def.mag_dims.y, def.mag_dims.z * 0.86), 0.0, dark, def.color_accent)
-	return {"shape": m, "sights_on": "Slide", "rail_back": 0.07, "guard": 0.0, "front": front, "barrel_y": barrel_y, "slide_travel": 0.03,
+	return {"shape": m, "sights_on": "Slide", "rail_back": 0.07, "guard": 0.0, "front": front, "barrel_y": barrel_y, "slide_travel": 0.03, "port": Vector3(w * 0.42, h, front * 0.18),
 			"support": Vector3(-0.03, -0.07, 0.03),
 			"parts": [{"name": "Slide", "mesh": s.commit(), "at": Vector3.ZERO},
 				{"name": "Mag", "mesh": mag.commit(), "at": Vector3(0.0, 0.004, 0.036), "turned": Vector3(deg_to_rad(-11.0), 0.0, 0.0)}]}
@@ -957,7 +988,7 @@ static func _slab_pistol(def: WeaponDef) -> Dictionary:
 
 	var mag := GunMesh.new(_plain)
 	_box_mag(mag, Vector3(minf(def.mag_dims.x, w * 0.66), def.mag_dims.y, def.mag_dims.z * 0.9), 0.0, dark, def.color_accent)
-	return {"shape": m, "sights_on": "Slide", "front_on": ".", "optic_rail": breech - 0.012, "rail_back": 0.078, "guard": 0.0, "front": front, "barrel_y": barrel_y, "slide_travel": 0.034,
+	return {"shape": m, "sights_on": "Slide", "front_on": ".", "optic_rail": breech - 0.012, "rail_back": 0.078, "guard": 0.0, "front": front, "barrel_y": barrel_y, "slide_travel": 0.034, "port": Vector3(w * 0.5, h * 0.9, -0.012),
 			"support": Vector3(-0.03, -0.07, 0.03),
 			"parts": [{"name": "Slide", "mesh": s.commit(), "at": Vector3.ZERO},
 				{"name": "Mag", "mesh": mag.commit(), "at": Vector3(0.0, 0.0, 0.043), "turned": Vector3(deg_to_rad(-8.0), 0.0, 0.0)}]}
@@ -1183,8 +1214,10 @@ static func _hung(m: GunMesh, def: WeaponDef, front: float, guard: float, y: flo
 			m.add(pump.moved(at))
 		else:
 			parts = [{"name": "UnderPump", "mesh": pump.commit(), "at": at}]
-			cases = [{"mesh": _empty(0.0098, 0.056, _shell_color(gun)), "at": Vector3(wall + 0.012, cy + 0.003, back + 0.03)}]
-	return {"parts": parts, "cases": cases, "support": holds, "muzzle": Vector3(0.0, cy, end - 0.01)}
+	var made := {"parts": parts, "cases": cases, "support": holds, "muzzle": Vector3(0.0, cy, end - 0.01)}
+	if not launcher:
+		made.port = Vector3(wall + 0.012, cy + 0.003, back + 0.03)
+	return made
 
 
 ## A grenade for a launcher with a bore of radius `r`, nose forwards. The case,

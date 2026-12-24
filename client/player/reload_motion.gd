@@ -92,10 +92,8 @@ func _init(def: WeaponDef, gun: Node3D, rest: Vector3, rest_rot: Vector3) -> voi
 	_rest = rest
 	_rest_rot = rest_rot
 	var names: Array[String] = ["Mag", "Mag/Rounds", "Handle", "Slide", "Cover", "Barrels", "UnderBarrel", "UnderRound"]
-	if _kind == WeaponDef.MAG_CYLINDER or _kind == WeaponDef.MAG_BREAK or (def.under != null and def.under.launches()):
-		# The empty that a pump throws out has nothing to do with loading.
-		for i in 6:
-			names.append("Case%d" % i)
+	for i in 6:
+		names.append("Case%d" % i)
 	for n in names:
 		var node := gun.get_node_or_null(n) as Node3D
 		if node != null:

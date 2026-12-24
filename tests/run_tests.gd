@@ -46,6 +46,7 @@ func _run() -> void:
 	_test_launcher()
 	_test_chambers()
 	_test_empties()
+	_test_brass()
 	_test_ballistics()
 	_test_locust()
 	_test_burst_fire()
@@ -1602,6 +1603,29 @@ func _test_blast_fire() -> void:
 			if Vector2(way.x, way.z).length() > 0.3:
 				sides[roundi(Vector2(way.x, way.z).angle() / (PI * 0.5))] = true
 		check(through == 0 and far > 1.5 and far <= Fx.FLAMES_REACH and sides.size() >= 2, "%s it spreads up to %.1f m and stays on this side of everything (%d through)" % [place[0], far, through])
+	# One that sets the place alight covers all that is going to burn, and has more
+	# fire in it than a frag.
+	for kind: String in ["Molotov", "Incendiary Grenade"]:
+		var radius := WeaponDB.get_def(WeaponDB.find(kind)).range_far
+		var lump := Fx.FLAMES_SIZE * radius
+		for place: Array in [["in the open", Vector3(-46, 0.32, 0)], ["in a corner", Vector3(-50.6, 0.32, -32.6)]]:
+			var centre: Vector3 = place[1]
+			var ways: Array[Vector3] = []
+			var through := 0
+			var far := 0.0
+			for k in Fx.FLAMES_MOST:
+				var way := fx._burning_way(centre, k, radius)
+				ways.append(way)
+				through += int(not _probe.ray(centre, centre + way).is_empty())
+				far = maxf(far, Vector2(way.x, way.z).length())
+			var bare := 0
+			for i in 400:
+				var p := Vector2.from_angle(i * 2.39996) * radius * sqrt((i + 0.5) / 400.0)
+				if not _probe.ray(centre, centre + Vector3(p.x, 0.0, p.y)).is_empty():
+					continue # on the other side of a wall
+				bare += int(ways.all(func(way: Vector3) -> bool: return Vector2(way.x, way.z).distance_to(p) > lump * 0.6))
+			check(through == 0 and far > radius * 0.98 and bare < 12, "the %s's covers all %.1f m around it %s (%d of 400 spots left out, %d through walls)" % [kind, radius, place[0], bare, through])
+		check(Fx.FLAMES_MOST * pow(lump, 3.0) > 3.0 * Fx.FLAMES, "and is %.0f times as much fire as a frag's" % (Fx.FLAMES_MOST * pow(lump, 3.0) / Fx.FLAMES))
 	fx.client.free()
 	fx.free()
 
@@ -4258,21 +4282,19 @@ func _test_chambers() -> void:
 
 
 ## What has been fired comes out again: guns loaded by hand throw their empties
-## clear or have them tipped out, and a pump throws one every time it is worked.
+## clear or have them tipped out.
 func _test_empties() -> void:
 	print("empties")
 	var cam := Camera3D.new()
 	root.add_child(cam)
 	var vm := Viewmodel.new()
 	cam.add_child(vm)
-	var pumps := 0
 	var emptied := 0
 	var wrong: Array[String] = []
 	var tipped := 0.0
 	var choices: Array = (WeaponDB.primaries + WeaponDB.sidearms).map(func(id: int) -> Array: return [id, 0])
-	for n: String in ["Grenade Launcher", "Underbarrel Shotgun"]:
-		var att := WeaponDB.find_attachment(n)
-		choices.append([WeaponDB.primaries[0], WeaponDB.with_mod(0, att.slot, att.index)])
+	var launcher := WeaponDB.find_attachment("Grenade Launcher")
+	choices.append([WeaponDB.primaries[0], WeaponDB.with_mod(0, launcher.slot, launcher.index)])
 	for choice: Array in choices:
 		var def := WeaponDB.get_def(choice[0], choice[1])
 		var used := def.under if def.under != null else def
@@ -4290,16 +4312,14 @@ func _test_empties() -> void:
 			var node := vm.gun.get_node_or_null("Case%d" % i) as Node3D
 			if node != null:
 				cases.append(node)
-		var by_pump := used.action == WeaponDef.ACTION_PUMP
 		var by_hand := used.mag_kind() in [WeaponDef.MAG_BREAK, WeaponDef.MAG_CYLINDER] or (used.launches() and used != def)
-		if cases.size() != (1 if by_pump else used.mag_size if by_hand else 0):
+		if cases.size() != (used.mag_size if by_hand else 0) or by_hand == used.throws_cases():
 			wrong.append("%s has %d" % [used.display_name, cases.size()])
 			continue
 		if cases.is_empty():
 			continue
 		if cases.any(func(c: Node3D) -> bool: return c.visible):
 			wrong.append(used.display_name + " shows them too early")
-		pumps += int(by_pump)
 		emptied += int(by_hand)
 		# Fire until something has to come out, and watch each on its way.
 		var high := {}
@@ -4309,7 +4329,7 @@ func _test_empties() -> void:
 		var guns_way := 0.0
 		for i in 60 * 9:
 			var before := st.reload_left
-			run(st, 1, 0, 0, InputCmd.FIRE if i % 40 == 0 and (st.ammo() > 0 and (by_hand or i == 0)) else 0)
+			run(st, 1, 0, 0, InputCmd.FIRE if i % 40 == 0 and st.ammo() > 0 else 0)
 			if before > 0.0 and st.reload_left == 0.0:
 				break
 			vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
@@ -4333,9 +4353,97 @@ func _test_empties() -> void:
 			vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
 		if cases.any(func(c: Node3D) -> bool: return c.visible):
 			wrong.append(used.display_name + " still shows them afterwards")
-	check(pumps == 2 and emptied == 6 and wrong.is_empty(), "%d pumps throw a hull at every stroke, and what was in %d other guns falls out as they are loaded %s" % [pumps, emptied, wrong])
+	check(emptied == 6 and wrong.is_empty(), "what was in %d guns falls out as they are loaded %s" % [emptied, wrong])
 	check(tipped > 60.0, "the revolver is held muzzle up for it (%.0f degrees)" % tipped)
 	cam.free()
+
+
+## All the other guns throw one out of the side for every round, at once or as the
+## bolt or the pump is worked, and it ends up on the floor.
+func _test_brass() -> void:
+	print("brass")
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	var vm := Viewmodel.new()
+	cam.add_child(vm)
+	var thrown: Array = []
+	vm.case_thrown.connect(func(gun: WeaponDef, port: Transform3D) -> void: thrown.append([gun, vm.gun.global_transform.affine_inverse() * port.origin]))
+	var wrong: Array[String] = []
+	var guns := 0
+	var choices: Array = (WeaponDB.primaries + WeaponDB.sidearms).map(func(id: int) -> Array: return [id, 0])
+	var shotgun := WeaponDB.find_attachment("Underbarrel Shotgun")
+	choices.append([WeaponDB.primaries[0], WeaponDB.with_mod(0, shotgun.slot, shotgun.index)])
+	for choice: Array in choices:
+		var def := WeaponDB.get_def(choice[0], choice[1])
+		var used := def.under if def.under != null else def
+		if not used.throws_cases():
+			continue
+		guns += 1
+		if GunBuilder.spent_case(used) == null:
+			wrong.append(used.display_name + " has none")
+		var plain := GunBuilder.build(def, true)
+		if plain.get_node_or_null("Port" if used == def else "UnderPort") == null:
+			wrong.append(used.display_name + " has no opening on somebody else")
+		plain.free()
+		var st := _holding(def.id, def.mods)
+		if used != def:
+			for i in 90:
+				run(st, 1, 0, 0, InputCmd.UNDER if i == 0 else 0)
+		vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
+		thrown.clear()
+		var fired := 0
+		var first := 0.0
+		var after := 0.0
+		# All of the magazine, and the reload, in which the last one of a bolt or a
+		# pump comes out.
+		var shots: Array = []
+		for i in 60 * 60:
+			shots.clear()
+			run(st, 1, 0, 0, InputCmd.FIRE if (def.automatic or i % 4 == 0) and st.ammo() > 0 else 0, shots)
+			if not shots.is_empty():
+				fired += 1
+				vm.on_shot(0.0)
+				if fired == 1:
+					first = i * DT
+			vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
+			if thrown.size() == 1 and after == 0.0:
+				after = i * DT - first
+			if st.ammo() == 0 and st.reload_left <= 0.0 and st.reserve() == 0 or (fired >= used.mag_size and st.ammo() > 0 and st.reload_left <= 0.0):
+				break
+		if used.action == 0 and thrown.size() != fired or used.action != 0 and absi(thrown.size() - fired) > (1 if st.reserve() == 0 else 0):
+			wrong.append("%s: %d shots, %d cases" % [used.display_name, fired, thrown.size()])
+		if absf(after - Viewmodel.throws_after(used)) > 0.05:
+			wrong.append("%s: after %.2f s, not %.2f" % [used.display_name, after, Viewmodel.throws_after(used)])
+		if thrown.any(func(t: Array) -> bool: return t[0] != used or t[1].x < 0.005):
+			wrong.append(used.display_name + " does not throw it to the right")
+	check(guns == 22 and wrong.is_empty(), "%d guns throw one to the right for every round %s" % [guns, wrong])
+	cam.free()
+
+	# Where they end up.
+	var brass := SpentCases.new()
+	brass.probe = _probe
+	root.add_child(brass)
+	brass.set_process(false)
+	var carbine := WeaponDB.get_def(WeaponDB.primaries[0])
+	var places: Array = [Transform3D(Basis.IDENTITY, Vector3(-46, 1.4, 0)), Transform3D(Basis(Vector3.UP, PI), Vector3(-50.6, 1.4, -32.6)), Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(-50.6, 1.4, -32.6))]
+	for at: Transform3D in places:
+		brass.throw(carbine, at)
+	var all: Array = brass._kinds[GunBuilder.spent_case(carbine)][1]
+	for i in 180:
+		brass.step(DT)
+	var lost := 0
+	for i in places.size():
+		var c: SpentCases.Spent = all[i]
+		var level := Vector3(places[i].origin.x, c.pos.y, places[i].origin.z)
+		lost += int(not c.still or absf(c.pos.y) > 0.02 or absf(c.turned.z.y) > 0.01 or not _probe.ray(level + Vector3(0.0, 0.05, 0.0), c.pos + Vector3(0.0, 0.05, 0.0)).is_empty())
+	check(all.size() == 3 and lost == 0, "within three seconds they lie flat on the floor, on this side of the walls (%d do not)" % lost)
+	for i in 200:
+		brass.throw(carbine, places[0])
+	check(brass.count() == SpentCases.MOST, "there are never more than %d of a kind" % SpentCases.MOST)
+	for i in roundi(SpentCases.LIES / DT) + 2:
+		brass.step(DT)
+	check(brass.count() == 0, "and in %.0f s they are gone" % SpentCases.LIES)
+	brass.free()
 
 
 ## `st` as its owner gets it from the server.

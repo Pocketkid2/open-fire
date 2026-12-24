@@ -313,6 +313,12 @@ func launches() -> bool:
 	return weapon_class == CLASS_GRENADE and slot_type != SLOT_GRENADE
 
 
+## Empties come out of the side as it is fired or worked. The others keep them in
+## until they are loaded again.
+func throws_cases() -> bool:
+	return not is_melee() and not is_grenade() and not launches() and not mag_kind() in [MAG_BREAK, MAG_CYLINDER]
+
+
 ## Goes off with a bang that can hurt somebody.
 func is_explosive() -> bool:
 	return (is_grenade() or launches()) and effect == EFFECT_BLAST

@@ -985,6 +985,7 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 		view = ViewRig.new()
 		view.client = self
 		add_child(view)
+		view.viewmodel.case_thrown.connect(func(gun: WeaponDef, port: Transform3D) -> void: fx.brass.throw(gun, port, state.vel))
 		tags = NameTags.new()
 		tags.client = self
 		add_child(tags)
@@ -1360,6 +1361,7 @@ func _on_shot(r: StreamPeerBuffer) -> void:
 	if p.model and p.model.visible:
 		from = p.model.muzzle_position()
 		p.model.flash()
+		fx.brass.throw_from(p.model, def)
 	for i in n:
 		var ev := ShotEvent.new()
 		ev.origin = origin
@@ -1597,7 +1599,7 @@ func _on_explode(r: StreamPeerBuffer) -> void:
 			if def.effect == WeaponDef.EFFECT_SMOKE:
 				sfx.play_long_at("smoke", pos, -2.0, randf_range(0.95, 1.05))
 			else:
-				fx.explosion(pos, 0.55)
+				fx.firebomb(pos, def.range_far)
 				sfx.play_long_at("ignite", pos, 2.0, randf_range(0.95, 1.05))
 				if def.casing == WeaponDef.CASING_BOTTLE:
 					sfx.play_long_at("glass", pos, -4.0, 1.25)
