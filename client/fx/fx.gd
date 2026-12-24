@@ -604,7 +604,7 @@ func _hit_next(b: Projectile) -> bool:
 		var material := Surface.of(world.collider, world.shape)
 		puff(at, world.normal, Surface.DUST[material], 1.0)
 		mark(at, world.normal)
-		var solid := client.probe.through(world, dir, b.momentum())
+		var solid := client.probe.through(world, dir, b.punch())
 		b.note(material, solid.x, solid.y, stop)
 		if not b.go_through(stop, solid.x, solid.y):
 			return false

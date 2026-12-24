@@ -79,6 +79,7 @@ func _run() -> void:
 	_test_spotting()
 	_test_pointing()
 	_test_sidearm_reloads()
+	_test_empty_magazines()
 	_test_spawning()
 	_test_name_tags()
 	_test_stats_bar()
@@ -1095,7 +1096,8 @@ func _test_cicada() -> void:
 	check(absi(shots.size() - roundi(def.rpm / 60.0)) <= 1, "held down for a second it fires %d rounds" % shots.size())
 
 
-## The Locust: a fast, light machine gun with a big box of rounds and one spare.
+## The Locust: a fast, light machine gun with three boxes of rounds. The Badger's are
+## bigger, and it has two.
 func _test_locust() -> void:
 	print("locust")
 	var id := WeaponDB.find("Locust LMG")
@@ -1107,9 +1109,12 @@ func _test_locust() -> void:
 	var badger := WeaponDB.get_def(WeaponDB.find("Badger LMG"))
 	var biggest := true
 	for other in WeaponDB.primaries + WeaponDB.sidearms:
-		if other != id and WeaponDB.get_def(other).mag_size >= def.mag_size:
+		var size := WeaponDB.get_def(other).mag_size
+		if other != badger.id and size >= badger.mag_size or other != id and other != badger.id and size >= def.mag_size:
 			biggest = false
-	check(biggest, "it holds more rounds than any other gun (%d)" % def.mag_size)
+	check(biggest and def.mag_size == 75 and def.reserve == 150 and badger.mag_size == 100 and badger.reserve == 100, "the Badger holds the most rounds (%d + %d), the Locust comes next (%d + %d)" % [badger.mag_size, badger.reserve, def.mag_size, def.reserve])
+	var cicada := WeaponDB.get_def(WeaponDB.find("Cicada SMG"))
+	check(absf(def.punch() / cicada.punch() - 1.0) < 0.05 and def.punch() < smg.punch() and def.bullet_mass() > cicada.bullet_mass(), "its bullets get as far through things as an SMG's (%.2f N s; the SMGs have %.2f and %.2f)" % [def.punch(), cicada.punch(), smg.punch()])
 	check(def.rpm > badger.rpm * 1.25 and def.rpm >= 800.0, "it fires fast (%d a minute, the Badger %d)" % [def.rpm, badger.rpm])
 	check(def.damage_near < smg.damage_near and def.damage_near >= smg.damage_near * 0.8 and def.damage_far < smg.damage_far and def.damage_far >= smg.damage_far * 0.8,
 			"a round does a little less than the SMG's (%d to %d against %d to %d)" % [def.damage_near, def.damage_far, smg.damage_near, smg.damage_far])
@@ -1137,7 +1142,7 @@ func _test_locust() -> void:
 	check(softer[0] > 0 and harder[0] > 0 and softer[1] > 0 and harder[1] > 0, "medium recoil: some automatics kick less and some more, both up and sideways")
 	var carbine := WeaponDB.get_def(WeaponDB.find("Kestrel Carbine"))
 	check(def.reload_time >= carbine.reload_time * 2.0, "the reload takes at least twice the carbine's (%.1f s against %.1f)" % [def.reload_time, carbine.reload_time])
-	check(def.mag_style == 1 and def.mag_dims.x > badger.mag_dims.x and def.mag_dims.y > badger.mag_dims.y and def.mag_dims.z > badger.mag_dims.z, "its magazine is a box, bigger than the Badger's")
+	check(def.mag_style == 1 and def.mag_dims.x < badger.mag_dims.x and def.mag_dims.y < badger.mag_dims.y and def.mag_dims.z < badger.mag_dims.z, "its magazine is a box, smaller than the Badger's")
 	var least_zoom := true
 	for other in WeaponDB.primaries + WeaponDB.sidearms:
 		if other != id and WeaponDB.get_def(other).ads_fov >= def.ads_fov:
@@ -1145,21 +1150,23 @@ func _test_locust() -> void:
 	check(least_zoom, "aiming zooms in less than with any other gun (%.2fx)" % (80.0 / def.ads_fov))
 	var shotgun := WeaponDB.get_def(WeaponDB.find("Bramble Shotgun"))
 	check(def.muzzle_velocity > shotgun.muzzle_velocity and def.muzzle_velocity < smg.muzzle_velocity, "its bullets are faster than the shotgun's and slower than the SMG's (%d m/s)" % def.muzzle_velocity)
-	# Play it through: the box, one reload, the box again, and then nothing.
+	# Play it through: the box, two reloads, the last box, and then nothing.
 	var st := PlayerState.new()
 	PlayerSim.spawn(st, Vector3(-46, 0, 0), deg_to_rad(-90.0), id, WeaponDB.sidearms[0])
 	st.equip_left = 0.0
 	run(st, 5)
-	check(st.ammo() == def.mag_size and st.reserve() == def.mag_size, "spawns with a full box and exactly one more in reserve")
+	check(st.ammo() == def.mag_size and st.reserve() == def.mag_size * 2, "spawns with a full box and exactly two more in reserve")
 	var shots: Array = []
 	var drum_ticks := int(def.mag_size * def.shot_interval() * 60.0) + 30
 	run(st, drum_ticks, 0, 0, InputCmd.FIRE, shots)
 	check(shots.size() == def.mag_size and st.reload_left > 0.0, "the first box is %d shots, then it reloads itself" % shots.size())
 	run(st, int(def.reload_time * 60.0) + 5)
-	check(st.ammo() == def.mag_size and st.reserve() == 0, "the reload fills it and leaves nothing in reserve")
+	check(st.ammo() == def.mag_size and st.reserve() == def.mag_size, "the reload fills it and leaves one in reserve")
+	run(st, drum_ticks, 0, 0, InputCmd.FIRE, shots)
+	run(st, int(def.reload_time * 60.0) + 5)
 	run(st, drum_ticks, 0, 0, InputCmd.FIRE, shots)
 	run(st, 30, 0, 0, InputCmd.FIRE, shots)
-	check(shots.size() == def.mag_size * 2 and st.ammo() == 0 and st.reload_left == 0.0, "after %d shots it is empty and cannot reload again" % shots.size())
+	check(shots.size() == def.mag_size * 3 and st.ammo() == 0 and st.reload_left == 0.0, "after %d shots it is empty and cannot reload again" % shots.size())
 	PlayerSim.step(st, make_cmd(st, 0, 0, InputCmd.RELOAD), _probe, DT, 0, shots)
 	check(st.reload_left == 0.0, "pressing reload then does nothing")
 
@@ -1181,9 +1188,9 @@ func _test_ammo_drops() -> void:
 	var me := PlayerState.new()
 	PlayerSim.spawn(me, Vector3(-40, 0, 1), 0.0, carbine, pistol)
 	check(drop.offer(me) == PackedInt32Array([0, 0]), "nothing is offered to someone already full")
-	me.reserve_a = 10
+	me.reserve_a = 60
 	me.ammo_a = 5
-	var want := WeaponDB.get_def(carbine).max_rounds() - 15
+	var want := WeaponDB.get_def(carbine).max_rounds() - 65
 	check(drop.offer(me)[0] == want, "the same calibre is offered, up to what fits (%d)" % want)
 	var before := me.reserve_a
 	var got := drop.take(me)
@@ -2483,14 +2490,14 @@ func _test_ends() -> void:
 func _test_penetration() -> void:
 	print("penetration")
 	# --- how hard each gun hits
-	var loads := {} # what is in the gun -> momentum of a bullet from it
+	var loads := {} # what is in the gun -> what a bullet from it has to get through things
 	for id: int in WeaponDB.primaries + WeaponDB.sidearms:
 		var gun := WeaponDB.get_def(id)
 		if gun.launches():
 			continue
 		for att: AttachmentDef in WeaponDB.options(gun, AttachmentDef.SLOT_AMMO):
 			var d := gun if att == null else WeaponDB.get_def(id, WeaponDB.with_mod(0, att.slot, att.index))
-			loads["%s, %s" % [gun.display_name, att.display_name if att != null else "standard"]] = d.momentum()
+			loads["%s, %s" % [gun.display_name, att.display_name if att != null else "standard"]] = d.punch()
 	var deepest: String = loads.keys().reduce(func(m: String, k: String) -> String: return k if loads[k] > loads[m] else m)
 	var birdshot := 0.0
 	var others := INF
@@ -2509,9 +2516,14 @@ func _test_penetration() -> void:
 		known = known and (gun.launches() or Surface.MASS.has(gun.ammo_type))
 	check(known and near(carbine.momentum(), Surface.MASS["5.56 mm"] * 0.001 * carbine.muzzle_velocity, 0.001), "momentum is what the bullet weighs times how fast it leaves the barrel (%.1f g x %.0f m/s = %.2f N s for the carbine)" % [Surface.MASS["5.56 mm"], carbine.muzzle_velocity, carbine.momentum()])
 	check(WeaponDB.get_def(WeaponDB.melee_id).momentum() == 0.0, "a knife goes through nothing")
+	var slugs := loads.keys().filter(func(k: String) -> bool: return k.ends_with("Slugs")).map(func(k: String) -> float: return loads[k])
+	check(slugs.size() == 4 and slugs.max() < loads["Kestrel Carbine, standard"] and slugs.min() > loads["Wasp SMG, standard"], "slugs are too wide to get further than a carbine's bullets, but further than an SMG's (%.2f to %.2f N s against %.2f and %.2f)" % [slugs.min(), slugs.max(), loads["Kestrel Carbine, standard"], loads["Wasp SMG, standard"]])
+	check(loads["Bison .50, standard"] < loads["Rook Rifle, standard"] * 0.8 and loads["Bison .50, standard"] > loads["Ridgeback Revolver, standard"], "the Bison gets further than the revolver and not as far as the big rifles (%.2f N s against %.2f and %.2f)" % [loads["Bison .50, standard"], loads["Ridgeback Revolver, standard"], loads["Rook Rifle, standard"]])
 	var tough := Surface.TOUGHNESS
 	check(minf(tough[Surface.CONCRETE], tough[Surface.METAL]) > tough[Surface.WOOD] * 2.0 and tough[Surface.WOOD] > tough[Surface.GLASS] * 2.0, "concrete and metal are the toughest, then wood, and glass the least")
-	check(Surface.toughness[Surface.GROUND] == Surface.toughness[Surface.CONCRETE] and Surface.toughness[Surface.PLANT] == Surface.toughness[Surface.WOOD], "the ground, grass and carpets are as tough as concrete")
+	check(Surface.toughness[Surface.GROUND] == Surface.toughness[Surface.CONCRETE] and Surface.toughness[Surface.PLANT] == Surface.toughness[Surface.WOOD], "the ground and grass are as tough as concrete, and leaves as wood")
+	check(tough[Surface.BODY] > tough[Surface.WOOD] * 1.5 and tough[Surface.BODY] < tough[Surface.CONCRETE] / 1.5, "a player is tougher than wood and less so than concrete")
+	check(Surface.toughness[Surface.CARPET] == Surface.toughness[Surface.WOOD] and BlockoutMap.PAINTS.carpet[1] == Surface.CARPET and BlockoutMap.PAINTS.rug[1] == Surface.CARPET, "and carpets are as tough as wood")
 
 	var srv := GameServer.new()
 	srv.port = 27935
@@ -2616,6 +2628,10 @@ func _test_penetration() -> void:
 	var slug_mods := WeaponDB.with_mod(0, slug.slot, slug.index)
 	check(shoot.call("Condor Heavy Rifle", 0, 50.0, [3.0])[0] == 0 and shoot.call("Bramble Shotgun", slug_mods, 50.0, [3.0])[0] == 0, "but not even that gets through 2 m of concrete, nor a slug")
 	check(shoot.call("Pocket Nine", 0, 0.0, [3.0])[0] == 0 and shoot.call("Pocket Nine", 0, 40.0, [3.0])[0] > 0, "a pistol bullet stays in 6 cm of concrete and gets through 2 cm of metal")
+	# A slug pays for being wide: the same metal takes more of its speed than of a carbine's.
+	var wide: Projectile = shoot.call("Bramble Shotgun", slug_mods, 40.0, [])[2]
+	var pump := WeaponDB.get_def(WeaponDB.find("Bramble Shotgun"), slug_mods)
+	check(near(wide.kept, 1.0 - 2.0 * tough[Surface.METAL] * pump.area / pump.momentum(), 0.01) and wide.kept < shoot.call("Kestrel Carbine", 0, 40.0, [])[2].kept, "2 cm of metal leave a slug %.0f %% of its speed, less than a carbine's bullet" % (wide.kept * 100.0))
 	var buck_left: float = shoot.call("Bramble Shotgun", 0, 90.0, [])[2].kept
 	check(buck_left < 0.5, "a crate leaves buckshot %d %% of its momentum, where a carbine keeps %d %%" % [roundi(buck_left * 100.0), roundi(shoot.call("Kestrel Carbine", 0, 90.0, [])[2].kept * 100.0)])
 	var bird := WeaponDB.find_attachment("Birdshot")
@@ -2657,7 +2673,8 @@ func _test_penetration() -> void:
 	check(near(1.0 - body.kept, (1.0 - one.kept) * 2.0, 0.01) and body.passed.size() == 2, "and each of them is hit and paid for once")
 	var close: Array = shoot.call("Condor Heavy Rifle", 0, 80.0, [2.0, 2.3])
 	check(close[0] == pair[0] and close[1] == pair[1], "the same when they stand inside each other's reach")
-	check(shoot.call("Pocket Nine", 0, 80.0, [2.0, 5.0])[1] == 0, "a pistol bullet stays in the first")
+	var stays := ["Pocket Nine", "Kestrel Carbine", "Bison .50", "Goshawk Bolt Rifle"].filter(func(gun: String) -> bool: return shoot.call(gun, 0, 80.0, [2.0, 5.0])[1] == 0)
+	check(stays.size() == 4 and shoot.call("Bramble Shotgun", slug_mods, 80.0, [2.0, 5.0])[1] == 0, "any other bullet stays in the first, and so does a slug %s" % [stays])
 
 	# --- two with one shot. A really pulls the trigger; B and C stand at `spots` with that much health.
 	var pull := func(weapon: String, spots: Array, health: Array) -> Array:
@@ -4626,7 +4643,7 @@ func _test_sidearm_reloads() -> void:
 		for i in 30:
 			vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
 		var def := WeaponDB.get_def(id)
-		var filled := vm.gun.get_node("Mag/Rounds" if vm.gun.has_node("Mag/Rounds") else "Mag") as MeshInstance3D
+		var filled := vm.gun.get_node("Mag/Rounds" if vm.gun.has_node("Mag/Rounds") and vm.gun.has_node("Case0") else "Mag") as MeshInstance3D
 		var spent := vm.gun.get_node_or_null("Case0") as MeshInstance3D
 		var seen := [0.0, 0.0]
 		var steps := int(def.reload_time / DT)
@@ -4649,6 +4666,49 @@ func _test_sidearm_reloads() -> void:
 			if clear:
 				seen[0 if p < 0.4 else 1] += DT
 		check(seen[0] > 0.12 and seen[1] > 0.12, "%s: seen coming out for %.2f s and going in for %.2f s" % [def.display_name, seen[0], seen[1]])
+	cam.free()
+
+
+## A magazine that was shot empty shows no rounds as it comes out, and the new one does.
+func _test_empty_magazines() -> void:
+	print("empty magazines")
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	var wrong: Array[String] = []
+	var kinds := {}
+	for id: int in WeaponDB.primaries + WeaponDB.sidearms:
+		for mag: AttachmentDef in WeaponDB.options(WeaponDB.get_def(id), AttachmentDef.SLOT_MAGAZINE):
+			var mods := 0 if mag == null else WeaponDB.with_mod(0, mag.slot, mag.index)
+			var def := WeaponDB.get_def(id, mods)
+			if def.mag_kind() not in [WeaponDef.MAG_BOX, WeaponDef.MAG_DRUM, WeaponDef.MAG_BELT]:
+				continue
+			kinds[def.mag_kind()] = true
+			var vm := Viewmodel.new()
+			cam.add_child(vm)
+			for left: int in [0, 1, 2, def.mag_size]:
+				var st := PlayerState.new()
+				var first := WeaponDB.primaries.has(id)
+				PlayerSim.spawn(st, Vector3.ZERO, 0.0, id if first else WeaponDB.primaries[0], WeaponDB.sidearms[0] if first else id, mods if first else 0, 0 if first else mods)
+				st.slot = 0 if first else 1
+				st.equip_left = 0.0
+				st.set_ammo(left)
+				var some := left > int(def.chambered) # one of them is in the chamber
+				vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
+				var rounds := vm.gun.get_node_or_null("Mag/Rounds") as Node3D
+				if rounds == null:
+					wrong.append("%s has none to show" % def.display_name)
+					break
+				var shows := [rounds.visible]
+				WeaponSim.begin_reload(st, def)
+				var whole := st.reload_left
+				for p: float in [0.2, 0.33, 0.5, 0.8]:
+					st.reload_left = whole * (1.0 - p)
+					vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
+					shows.append(rounds.visible)
+				if whole <= 0.0 or shows != [some, some, some, true, true]:
+					wrong.append("%s%s with %d left: %s" % [def.display_name, "" if mag == null else ", " + mag.display_name, left, shows])
+			vm.free()
+	check(kinds.size() == 3 and wrong.is_empty(), "a magazine that was shot empty comes out with no round on top, and the next one has some %s" % [wrong.slice(0, 6)])
 	cam.free()
 
 
@@ -6022,7 +6082,7 @@ func _test_plain_guns() -> void:
 			total += Vector2i(a.x, b.x)
 			most = maxi(most, b.x)
 			draws = draws and b.y < a.y
-			for node in ["Mag", "Mag/Rounds", "Muzzle", "Handle", "Slide", "Pump", "Bolt", "Cover", "Barrels"]:
+			for node in ["Mag", "Muzzle", "Handle", "Slide", "Pump", "Bolt", "Cover", "Barrels"]:
 				var x := full.get_node_or_null(node) as Node3D
 				var y := plain.get_node_or_null(node) as Node3D
 				same = same and (x == null) == (y == null) and (x == null or x.transform == y.transform and x.visible == y.visible)
@@ -6879,7 +6939,7 @@ func _check_materials(map_name: String, map: BlockoutMap) -> void:
 	for paint: String in map.flight_colors:
 		if map.made_of.get(paint, -1) == Surface.CONCRETE:
 			wrong.append("stairs of concrete ('%s')" % paint)
-	var solids := [0, 0, 0, 0, 0, 0, 0]
+	var solids := range(Surface.NAMES.size()).map(func(_m: int) -> int: return 0)
 	for body: StaticBody3D in map.find_children("*", "StaticBody3D", true, false):
 		if body is GlassPane:
 			solids[Surface.GLASS] += 1
@@ -6905,7 +6965,7 @@ func _check_materials(map_name: String, map: BlockoutMap) -> void:
 	check(wrong.is_empty(), "%s: one can see what each thing is made of, and nothing thin is concrete (%d are wrong)" % [map_name, wrong.size()])
 	for line in wrong.slice(0, 20):
 		print("          ", line)
-	print("          solids: %s" % ", ".join(range(6).map(func(m: int) -> String: return "%d %s" % [solids[m], Surface.NAMES[m]])))
+	print("          solids: %s" % ", ".join(range(solids.size()).filter(func(m: int) -> bool: return m != Surface.BODY).map(func(m: int) -> String: return "%d %s" % [solids[m], Surface.NAMES[m]])))
 
 
 ## From every place on the map one can walk to every other, and there is a floor

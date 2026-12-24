@@ -18,8 +18,9 @@ extends RefCounted
 ##   nodes  "Mag"      the magazine, a revolver's cylinder, or the shells in
 ##                     the hand of a gun loaded one at a time. Its origin is
 ##                     where it goes in. "Mag/Rounds" are the cartridges, on
-##                     guns where they come and go by themselves, and the shell
-##                     in the right one of two barrels.
+##                     guns where they come and go by themselves, the shell
+##                     in the right one of two barrels, and on your own gun what
+##                     shows of the rounds in a magazine, so that an empty one is.
 ##          "Muzzle"   where the shot comes out
 ##          and any of these that the gun has:
 ##          "Handle"   the charging handle, on the left; pulled back
@@ -331,17 +332,22 @@ static func _long_gun(def: WeaponDef) -> Dictionary:
 
 	# --- magazine
 	var held := GunMesh.new(_plain)
+	var rounds := GunMesh.new(_plain)
 	match def.mag_kind():
 		WeaponDef.MAG_DRUM:
 			_drum(held, mag, fur.darkened(0.2), def.color_accent)
+			_top_round(rounds, mag, 0.026)
 		WeaponDef.MAG_BELT:
-			_belt_box(held, mag, w, h, fur, def.color_accent)
+			_belt_box(held, mag, fur, def.color_accent)
+			_belt(held if _plain else rounds, mag, w, h)
 		_:
-			_box_mag(held, mag, def.mag_curve, dark if bolt_gun or def.wooden else fur.darkened(0.25), def.color_accent, def.weapon_class != WeaponDef.CLASS_SHOTGUN)
+			_box_mag(held, mag, def.mag_curve, dark if bolt_gun or def.wooden else fur.darkened(0.25), def.color_accent)
 			if def.weapon_class == WeaponDef.CLASS_SHOTGUN:
-				_shell(held, Vector3(0.0, 0.021, mag.z * 0.42), Vector3(0.0, 0.021, -mag.z * 0.42), 0.0098, _shell_color(def))
+				_shell(rounds, Vector3(0.0, 0.021, mag.z * 0.42), Vector3(0.0, 0.021, -mag.z * 0.42), 0.0098, _shell_color(def))
+			else:
+				_top_round(rounds, mag)
 	var tilt := 0.0 if def.mag_kind() != WeaponDef.MAG_BOX or bolt_gun else deg_to_rad(5.0)
-	parts.append({"name": "Mag", "mesh": held.commit(), "at": Vector3(0.0, -0.004 if def.mag_kind() == WeaponDef.MAG_BOX else -0.016, mag_z), "turned": Vector3(tilt, 0.0, 0.0)})
+	parts.append(_loaded({"name": "Mag", "mesh": held.commit(), "at": Vector3(0.0, -0.004 if def.mag_kind() == WeaponDef.MAG_BOX else -0.016, mag_z), "turned": Vector3(tilt, 0.0, 0.0)}, rounds))
 
 	# Where a fore-grip hangs from.
 	var under := 0.0
@@ -508,9 +514,22 @@ static func pose_ladder(gun: Node3D, up: float) -> void:
 
 # ---------------------------------------------------------------- magazines
 
-## A box magazine hanging from its origin, bent forward by `curve` degrees,
-## with its top cartridge showing.
-static func _box_mag(m: GunMesh, size: Vector3, curve: float, color: Color, accent: Color, cartridge := true) -> void:
+## `part` with what shows of the rounds in it, which nobody can make out in the hands
+## of others.
+static func _loaded(part: Dictionary, rounds: GunMesh) -> Dictionary:
+	if not _plain:
+		part.rounds = rounds.commit()
+	return part
+
+
+## The uppermost cartridge in a magazine of that size, `up` metres over its origin.
+static func _top_round(m: GunMesh, size: Vector3, up := 0.021) -> void:
+	_cartridge(m, Vector3(0.0, up, 0.0), size.z * 0.84, minf(size.x * 0.17, 0.0062))
+
+
+## A box magazine hanging from its origin, bent forward by `curve` degrees, open at
+## the top.
+static func _box_mag(m: GunMesh, size: Vector3, curve: float, color: Color, accent: Color) -> void:
 	var segs := 6 if curve != 0.0 else 1
 	var at := Vector2(0.0, 0.018)
 	var fore: Array = []
@@ -538,8 +557,9 @@ static func _box_mag(m: GunMesh, size: Vector3, curve: float, color: Color, acce
 	m.paint(accent, GunMesh.POLYMER)
 	var band := at + Vector2(sin(angle), cos(angle)) * 0.014
 	m.box(Vector3(0.0, band.y, band.x), Vector3(size.x + 0.0026, 0.006, size.z + 0.0012), 0.0, Vector3(angle, 0.0, 0.0))
-	if cartridge and not _plain:
-		_cartridge(m, Vector3(0.0, 0.021, 0.0), size.z * 0.84, minf(size.x * 0.17, 0.0062))
+	if not _plain:
+		m.paint(HOLE, GunMesh.POLYMER)
+		m.box(Vector3(0.0, 0.018, 0.0), Vector3(size.x * 0.56, 0.0012, size.z * 0.86))
 
 
 ## One round lying along the gun, its case centred a little behind `at`.
@@ -612,11 +632,13 @@ static func _drum(m: GunMesh, size: Vector3, color: Color, accent: Color) -> voi
 		m.rod(face, face + Vector3(0.0, 0.0, s * 0.004), r * 0.84, 18)
 		m.paint(accent, GunMesh.POLYMER)
 		m.rod(face, face + Vector3(0.0, 0.0, s * 0.007), r * 0.2, 10)
-	_cartridge(m, Vector3(0.0, 0.026, 0.0), size.z * 0.84, minf(size.x * 0.17, 0.0062))
+	if not _plain:
+		m.paint(HOLE, GunMesh.POLYMER)
+		m.box(Vector3(0.0, 0.023, 0.0), Vector3(size.x * 0.56, 0.0012, size.z * 0.86))
 
 
-## A box of belted rounds slung under the gun, and the belt up to the feed.
-static func _belt_box(m: GunMesh, size: Vector3, w: float, h: float, color: Color, accent: Color) -> void:
+## The box that belted rounds come in, slung under the gun.
+static func _belt_box(m: GunMesh, size: Vector3, color: Color, accent: Color) -> void:
 	m.paint(color, GunMesh.POLYMER)
 	m.side([Vector2(-size.z * 0.5, 0.0), Vector2(size.z * 0.5, 0.0), Vector2(size.z * 0.5, -size.y), Vector2(-size.z * 0.44, -size.y), Vector2(-size.z * 0.5, -size.y * 0.8)], size.x, 0.006, -size.x * 0.12)
 	m.paint(color.darkened(0.25), GunMesh.POLYMER)
@@ -625,7 +647,10 @@ static func _belt_box(m: GunMesh, size: Vector3, w: float, h: float, color: Colo
 		m.box(Vector3(-size.x * 0.12, -size.y * (0.45 + 0.25 * i), 0.0), Vector3(size.x + 0.003, 0.008, size.z * 0.8), 0.001)
 	m.paint(accent, GunMesh.POLYMER)
 	m.box(Vector3(-size.x * 0.62, -size.y * 0.55, 0.0), Vector3(0.0024, 0.022, 0.034))
-	# Rounds side by side, up out of the box and over into the feed.
+
+
+## The rounds, side by side, up out of the box and over into the feed.
+static func _belt(m: GunMesh, size: Vector3, w: float, h: float) -> void:
 	var path := [Vector2(-size.x * 0.52, 0.002), Vector2(-w * 0.66, h * 0.2), Vector2(-w * 0.66, h * 0.42), Vector2(-w * 0.62, h * 0.64), Vector2(-w * 0.45, h * 0.8), Vector2(-w * 0.24, h * 0.85), Vector2(-w * 0.02, h * 0.855)]
 	if _plain:
 		m.paint(BRASS, GunMesh.BRASS)
@@ -904,12 +929,15 @@ static func _pistol(def: WeaponDef) -> Dictionary:
 	s.box(Vector3(0.0, h * 0.56, front * 0.5), Vector3(w + 0.001, h * 0.05, 0.05))
 
 	var mag := GunMesh.new(_plain)
+	var rounds := GunMesh.new(_plain)
 	# Slim enough to go up inside the grip.
-	_box_mag(mag, Vector3(minf(def.mag_dims.x, w * 0.62), def.mag_dims.y, def.mag_dims.z * 0.86), 0.0, dark, def.color_accent)
+	var slim := Vector3(minf(def.mag_dims.x, w * 0.62), def.mag_dims.y, def.mag_dims.z * 0.86)
+	_box_mag(mag, slim, 0.0, dark, def.color_accent)
+	_top_round(rounds, slim)
 	return {"shape": m, "sights_on": "Slide", "rail_back": 0.07, "guard": 0.0, "front": front, "barrel_y": barrel_y, "slide_travel": 0.03, "port": Vector3(w * 0.42, h, front * 0.18),
 			"support": Vector3(-0.03, -0.07, 0.03),
 			"parts": [{"name": "Slide", "mesh": s.commit(), "at": Vector3.ZERO},
-				{"name": "Mag", "mesh": mag.commit(), "at": Vector3(0.0, 0.004, 0.036), "turned": Vector3(deg_to_rad(-11.0), 0.0, 0.0)}]}
+				_loaded({"name": "Mag", "mesh": mag.commit(), "at": Vector3(0.0, 0.004, 0.036), "turned": Vector3(deg_to_rad(-11.0), 0.0, 0.0)}, rounds)]}
 
 
 ## A pistol for very big rounds. The barrel is a slab that fills the front half and
@@ -991,11 +1019,14 @@ static func _slab_pistol(def: WeaponDef) -> Dictionary:
 		s.side([Vector2(0.076, h * 0.86), Vector2(0.07, h * 0.74), Vector2(0.05, h * 0.7), Vector2(0.046, h * 0.76), Vector2(0.064, h * 0.84)], 0.006, 0.001, x * w * 0.5) # safety
 
 	var mag := GunMesh.new(_plain)
-	_box_mag(mag, Vector3(minf(def.mag_dims.x, w * 0.66), def.mag_dims.y, def.mag_dims.z * 0.9), 0.0, dark, def.color_accent)
+	var rounds := GunMesh.new(_plain)
+	var slim := Vector3(minf(def.mag_dims.x, w * 0.66), def.mag_dims.y, def.mag_dims.z * 0.9)
+	_box_mag(mag, slim, 0.0, dark, def.color_accent)
+	_top_round(rounds, slim)
 	return {"shape": m, "sights_on": "Slide", "front_on": ".", "optic_rail": breech - 0.012, "rail_back": 0.078, "guard": 0.0, "front": front, "barrel_y": barrel_y, "slide_travel": 0.034, "port": Vector3(w * 0.5, h * 0.9, -0.012),
 			"support": Vector3(-0.03, -0.07, 0.03),
 			"parts": [{"name": "Slide", "mesh": s.commit(), "at": Vector3.ZERO},
-				{"name": "Mag", "mesh": mag.commit(), "at": Vector3(0.0, 0.0, 0.043), "turned": Vector3(deg_to_rad(-8.0), 0.0, 0.0)}]}
+				_loaded({"name": "Mag", "mesh": mag.commit(), "at": Vector3(0.0, 0.0, 0.043), "turned": Vector3(deg_to_rad(-8.0), 0.0, 0.0)}, rounds)]}
 
 
 static func _revolver(def: WeaponDef) -> Dictionary:

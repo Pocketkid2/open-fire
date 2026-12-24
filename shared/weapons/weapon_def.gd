@@ -63,6 +63,9 @@ extends Resource
 ## through by that and the speed it still has. This multiplies the mass, for
 ## ammunition that is something else in the same shell.
 @export var mass_mult := 1.0
+## How much wider than a bullet it is, as so many times the area. What it goes
+## through takes that many times as much of its momentum.
+@export var area := 1.0
 ## Melee weapons: how far from the eye it still hits, in metres.
 @export var reach := 0.0
 ## The space a swing goes through (see MeleeSwing): how many degrees from where it
@@ -291,6 +294,11 @@ func bullet_mass() -> float:
 ## Of one bullet or pellet as it leaves the barrel, in N s.
 func momentum() -> float:
 	return bullet_mass() * muzzle_velocity
+
+
+## What counts for getting through things: its momentum on the area of a bullet.
+func punch() -> float:
+	return momentum() / area
 
 
 func shot_interval() -> float:

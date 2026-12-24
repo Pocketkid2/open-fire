@@ -162,6 +162,7 @@ func _walls() -> void:
 		["hay bale", 0.6, func(x: float, z: float) -> void: bale(x, 0, z - 0.6)],
 		["hedge", 0.9, func(x: float, z: float) -> void: hedge(x, 0, z - 0.4, 2.4)],
 		["sandbags", 0.6, func(x: float, z: float) -> void: sandbags(x, 0, z - 0.4, 2.2)],
+		["carpeted floor", 1.2, _panel(0.3, "carpet")],
 	])
 
 

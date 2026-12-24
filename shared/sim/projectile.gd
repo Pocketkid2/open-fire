@@ -27,6 +27,8 @@ var head_start := 0.0
 ## has after what it went through. Its damage goes down with that.
 var mass := 0.0
 var kept := 1.0
+## How many times the area of a bullet it has to push through things (WeaponDef.area).
+var area := 1.0
 ## Everything it met, for somebody who wants to know, or null: [material (see
 ## Surface), metres to its other side, momentum it had, momentum that cost, metres
 ## from the gun].
@@ -54,6 +56,7 @@ static func from_shot(ev: ShotEvent, p_owner: int, p_team: int, p_lag: float) ->
 	p.team = p_team
 	p.lag = p_lag
 	p.mass = def.bullet_mass()
+	p.area = def.area
 	# A shot fired partway through the tick has already flown a little.
 	p.head_start = maxf(ev.sub_t, 0.0)
 	return p
@@ -83,12 +86,18 @@ func momentum() -> float:
 	return mass * vel.length()
 
 
-## `at` metres along the segment it met something. Going on takes `cost` N s of its
-## momentum and puts it `skip` metres further along, where the rest of the segment
-## starts, shorter for the speed it lost. Returns false if it has no more than
-## that: then it is stuck there.
+## What it can still get through, in N s: see WeaponDef.punch().
+func punch() -> float:
+	return momentum() / area
+
+
+## `at` metres along the segment it met something that costs a bullet `cost` N s.
+## Going on takes that, as many times as this one is wider, off its momentum and puts
+## it `skip` metres further along, where the rest of the segment starts, shorter for
+## the speed it lost. Returns false if it has no more than that: then it is stuck
+## there.
 func go_through(at: float, skip: float, cost: float) -> bool:
-	var had := momentum()
+	var had := punch()
 	if cost >= had:
 		dead = true
 		return false
@@ -105,11 +114,11 @@ func through_glass(at: float, pane: GlassPane) -> bool:
 	return go_through(at, 0.001, Surface.cost(Surface.GLASS, metres))
 
 
-## Write down that it met something, `at` metres along the segment, before it goes on
-## or gets stuck.
+## Write down that it met something that costs a bullet `cost`, `at` metres along the
+## segment, before it goes on or gets stuck.
 func note(material: int, metres: float, cost: float, at: float) -> void:
 	if report != null:
-		report.append([material, metres, momentum(), cost, distance + at])
+		report.append([material, metres, momentum(), cost * area, distance + at])
 
 
 ## The rest of the segment starts `at` metres along it and is flown at `slower`

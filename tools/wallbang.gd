@@ -7,10 +7,10 @@ const PATH := "res://docs/WALLBANG.md"
 const ROUNDS := [
 	["buckshot pellet", "Bramble Shotgun", ""],
 	["9 mm", "Pocket Nine", ""],
+	["slug", "Bramble Shotgun", "Slugs"],
 	["5.56 mm", "Kestrel Carbine", ""],
 	["7.62 mm", "Rook Rifle", ""],
 	["7.62 mm, long barrel", "Harrier Sniper Rifle", ""],
-	["slug", "Bramble Shotgun", "Slugs"],
 	["12.7 mm", "Condor Heavy Rifle", ""],
 ]
 
@@ -69,11 +69,12 @@ This page is written by `tools/wallbang.sh`. Run it again after changing a numbe
 
 ```
 momentum (N s) = mass of the bullet (kg) x its speed (m/s)
-cost (N s)     = toughness of the material (N s per cm) x how much of it is in the way (cm)
+cost (N s)     = toughness of the material (N s per cm) x how much of it is in the way (cm) x area of the bullet
 ```
 
 - A bullet with more momentum than something costs goes through and flies on with the rest. With less, it is stuck.
 - Its mass stays the same, so its speed drops by the share of momentum it lost. Its damage drops by the same share.
+- The area is 1 for every bullet and pellet, and 5 for a slug. That is so much wider that everything takes five times as much from it, and it slows down that much sooner.
 - What counts is the way through: a wall hit at 45 degrees is 1.4 times as thick.
 - Things that touch are paid for together. A gap ends one and starts the next, so a bullet can go through several walls while it has momentum left.
 - Hollow things cost only their two sides: a crate is two boards, a car two sheets of metal, and its engine a solid block.
@@ -86,12 +87,12 @@ cost (N s)     = toughness of the material (N s per cm) x how much of it is in t
 func _numbers() -> void:
 	_out.append("""## The numbers to change
 
-All of them are in [`shared/sim/surface.gd`](../shared/sim/surface.gd), except the muzzle velocities, which are in `content/weapons/`.
+All of them are in [`shared/sim/surface.gd`](../shared/sim/surface.gd), except the muzzle velocities, which are in `content/weapons/`, and the area of a slug, which is in `content/attachments/ammo_20_slugs.tres`. A gun can load heavier bullets than others of its ammunition (`mass_mult`), as the Locust does.
 
 **Toughness**: the momentum one centimetre takes.
 """)
 	_head(["Material", "N s per cm", "What it is in the game"], [0, 2])
-	var what := ["walls, floors, thick pillars, road blocks", "stairs, thin pillars, sheds, containers, vehicles, machines", "crates, railings, benches, poles, furniture, tree trunks", "windows", "grass, sand, earth, carpet, tiles, sandbags: the same as concrete", "leaves, hedges, hay: the same as wood, but there is little of it", "a player"]
+	var what := ["walls, floors, thick pillars, road blocks", "stairs, thin pillars, sheds, containers, vehicles, machines", "crates, railings, benches, poles, furniture, tree trunks", "windows", "grass, sand, earth, tiles, sandbags: the same as concrete", "leaves, hedges, hay: the same as wood, but there is little of it", "a player: between wood and concrete", "carpets and carpeted floors: the same as wood"]
 	for m in Surface.NAMES.size():
 		_row([Surface.NAMES[m], "%.2f" % Surface.toughness[m], what[m]])
 	_out.append("\n**Bullet weight**, by ammunition. For a shell it is all the shot in it, which the pellets share.\n")
@@ -118,8 +119,8 @@ func _depth(m: int, momentum: float) -> String:
 
 func _guns() -> void:
 	_out.append("## Every gun\n")
-	_out.append("How many centimetres of each material stop its bullet, hit straight on. At half of that it has half its damage left.\n")
-	_head(["Gun", "Grams", "m/s", "N s", "Concrete", "Metal", "Wood", "Glass"])
+	_out.append("How many centimetres of each material stop its bullet, hit straight on. At half of that it has half its damage left. A player is 74 cm through the chest and 45 cm through the head.\n")
+	_head(["Gun", "Grams", "m/s", "N s", "Area", "Concrete", "Metal", "Wood", "Glass", "Players"])
 	var rows := []
 	for id: int in WeaponDB.primaries + WeaponDB.sidearms:
 		var gun := WeaponDB.get_def(id)
@@ -128,8 +129,8 @@ func _guns() -> void:
 		for att: AttachmentDef in WeaponDB.options(gun, AttachmentDef.SLOT_AMMO):
 			var d := gun if att == null else WeaponDB.get_def(id, WeaponDB.with_mod(0, att.slot, att.index))
 			var name := gun.display_name + ("" if att == null else ", %s" % att.display_name.to_lower())
-			rows.append([d.momentum(), ["%s%s" % [name, " (each of %d)" % d.pellets if d.pellets > 1 else ""], "%.1f" % (d.bullet_mass() * 1000.0), "%.0f" % d.muzzle_velocity, "%.2f" % d.momentum(),
-					_depth(Surface.CONCRETE, d.momentum()), _depth(Surface.METAL, d.momentum()), _depth(Surface.WOOD, d.momentum()), _depth(Surface.GLASS, d.momentum())]])
+			rows.append([d.punch(), ["%s%s" % [name, " (each of %d)" % d.pellets if d.pellets > 1 else ""], "%.1f" % (d.bullet_mass() * 1000.0), "%.0f" % d.muzzle_velocity, "%.2f" % d.momentum(), "%.0f" % d.area,
+					_depth(Surface.CONCRETE, d.punch()), _depth(Surface.METAL, d.punch()), _depth(Surface.WOOD, d.punch()), _depth(Surface.GLASS, d.punch()), _depth(Surface.BODY, d.punch())]])
 	rows.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
 	for r: Array in rows:
 		_row(r[1])
@@ -139,7 +140,7 @@ func _guns() -> void:
 ## Fire one bullet nothing can stop at each thing on the Range, and see what it lost.
 func _things() -> void:
 	_out.append("## Everything on the Range\n")
-	_out.append("Measured by firing at each of them. The columns on the right are the damage left behind it, for one bullet; \"-\" is stuck.\n")
+	_out.append("Measured by firing at each of them. The columns on the right are the damage left behind it, for one bullet; \"-\" is stuck. Over them is what each has to get through things with: its momentum over its area.\n")
 	var srv := GameServer.new()
 	srv.port = 27941
 	srv.map_name = "range"
@@ -157,7 +158,7 @@ func _things() -> void:
 			return WeaponDB.get_def(id)
 		var att := WeaponDB.find_attachment(r[2])
 		return WeaponDB.get_def(id, WeaponDB.with_mod(0, att.slot, att.index)))
-	_head(["What", "Goes through", "N s"] + range(ROUNDS.size()).map(func(i: int) -> String: return "%s (%.1f)" % [ROUNDS[i][0], defs[i].momentum()]), [0, 1])
+	_head(["What", "Goes through", "N s"] + range(ROUNDS.size()).map(func(i: int) -> String: return "%s (%.1f)" % [ROUNDS[i][0], defs[i].punch()]), [0, 1])
 	for target: Array in srv.map.targets:
 		var b := Projectile.new()
 		b.pos = target[1]
@@ -177,7 +178,7 @@ func _things() -> void:
 			parts[m[0]] = parts.get(m[0], 0.0) + m[3]
 		var words := parts.keys().map(func(m: int) -> String: return "%s of %s" % [ShotReport.length(parts[m] / (Surface.toughness[m] * 100.0)), Surface.NAMES[m]])
 		_row([target[0], " + ".join(words) if cost < INF else "no other side", "%.2f" % cost if cost < INF else "-"] + defs.map(func(d: WeaponDef) -> String:
-			return "%.0f %%" % ((1.0 - cost / d.momentum()) * 100.0) if cost < d.momentum() else "-"))
+			return "%.0f %%" % ((1.0 - cost / d.punch()) * 100.0) if cost < d.punch() else "-"))
 	srv.map.restore_glass()
 	world.queue_free()
 	_out.append("")

@@ -77,6 +77,8 @@ const STANDARD_NAMES: Array[String] = ["Iron sights", "Standard barrel", "Nothin
 ## Multiplier on what the shot in the shell weighs, and with that on what it gets
 ## through (see Surface).
 @export var mass := 1.0
+## Multiplier on how wide it is (WeaponDef.area). The wider, the sooner it is stopped.
+@export var area := 1.0
 
 @export_group("Model")
 ## How GunBuilder draws it. Sights: 0 reflex, 1 holo, 2 scope, 3 micro

@@ -189,39 +189,40 @@ BURST, SEMI, BOLT or PUMP. Click one for its numbers, what you see when you aim
 with it, and where its shots land on somebody 10 m away, from the hip and aimed.
 That changes with the attachments; a grey ring shows the gun without them.
 
-Bullets take time to arrive and fall on the way. They go through people and
-walls as far as their momentum (weight times speed) lasts, losing speed and damage.
-Glass costs them next to nothing, wood some, concrete and metal the most, and more of
-it the thicker it is. [docs/WALLBANG.md](docs/WALLBANG.md) has all the numbers and how
-to change them; on the Range a panel tells you what each shot went through. The last
-column here is what is left after one player hit in the middle of the chest.
+Bullets take time to arrive and fall on the way. They go through walls as far as
+their momentum (weight times speed) lasts, losing speed and damage. Glass costs them
+next to nothing, wood and carpet some, concrete and metal the most, and more of it the
+thicker it is. People are between wood and concrete: only the Condor's bullet goes on
+through somebody hit in the chest. Slugs are wide, so everything stops them sooner.
+[docs/WALLBANG.md](docs/WALLBANG.md) has all the numbers and how to change them; on
+the Range a panel tells you what each shot went through.
 
-| Weapon | Speed | Time to 50 m | Drop at 50 m | At 100 m | Left |
-| --- | --- | --- | --- | --- | --- |
-| Condor Heavy Rifle | 1000 m/s | 50 ms | 4 cm | 14 cm | 93% |
-| Goshawk Bolt Rifle | 940 m/s | 53 ms | 5 cm | 16 cm | 67% |
-| Harrier Sniper Rifle | 880 m/s | 57 ms | 5 cm | 18 cm | 65% |
-| Longreach DMR | 840 m/s | 60 ms | 6 cm | 20 cm | 63% |
-| Merlin Scout Rifle | 800 m/s | 63 ms | 6 cm | 22 cm | 26% |
-| Kite Rifle | 740 m/s | 68 ms | 7 cm | 25 cm | 20% |
-| Heron Battle Rifle | 720 m/s | 69 ms | 7 cm | 26 cm | 57% |
-| Badger LMG | 680 m/s | 74 ms | 8 cm | 29 cm | 13% |
-| Shrike Burst Rifle | 660 m/s | 76 ms | 9 cm | 31 cm | 10% |
-| Kestrel Carbine | 640 m/s | 78 ms | 9 cm | 33 cm | 8% |
-| Hornet PDW | 610 m/s | 82 ms | 10 cm | 36 cm | |
-| Rook Rifle | 600 m/s | 83 ms | 10 cm | 37 cm | 48% |
-| Swift Carbine | 590 m/s | 85 ms | 11 cm | 39 cm | |
-| Bison .50 | 440 m/s | 114 ms | 18 cm | 68 cm | 65% |
-| Wasp SMG | 430 m/s | 116 ms | 19 cm | 71 cm | |
-| Cicada SMG | 420 m/s | 119 ms | 20 cm | 74 cm | |
-| Ridgeback Revolver | 410 m/s | 122 ms | 21 cm | 78 cm | 11% |
-| Locust LMG | 390 m/s | 128 ms | 23 cm | 86 cm | |
-| Pocket Nine | 370 m/s | 135 ms | 25 cm | 95 cm | |
-| Gnat Machine Pistol | 350 m/s | 143 ms | 28 cm | 106 cm | |
-| Briar Double Barrel | 340 m/s | 147 ms | 29 cm | 112 cm | |
-| Bramble Shotgun | 320 m/s | 156 ms | 33 cm | 126 cm | |
-| Gorse Auto Shotgun | 310 m/s | 161 ms | 35 cm | 134 cm | |
-| Nettle Pocket Shotgun | 300 m/s | 167 ms | 37 cm | 143 cm | |
+| Weapon | Speed | Time to 50 m | Drop at 50 m | At 100 m |
+| --- | --- | --- | --- | --- |
+| Condor Heavy Rifle | 1000 m/s | 50 ms | 4 cm | 14 cm |
+| Goshawk Bolt Rifle | 940 m/s | 53 ms | 5 cm | 16 cm |
+| Harrier Sniper Rifle | 880 m/s | 57 ms | 5 cm | 18 cm |
+| Longreach DMR | 840 m/s | 60 ms | 6 cm | 20 cm |
+| Merlin Scout Rifle | 800 m/s | 63 ms | 6 cm | 22 cm |
+| Kite Rifle | 740 m/s | 68 ms | 7 cm | 25 cm |
+| Heron Battle Rifle | 720 m/s | 69 ms | 7 cm | 26 cm |
+| Badger LMG | 680 m/s | 74 ms | 8 cm | 29 cm |
+| Shrike Burst Rifle | 660 m/s | 76 ms | 9 cm | 31 cm |
+| Kestrel Carbine | 640 m/s | 78 ms | 9 cm | 33 cm |
+| Hornet PDW | 610 m/s | 82 ms | 10 cm | 36 cm |
+| Rook Rifle | 600 m/s | 83 ms | 10 cm | 37 cm |
+| Swift Carbine | 590 m/s | 85 ms | 11 cm | 39 cm |
+| Bison .50 | 440 m/s | 114 ms | 18 cm | 68 cm |
+| Wasp SMG | 430 m/s | 116 ms | 19 cm | 71 cm |
+| Cicada SMG | 420 m/s | 119 ms | 20 cm | 74 cm |
+| Ridgeback Revolver | 410 m/s | 122 ms | 21 cm | 78 cm |
+| Locust LMG | 390 m/s | 128 ms | 23 cm | 86 cm |
+| Pocket Nine | 370 m/s | 135 ms | 25 cm | 95 cm |
+| Gnat Machine Pistol | 350 m/s | 143 ms | 28 cm | 106 cm |
+| Briar Double Barrel | 340 m/s | 147 ms | 29 cm | 112 cm |
+| Bramble Shotgun | 320 m/s | 156 ms | 33 cm | 126 cm |
+| Gorse Auto Shotgun | 310 m/s | 161 ms | 35 cm | 134 cm |
+| Nettle Pocket Shotgun | 300 m/s | 167 ms | 37 cm | 143 cm |
 
 The assault and marksman rifles can carry a **grenade launcher** or a **shotgun**
 under the barrel. It costs them two magazines' worth of spare rounds, or one with a
@@ -334,7 +335,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.53.2-2791a05f`: the version, then a fingerprint of the scripts,
+it starts (`0.53.3-2791a05f`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message that names both and says which is older. To fix it,
 run `git pull` and `godot --headless --path . --import` on both machines, and

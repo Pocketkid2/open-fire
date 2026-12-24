@@ -743,6 +743,8 @@ var _hold_rot := Vector3.ZERO
 func _pose_hands(st: PlayerState, delta: float) -> void:
 	if _reload == null:
 		return
+	# The last round may be in the chamber, with nothing left in the magazine.
+	_reload.loaded = (st.ammo_b if st.slot == 1 else st.ammo_a) > int(def.chambered)
 	if st.reload_left <= 0.0 or firing.reload_time <= 0.0:
 		if _last_reload_p > 0.0:
 			_reload.break_off()

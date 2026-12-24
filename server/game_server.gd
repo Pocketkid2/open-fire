@@ -528,7 +528,7 @@ func _hit_next(b: Projectile) -> bool:
 		b.note(Surface.BODY, thick, Surface.cost(Surface.BODY, thick), limit)
 		return b.go_through(limit, 0.0, Surface.cost(Surface.BODY, thick))
 	if not world.is_empty():
-		var solid := probe.through(world, dir, b.momentum())
+		var solid := probe.through(world, dir, b.punch())
 		b.note(Surface.of(world.collider, world.shape), solid.x, solid.y, limit)
 		return b.go_through(limit, solid.x, solid.y)
 	b.distance += seg_len

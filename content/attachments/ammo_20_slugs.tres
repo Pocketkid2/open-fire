@@ -6,7 +6,7 @@
 script = ExtResource("1")
 display_name = "Slugs"
 slot = 3
-summary = "One solid projectile. A huge hit, straight and far."
+summary = "One solid projectile. A huge hit, straight and far. Too wide to get through much."
 classes = 16
 pellets = 0.0
 shell_near = 0.65
@@ -15,6 +15,7 @@ head = 1.4
 spread_hip = 0.6
 spread_ads = 0.12
 reach = 2.2
+area = 5.0
 velocity = 1.4
 recoil_pitch = 1.2
 recoil_yaw = 1.2

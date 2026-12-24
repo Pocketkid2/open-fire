@@ -90,7 +90,7 @@ func _write() -> void:
 		var m: Array = met[i]
 		var stuck: bool = m[3] >= m[2]
 		_cell("%.0f m" % m[4], UiKit.MUTED)
-		_cell(words(m), UiKit.TEXT)
+		_cell(words(m, _def.area), UiKit.TEXT)
 		_cell("all of it" if stuck else "%.2f N s" % m[3], UiKit.TEXT)
 		_cell("" if stuck else "%.2f N s" % (m[2] - m[3]), UiKit.TEXT)
 		_cell("" if stuck else "%.0f %%" % ((m[2] - m[3]) / full * 100.0), UiKit.TEXT)
@@ -98,7 +98,7 @@ func _write() -> void:
 		_cell("and %d more" % (met.size() - MOST), UiKit.MUTED)
 	var last: Array = met[-1] if not met.is_empty() else []
 	if not last.is_empty() and last[3] >= last[2]:
-		_end.text = "Stuck in the %s: it had %.2f N s, enough for %s of that" % [Surface.NAMES[last[0]], last[2], length(Surface.depth(last[0], last[2]))]
+		_end.text = "Stuck in the %s: it had %.2f N s, enough for %s of that" % [Surface.NAMES[last[0]], last[2], length(Surface.depth(last[0], last[2] / _def.area))]
 	elif met.is_empty():
 		_end.text = "Nothing in the way" if _shot.dead else ""
 	else:
@@ -106,10 +106,10 @@ func _write() -> void:
 
 
 ## What it went through, as thick as it was to the bullet: of a hollow thing only the
-## sides count.
-static func words(m: Array) -> String:
+## sides count. `area` is that of the bullet, which paid for it that many times over.
+static func words(m: Array, area := 1.0) -> String:
 	var name := Surface.NAMES[m[0]] if m[0] != Surface.BODY else "a player"
-	return name if m[3] == INF else "%s of %s" % [length(m[3] / (Surface.toughness[m[0]] * 100.0)), name]
+	return name if m[3] == INF else "%s of %s" % [length(Surface.depth(m[0], m[3] / area)), name]
 
 
 static func length(metres: float) -> String:

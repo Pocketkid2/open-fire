@@ -71,6 +71,9 @@ const MUZZLE_UP := Vector3(40, 16, -74)
 const MUZZLE_UP_AT := Vector3(-0.06, 0.06, -0.03)
 ## The hand from a shell held by its end.
 const PALM_SHELL := Vector3(-0.1, -0.03, 0.065)
+## When the magazine that came out is out of sight, and the next thing in the hand is
+## a full one.
+const FRESH := 0.42
 ## A reload that is broken off gets this long to look like it.
 const SETTLE := 0.16
 
@@ -84,6 +87,9 @@ var hand_rot := Vector3.ZERO
 var fist := Transform3D.IDENTITY
 ## How far a hand that had the gun by the magazine has gone back to the grip.
 var regrip := 0.0
+## Whether there are rounds in the magazine in the gun, which is the one that comes
+## out of it. Set it before pose() and rest().
+var loaded := true
 
 var _def: WeaponDef
 var _kind := 0
@@ -221,6 +227,8 @@ func rest() -> void:
 	for n: String in _part:
 		_part[n].transform = _home[n]
 		_part[n].visible = n != "UnderRound" and not n.begins_with("Case") and (n != "Mag" or _kind != WeaponDef.MAG_TUBE)
+	if not loaded and _kind in [WeaponDef.MAG_BOX, WeaponDef.MAG_DRUM, WeaponDef.MAG_BELT]:
+		_show("Mag/Rounds", false)
 
 
 func pose(p: float, chambers: bool, shells: int) -> void:
@@ -239,6 +247,8 @@ func pose(p: float, chambers: bool, shells: int) -> void:
 				_box(p, chambers)
 			else:
 				_pistol(p, chambers)
+	if p >= FRESH and _kind in [WeaponDef.MAG_BOX, WeaponDef.MAG_DRUM, WeaponDef.MAG_BELT]:
+		_show("Mag/Rounds", true)
 
 
 ## Something thrown `t` seconds ago, from `from` with `push` metres a second and
