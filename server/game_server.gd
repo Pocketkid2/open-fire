@@ -369,10 +369,10 @@ func _spawn(p: ServerPlayer) -> void:
 	var nade := p.want_nade
 	if p.is_bot:
 		melee = WeaponDB.melees[rng.randi() % WeaponDB.melees.size()]
-		nade = WeaponDB.grenades[rng.randi() % WeaponDB.grenades.size()]
-		primary = WeaponDB.primaries[rng.randi() % WeaponDB.primaries.size()]
+		nade = p.brain.pick_grenade()
+		primary = p.brain.pick_gun(WeaponDB.primaries)
 		primary_mods = WeaponDB.random_mods(primary, rng)
-		sidearm = WeaponDB.sidearms[rng.randi() % WeaponDB.sidearms.size()]
+		sidearm = p.brain.pick_gun(WeaponDB.sidearms)
 		sidearm_mods = WeaponDB.random_mods(sidearm, rng)
 	if primary < 0:
 		primary = WeaponDB.primaries[0]

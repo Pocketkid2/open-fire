@@ -58,6 +58,8 @@ func _run() -> void:
 	_test_bot_shotgun_range()
 	_test_bot_looking()
 	_test_bot_routes()
+	_test_bot_skills()
+	await process_frame # or the next server's map is built inside this one's
 	_test_server_rules()
 	await process_frame # or the next server's map is built inside the last one's
 	await _test_swings()
@@ -5030,19 +5032,23 @@ func _test_bot_looking() -> void:
 	brain.me = bot
 	brain.on_spawn()
 	var eye := bot.state.pos + Vector3(0.0, 1.6, 0.0)
-	brain._look_around(100, eye)
-	check(brain._target == near, "of the enemies in front of it a bot goes for the nearest, not a friend and not one behind its back")
+	# Whom it turns to, given all the time it needs.
+	var look := func() -> ServerPlayer:
+		brain._look_around(100, eye)
+		if brain._noticed != null:
+			brain._engage()
+		return brain._target
+	check(look.call() == near, "of the enemies in front of it a bot goes for the nearest, not a friend and not one behind its back")
 	near.state.alive = false
 	brain._target = null
-	brain._look_around(100, eye)
-	check(brain._target == far, "and for the next one when that one is gone")
+	check(look.call() == far, "and for the next one when that one is gone")
 	near.state.alive = true
 	near.state.pos = up + Vector3(-2.0, 0.0, -30.0)
-	brain._look_around(100, eye)
-	check(brain._target == far, "it stays on someone unless another is a good deal nearer")
+	check(look.call() == far, "it stays on someone unless another is a good deal nearer")
 	near.state.pos = up + Vector3(-2.0, 0.0, -15.0)
 	brain._look_around(100, eye)
-	check(brain._target == near, "and turns to one who is")
+	check(brain._target == far and brain._noticed == near, "it goes on fighting while it takes in somebody nearer")
+	check(look.call() == near, "and then turns to them")
 	brain._lost_ticks = 0
 	var looks := 0
 	while brain._target != null and looks < 100:
@@ -5052,33 +5058,262 @@ func _test_bot_looking() -> void:
 	behind.state.pos = up + Vector3(0.0, 0.0, 4.0)
 	near.state.alive = false
 	far.state.alive = false
-	brain._look_around(100, eye)
-	check(brain._target == behind, "someone right behind it is noticed")
-	# How long until it may shoot, and how fast it comes round to them.
-	var slow := [INF, 0.0]
-	var quick := [INF, 0.0]
-	for i in 200:
-		for each: Array in [[0.0, slow], [1.0, quick]]:
-			brain.skill = each[0]
-			brain._target = null
-			brain._look_around(100, eye)
-			var wait := (brain._react_tick - 100) * DT
-			each[1][0] = minf(each[1][0], wait)
-			each[1][1] = maxf(each[1][1], wait)
-	check(slow[0] > 1.1 and slow[1] < 1.45 and quick[0] > 0.1 and quick[1] < 0.45, "at no skill it takes %.1f to %.1f s to react, at full skill %.1f to %.1f" % [slow[0], slow[1], quick[0], quick[1]])
-	var turned: Array[float] = []
-	for with_skill: float in [0.0, 1.0]:
+	check(look.call() == behind, "someone right behind it is noticed")
+
+	# On its way somewhere, with somebody coming into view or shooting it from
+	# behind: the seconds until it starts to turn, and how fast it does.
+	var turn := func(with_skill: float, shot: bool) -> Array:
 		brain.skill = with_skill
+		brain.on_spawn()
 		brain._yaw = 0.0
-		brain._lost_ticks = 0
+		brain._has_goal = true
+		brain._path = PackedVector3Array([bot.state.pos, bot.state.pos + Vector3(0.0, 0.0, -80.0)])
+		brain._path_i = 1
+		brain._repath_tick = 1 << 30
+		behind.state.alive = not shot
+		if shot:
+			brain.on_hurt(behind.state.pos, 1000)
+		var starts := INF
 		var most := 0.0
-		for i in 30:
+		for i in 240:
 			var from := brain._yaw
-			brain.think(101 + i * BotBrain.LOOK_EVERY)
-			most = maxf(most, absf(angle_difference(from, brain._yaw)))
-		turned.append(rad_to_deg(most) / DT)
-	check(absf(turned[0] - 160.0) < 1.0 and absf(turned[1] - 520.0) < 1.0, "and turns at %.0f degrees a second at most, or %.0f" % [turned[0], turned[1]])
+			brain.think(1000 + i)
+			var by := absf(angle_difference(from, brain._yaw))
+			if by > 0.001 and starts == INF:
+				starts = i * DT
+			most = maxf(most, by)
+		return [starts, rad_to_deg(most) / DT]
+	var slow: Array = turn.call(0.0, false)
+	var quick: Array = turn.call(1.0, false)
+	check(slow[0] >= 1.15 and slow[0] < 1.55 and quick[0] >= 0.15 and quick[0] < 0.55, "at no skill it goes on for %.1f s before it turns to somebody, at full skill for %.1f" % [slow[0], quick[0]])
+	check(absf(slow[1] - 160.0) < 1.0 and absf(quick[1] - 520.0) < 1.0, "and turns at %.0f degrees a second at most, or %.0f" % [slow[1], quick[1]])
+	slow = turn.call(0.0, true)
+	quick = turn.call(1.0, true)
+	check(slow[0] >= 1.15 and slow[0] < 1.45 and quick[0] >= 0.15 and quick[0] < 0.45, "the same when it is shot from behind (%.1f and %.1f s)" % [slow[0], quick[0]])
+	brain.on_spawn()
+	brain.skill = 0.0
+	brain.on_hurt(behind.state.pos, 1000)
+	var first := brain._alert_from
+	brain.on_hurt(behind.state.pos, 1030)
+	check(brain._alert_from == first, "more bullets do not make it wait longer")
+	behind.state.alive = true
+	brain._look_around(first + 10, eye)
+	check(brain._noticed == behind and brain._react_tick == first + 10, "and once it has turned round it knows who to look for")
 	server.free()
+
+
+## What bots do from some skill on: the guns they carry, going for the head,
+## keeping away from fires and grenades, the knife, and throwing grenades.
+func _test_bot_skills() -> void:
+	print("bot skills")
+	var srv := GameServer.new()
+	srv.port = 27978
+	srv.map_name = "crossdock"
+	srv.bot_mode = "still"
+	root.add_child(srv)
+	srv.set_physics_process(false)
+	srv.bot_mode = ""
+	var bot := srv._add_player("Ann", true, 0)
+	var foe := srv._add_player("Bob", false, 0)
+	bot.team = 0
+	foe.team = 1
+	var brain := bot.brain
+	brain.rng.seed = 6
+
+	# --- guns
+	var carried := func(with_skill: float, slot: int) -> Array:
+		brain.skill = with_skill
+		var out := []
+		for i in 600:
+			srv._spawn(bot)
+			var def := WeaponDB.get_def([bot.state.wpn_a, bot.state.wpn_b, bot.state.nade][slot])
+			var kind := def.display_name if slot == 2 or with_skill == 0.0 else WeaponDef.CLASS_NAMES[def.weapon_class]
+			if not out.has(kind):
+				out.append(kind)
+		out.sort()
+		return out
+	var begin: Array = carried.call(0.0, 0)
+	check(begin == ["Kestrel Carbine", "Longreach DMR"], "at no skill bots carry %s" % " or ".join(PackedStringArray(begin)))
+	var steps := [[0.14, 2], [0.15, 2], [0.25, 3], [0.35, 4], [0.4, 5], [0.5, 6]]
+	var wrong: PackedStringArray = []
+	var order := ["Marksman rifle", "Assault rifle", "Shotgun", "SMG", "Machine gun", "Sniper rifle"]
+	for each: Array in steps:
+		var want := order.slice(0, each[1])
+		want.sort()
+		var got: Array = carried.call(each[0], 0)
+		if got != want:
+			wrong.append("%.2f: %s" % [each[0], got])
+	check(wrong.is_empty(), "then come shotguns, SMGs, machine guns and sniper rifles, each at its skill %s" % " ".join(wrong))
+	var rifles := {}
+	for with_skill: float in [0.14, 0.15]:
+		brain.skill = with_skill
+		rifles[with_skill] = {}
+		for i in 400:
+			rifles[with_skill][brain.pick_gun(WeaponDB.primaries)] = true
+	check(rifles[0.14].size() == 2 and rifles[0.15].size() == 7, "the other assault rifles from 0.15 on")
+	check(not carried.call(0.2, 1).has("Shotgun") and carried.call(0.25, 1) == ["Pistol", "Shotgun"], "a pocket shotgun counts as one")
+	check(carried.call(0.75, 2) == ["Frag Grenade", "Smoke Grenade"], "bots that throw grenades carry frag or smoke")
+
+	# --- the head
+	var heads := func(with_skill: float) -> float:
+		brain.skill = with_skill
+		var n := 0
+		for i in 4000:
+			brain._noticed = foe
+			brain._engage()
+			n += int(brain._at_head)
+		return n / 4000.0
+	srv._spawn(foe)
+	var shares := [heads.call(0.5), heads.call(0.75), heads.call(1.0)]
+	check(shares[0] == 0.0 and absf(shares[1] - 0.125) < 0.02 and absf(shares[2] - 0.25) < 0.03, "a bot goes for the head in %.0f%% of its fights at half skill, %.0f%% at 0.75, %.0f%% at full skill" % [shares[0] * 100.0, shares[1] * 100.0, shares[2] * 100.0])
+	const EAST := -PI * 0.5
+	var put := func(p: ServerPlayer, pos: Vector3, yaw: float) -> void:
+		PlayerSim.spawn(p.state, pos, yaw, WeaponDB.primaries[0], WeaponDB.sidearms[0], 0, 0, -1, WeaponDB.grenade_id)
+		p.state.equip_left = 0.0
+		p.protect_until = 0
+		p.record(srv.tick)
+		if p.is_bot:
+			p.brain.on_spawn()
+	var pitch_at := func(at_head: bool) -> float:
+		put.call(bot, Vector3(-46, 0, 2), EAST)
+		put.call(foe, Vector3(-36, 0, 2), -EAST)
+		brain.skill = 1.0
+		brain._target = foe
+		brain._at_head = at_head
+		brain._aim_err_until = 1 << 30
+		brain._aim_err = Vector2.ZERO
+		brain._aim_err_goal = Vector2.ZERO
+		# A tick on which it does not look around.
+		var quiet := srv.tick - (srv.tick + bot.pid) % 8 + 10
+		for i in 60:
+			brain.think(quiet)
+		return bot.state.eye_pos().y + tan(brain._pitch) * 10.0
+	var up_there: float = pitch_at.call(true)
+	var middle: float = pitch_at.call(false)
+	check(absf(up_there - Hitbox.head_y(0.0)) < 0.1 and absf(middle - Hitbox.chest_y(0.0)) < 0.1, "then its sights are on it, %.1f m up, and otherwise on the chest, at %.1f" % [up_there, middle])
+
+	# --- fires and grenades. Somebody else's, with the bot walking along `way`.
+	foe.state.alive = false
+	var walk := func(with_skill: float, from: Vector3, way: Vector3, kind: String, at: Vector3, ticks: int) -> Dictionary:
+		put.call(bot, from, atan2(-way.x, -way.z))
+		brain.skill = with_skill
+		brain._has_goal = true
+		brain._path = PackedVector3Array([from, from + way])
+		brain._path_i = 1
+		brain._repath_tick = 1 << 30
+		srv.grenades.clear()
+		srv.probe.zones.clear()
+		if WeaponDB.get_def(WeaponDB.find(kind)).effect == WeaponDef.EFFECT_FIRE:
+			var fire := Zone.left_by(WeaponDB.find(kind), at, srv.probe, foe.pid, foe.team)
+			fire.age = 60
+			srv.probe.zones.append(fire)
+		else:
+			var g := Grenade.new()
+			g.owner = foe.pid
+			g.team = foe.team
+			g.weapon = WeaponDB.find(kind)
+			g.pos = at
+			g.resting = true
+			srv.grenades.append(g)
+		var burnt := 0
+		var nearest := INF
+		for i in ticks:
+			srv.tick += 1
+			srv._sim(bot, brain.think(srv.tick))
+			nearest = minf(nearest, bot.state.pos.distance_to(at))
+			for z in srv.probe.zones:
+				burnt += int(z.burns(bot.state.pos))
+		return {"burnt": burnt, "nearest": nearest, "end": bot.state.pos.distance_to(at)}
+	var fire_at := Vector3(-38, 0.1, 6)
+	var wary: Dictionary = walk.call(0.71, Vector3(-38, 0, 16), Vector3(0, 0, -20), "Incendiary Grenade", fire_at, 240)
+	var plain: Dictionary = walk.call(0.7, Vector3(-38, 0, 16), Vector3(0, 0, -20), "Incendiary Grenade", fire_at, 240)
+	check(wary.burnt < 10 and plain.burnt > 50, "a bot better than 0.7 does not walk into a fire, others do (%d and %d ticks in it)" % [wary.burnt, plain.burnt])
+	var frag_at := Vector3(-38, 0.1, 8)
+	wary = walk.call(0.8, Vector3(-38, 0, 12), Vector3(0, 0, -20), "Frag Grenade", frag_at, 120)
+	plain = walk.call(0.5, Vector3(-38, 0, 12), Vector3(0, 0, -20), "Frag Grenade", frag_at, 120)
+	check(wary.end > 7.0 and plain.nearest < 1.0, "it runs from a live grenade, %.1f m in two seconds, and others walk over it" % wary.end)
+	walk.call(0.8, Vector3(-38, 0, 12), Vector3(0, 0, -20), "Frag Grenade", frag_at, 0)
+	srv.grenades[0].team = bot.team
+	var nearest := INF
+	for i in 60:
+		srv.tick += 1
+		srv._sim(bot, brain.think(srv.tick))
+		nearest = minf(nearest, bot.state.pos.distance_to(frag_at))
+	check(nearest < 1.0, "one of its own team's does not bother it")
+	var past := Vector3(0, 0, -14)
+	var drawn: Dictionary = walk.call(0.0, Vector3(-38, 0, 18), past, "Frag Grenade", Vector3(-43, 0.1, 8), 150)
+	var some: Dictionary = walk.call(0.1, Vector3(-38, 0, 18), past, "Frag Grenade", Vector3(-43, 0.1, 8), 150)
+	var steady: Dictionary = walk.call(0.2, Vector3(-38, 0, 18), past, "Frag Grenade", Vector3(-43, 0.1, 8), 150)
+	check(drawn.nearest < some.nearest - 0.05 and some.nearest < steady.nearest - 0.05 and drawn.nearest > 2.0, "a bot below 0.2 drifts towards one on its way past: %.1f m at no skill, %.1f at 0.1, %.1f from 0.2 on" % [drawn.nearest, some.nearest, steady.nearest])
+
+	# --- the knife
+	var draws := func(with_skill: float, dist: float, rounds: int) -> bool:
+		put.call(bot, Vector3(-46, 0, 2), EAST)
+		put.call(foe, Vector3(-46 + dist, 0, 2), -EAST)
+		brain.skill = with_skill
+		brain._target = foe
+		bot.state.ammo_a = rounds
+		for i in 30:
+			srv.tick += 1
+			srv._sim(bot, brain.think(srv.tick))
+			if bot.state.slot == PlayerState.SLOT_MELEE:
+				return true
+		return false
+	check(draws.call(0.6, 3.5, 0) and not draws.call(0.59, 3.5, 0), "with an empty gun a bot goes for somebody close with its melee weapon, from 0.6 on")
+	check(not draws.call(1.0, 12.0, 0) and not draws.call(1.0, 3.5, 30), "but not from further off, and not with rounds left")
+	put.call(foe, Vector3(-42.5, 0, 2), -EAST)
+	draws.call(1.0, 3.5, 0)
+	for i in 180:
+		srv.tick += 1
+		srv._sim(bot, brain.think(srv.tick))
+		foe.record(srv.tick)
+		srv._step_swings()
+	check(not foe.state.alive, "and finishes them with it")
+
+	# --- throwing
+	var lives := 0
+	for with_skill: float in [0.74, 0.75]:
+		brain.skill = with_skill
+		lives = 0
+		for i in 4000:
+			brain.on_spawn()
+			lives += int(brain._wants_throw)
+		if with_skill < BotBrain.GRENADE_SKILL:
+			check(lives == 0, "below 0.75 no bot ever throws a grenade")
+	check(absf(lives / 4000.0 - BotBrain.THROW_CHANCE) < 0.03, "from there on it wants to in one life out of %.0f" % (4000.0 / lives))
+	var throws := func(kind: String, hidden: bool) -> Grenade:
+		put.call(bot, Vector3(-46, 0, 2), EAST)
+		put.call(foe, Vector3(-31, 0, 2), -EAST)
+		bot.state.nade = WeaponDB.find(kind)
+		bot.state.grenades = WeaponDB.get_def(bot.state.nade).reserve
+		brain.skill = 0.9
+		brain._wants_throw = true
+		brain._target = foe
+		brain._last_seen = foe.state.pos
+		srv.grenades.clear()
+		srv.probe.zones.clear()
+		for i in 200:
+			srv.tick += 1
+			if brain._target != null:
+				brain._lost_ticks = 4 if hidden else 0
+			srv._sim(bot, brain.think(srv.tick))
+			if not srv.grenades.is_empty():
+				var g: Grenade = srv.grenades[0]
+				while g.fuse > 0 and not g.resting:
+					g.step(srv.probe, DT)
+				return g
+		return null
+	var frag: Grenade = throws.call("Frag Grenade", true)
+	check(frag != null and frag.pos.distance_to(foe.state.pos) < 3.5, "a frag lands %.1f m from somebody who has just hidden, 15 m away" % (frag.pos.distance_to(foe.state.pos) if frag else INF))
+	brain.think(srv.tick + 1)
+	check(not brain._wants_throw and bot.state.grenades == 2, "and one is enough")
+	put.call(bot, Vector3(-46, 0, 2), EAST)
+	brain._wants_throw = true
+	brain._think_of_throwing(srv.tick, bot.state, foe.state.pos, true)
+	check(brain._plan < 0, "somebody in plain view is shot at instead")
+	var can: Grenade = throws.call("Smoke Grenade", false)
+	check(can != null and can.pos.distance_to((bot.state.pos + foe.state.pos) * 0.5) < 3.5, "smoke goes half-way to somebody in view")
+	srv.queue_free()
 
 
 ## Where bots go: they walk to a place and do not change their minds half-way up

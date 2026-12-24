@@ -6,6 +6,8 @@ extends RefCounted
 ##
 ## Behaviour: walk the navmesh between points of interest, notice enemies in
 ## view after a reaction delay, then strafe and shoot with imperfect, smoothed aim.
+## `skill` makes all of that better, and from certain values on a bot does things
+## it did not do before: see the constants called ..._SKILL, and UNLOCKS.
 
 const DT := NetConfig.TICK_DT
 const NAMES: Array[String] = [
@@ -40,13 +42,20 @@ var _seq := 0
 var _yaw := 0.0
 var _pitch := 0.0
 
-var _target: ServerPlayer
+var _target: ServerPlayer ## whom it is fighting
 var _lost_ticks := 0
+## Somebody it has seen and will turn to at _react_tick. Until then it goes on
+## with whatever it was doing.
+var _noticed: ServerPlayer
+var _noticed_at := Vector3.ZERO
 var _react_tick := 0
 var _last_seen := Vector3.ZERO
 var _has_last_seen := false
+## Where a noise or a bullet came from. It looks that way between these ticks.
 var _alert_pos := Vector3.ZERO
+var _alert_from := 0
 var _alert_until := 0
+var _alert_hurt := false ## it was a bullet
 
 var _path := PackedVector3Array()
 var _path_i := 0
@@ -72,6 +81,17 @@ var _semi_next := 0
 var _shots_seen := 0
 var _aimed := 0 ## ticks a sniper has had this shot lined up
 var _aim_need := 0 ## and how many it wants
+var _at_head := false ## going for the head in this fight
+
+var _grenade: Grenade ## the nearest one it has seen that could hurt it
+var _grenade_tick := 0 ## when it has taken that in
+var _wants_throw := false ## it will throw a grenade in this life, if there is an occasion
+var _plan := -1 ## which way of throwing it is thinking through, or -1
+var _plan_off := INF ## how far from _throw_spot the best one so far ends up
+var _plan_pitch := 0.0
+var _throw_spot := Vector3.ZERO
+var _throw_next := 0 ## not before this tick
+var _throw_had := 0 ## grenades it had before the one it is throwing, 0 when it is not
 
 ## How a bot works the trigger. It goes by the kind of weapon in its hands.
 const FIRE_HOLD := 0 ## assault rifles: the trigger stays down while the sights are on
@@ -102,6 +122,49 @@ const SHOTGUN_PATTERN_RADIUS := 0.44
 ## Further out than its range by this much, a bot with a shotgun runs.
 const CLOSING_SPRINT_MARGIN := 3.0
 
+## Seconds until a bot does anything about somebody it has seen or been hit by,
+## at no skill and at full skill, and up to REACTION_VARIES more.
+const REACTION_EASY := 1.2
+const REACTION_HARD := 0.2
+const REACTION_VARIES := 0.2
+## Somebody this near to where a bullet came from is whoever it was waiting for.
+const EXPECTED_WITHIN := 6.0
+## The share of its fights in which a bot at full skill goes for the head. That
+## goes down to none at HEADSHOT_SKILL.
+const HEAD_FIGHTS := 0.25
+## The skill from which bots carry each class of gun. The rest are for everybody,
+## and so is the first gun there is, whatever its class.
+const UNLOCKS := {
+	WeaponDef.CLASS_ASSAULT: 0.15,
+	WeaponDef.CLASS_SHOTGUN: 0.25,
+	WeaponDef.CLASS_SMG: 0.35,
+	WeaponDef.CLASS_MACHINE_GUN: 0.4,
+	WeaponDef.CLASS_SNIPER: 0.5,
+}
+## From here on a bot whose gun is empty goes for somebody this close with its
+## melee weapon.
+const MELEE_SKILL := 0.6
+const MELEE_WITHIN := 5.0
+## Better than this it stays away from live grenades and fires. Worse than
+## RECKLESS_SKILL it drifts towards them, at no skill with this share of its
+## walking speed, from this far away.
+const WARY_SKILL := 0.7
+const RECKLESS_SKILL := 0.2
+const RECKLESS_PULL := 0.5
+const RECKLESS_WITHIN := 12.0
+## How far outside the reach of a grenade is far enough.
+const GRENADE_BERTH := 0.5
+## From here on it throws a frag or a smoke grenade itself, in this share of its
+## lives and never more than one.
+const GRENADE_SKILL := 0.75
+const THROW_CHANCE := 0.17
+## It tries this many throws in its head, one a tick, from the lowest to the
+## highest, and takes the best if that ends up near enough.
+const THROW_TRIES := 16
+const THROW_LOW := -0.6
+const THROW_HIGH := 1.3
+const THROW_NEAR := 2.5
+
 
 static func fire_style(def: WeaponDef) -> int:
 	match def.weapon_class:
@@ -129,10 +192,33 @@ static func engage_range(def: WeaponDef) -> float:
 	return minf(SHOTGUN_PATTERN_RADIUS / across, def.range_far)
 
 
+## Whether a bot of that skill carries this gun.
+static func may_carry(def: WeaponDef, with_skill: float) -> bool:
+	return with_skill >= UNLOCKS.get(def.weapon_class, 0.0) or def.id == WeaponDB.primaries[0]
+
+
+## One of `ids` that it may carry.
+func pick_gun(ids: Array[int]) -> int:
+	var open := ids.filter(func(id: int) -> bool: return may_carry(WeaponDB.get_def(id), skill))
+	return open[rng.randi() % open.size()] if not open.is_empty() else ids[0]
+
+
+## The kind of grenade it carries: one it can use, if it can.
+func pick_grenade() -> int:
+	var known := WeaponDB.grenades.filter(func(id: int) -> bool: return skill < GRENADE_SKILL or _can_use(WeaponDB.get_def(id)))
+	return known[rng.randi() % known.size()] if not known.is_empty() else WeaponDB.grenade_id
+
+
+## The frag, which is the first grenade there is, and smoke.
+static func _can_use(def: WeaponDef) -> bool:
+	return def.id == WeaponDB.grenade_id or def.effect == WeaponDef.EFFECT_SMOKE
+
+
 func on_spawn() -> void:
 	_yaw = me.state.yaw
 	_pitch = 0.0
 	_target = null
+	_noticed = null
 	_lost_ticks = 0
 	_has_goal = false
 	_path = PackedVector3Array()
@@ -141,6 +227,12 @@ func on_spawn() -> void:
 	_stuck_count = 0
 	_unstick_until = 0
 	_alert_until = 0
+	_alert_hurt = false
+	_grenade = null
+	_wants_throw = skill >= GRENADE_SKILL and rng.randf() < THROW_CHANCE
+	_throw_had = 0
+	_throw_next = 0
+	_plan = -1
 	_shots_seen = me.state.shots
 	_burst_until = 0
 	_pause_until = 0
@@ -155,14 +247,25 @@ func _aim_afresh() -> void:
 
 
 func on_hurt(from: Vector3, tick: int) -> void:
+	# One surprise is enough: more bullets do not put it off any further.
+	if tick > _alert_until or not _alert_hurt:
+		_alert_from = tick + _reaction()
+	_alert_hurt = true
 	_alert_pos = from
-	_alert_until = tick + 120
+	_alert_until = maxi(tick, _alert_from) + 120
 
 
 func on_heard(from: Vector3, tick: int) -> void:
 	if _target == null and tick > _alert_until:
+		_alert_from = tick + _reaction()
+		_alert_hurt = false
 		_alert_pos = from
-		_alert_until = tick + 90
+		_alert_until = _alert_from + 90
+
+
+## Ticks from something happening to doing anything about it.
+func _reaction() -> int:
+	return int((lerpf(REACTION_EASY, REACTION_HARD, skill) + rng.randf() * REACTION_VARIES) / DT)
 
 
 func think(tick: int) -> InputCmd:
@@ -189,19 +292,27 @@ func think(tick: int) -> InputCmd:
 	if _target != null and not _target.state.alive:
 		_target = null
 		_lost_ticks = 0
+		_has_goal = false # the way it was going starts somewhere else
 	if tick < me.dazzled_until:
 		# Blinded: down, and wait for it to pass.
 		_target = null
+		_noticed = null
 		cmd.buttons = InputCmd.CROUCH
 		cmd.yaw = _yaw
 		cmd.pitch = _pitch
 		cmd.quantize()
 		return cmd
+	if _noticed != null and not _noticed.state.alive:
+		_noticed = null
+	if _noticed != null and tick >= _react_tick:
+		_engage()
 	var in_view := _target != null and _lost_ticks == 0
 	if (tick + me.pid) % (GLANCE_EVERY if in_view else LOOK_EVERY) == 0:
 		_look_around(tick, eye)
 	elif _target != null and (tick + me.pid) % WATCH_EVERY == 0:
 		_keep_track(_sees(_target, eye))
+	if (tick + me.pid) % WATCH_EVERY == 0:
+		_watch_grenades(tick, eye)
 
 	var buttons := 0
 	var move := Vector2.ZERO # x = strafe, y = forward
@@ -213,7 +324,9 @@ func think(tick: int) -> InputCmd:
 		# ---------------------------------------------------------- combat
 		var ts := _target.state
 		var visible := _lost_ticks == 0
-		var aim_at := Hitbox.chest(ts.pos, ts.crouch_t, ts.yaw, ts.lie_tilt) if visible else _last_seen + Vector3(0.0, 1.2, 0.0)
+		var aim_at := _last_seen + Vector3(0.0, 1.2, 0.0)
+		if visible:
+			aim_at = ts.pos + Vector3(0.0, Hitbox.head_y(ts.crouch_t), 0.0) if _at_head and _good_for_heads(def) else Hitbox.chest(ts.pos, ts.crouch_t, ts.yaw, ts.lie_tilt)
 		var dist := eye.distance_to(aim_at)
 		var style := fire_style(def)
 		# Out of a shotgun's range: no shooting, close the distance.
@@ -251,9 +364,20 @@ func think(tick: int) -> InputCmd:
 		var melee := def.is_melee()
 		if melee:
 			prefer = 1.0 # get right in
-		elif st.ammo() == 0 and st.reserve() == 0 and (tick + me.pid) % 20 == 0:
-			# Nothing left for this gun: the other one, then the knife.
-			buttons |= InputCmd.SLOT_B if st.slot == 0 else InputCmd.SLOT_C
+			if dist > MELEE_WITHIN * 1.5 and (tick + me.pid) % 20 == 0:
+				buttons |= _loaded_gun(st)
+			elif dist > def.reach:
+				buttons |= InputCmd.SPRINT
+		elif st.ammo() == 0 and skill >= MELEE_SKILL and visible and dist < MELEE_WITHIN:
+			if (tick + me.pid) % 4 == 0:
+				buttons |= InputCmd.SLOT_C
+		elif st.ammo() == 0 and st.reserve() == 0:
+			# Nothing left for this gun: the other one, or else up to them if it can
+			# do something there.
+			if (tick + me.pid) % 20 == 0:
+				buttons |= _loaded_gun(st)
+			if skill >= MELEE_SKILL and _loaded_gun(st) == 0:
+				prefer = 1.0
 		if dist > prefer * 1.5:
 			move.y = 1.0
 		elif dist < prefer * 0.5:
@@ -272,7 +396,7 @@ func think(tick: int) -> InputCmd:
 			buttons |= InputCmd.CROUCH
 			move.x *= 0.3
 		# A sniper stops dead to take the shot.
-		var settling := style == FIRE_SETTLED and visible and tick >= _react_tick and tick >= _semi_next - SETTLE_TICKS
+		var settling := style == FIRE_SETTLED and visible and tick >= _semi_next - SETTLE_TICKS
 		if settling:
 			move = Vector2.ZERO
 
@@ -297,14 +421,15 @@ func think(tick: int) -> InputCmd:
 				if steady and tick >= _semi_next:
 					_aimed += 1
 				steady = steady and _aimed >= _aim_need
-			# Bots carry grenades like everyone else but never throw them.
 			if melee:
-				if tick >= _react_tick and dist < def.reach + 0.3 and off < def.swing_across():
+				if dist < def.reach + 0.3 and off < def.swing_across():
 					buttons |= InputCmd.FIRE
-			elif not closing and tick >= _react_tick and off < tolerance and steady and st.reload_left <= 0.0:
+			elif not closing and off < tolerance and steady and st.reload_left <= 0.0:
 				if pull_trigger(tick, def, dist):
 					buttons |= InputCmd.FIRE
 					_aim_afresh()
+		_think_of_throwing(tick, st, ts.pos if visible else _last_seen, visible)
+		_stuck_ref = Vector3.INF # where it was before the fight says nothing
 	else:
 		# ---------------------------------------------------------- roam
 		if (not _has_goal or tick >= _repath_tick) and not st.climbing:
@@ -325,7 +450,7 @@ func think(tick: int) -> InputCmd:
 					_slide_until = tick + 40
 			if tick < _slide_until:
 				buttons |= InputCmd.SPRINT | InputCmd.CROUCH
-		if tick < _alert_until:
+		if tick >= _alert_from and tick < _alert_until:
 			# Something shot at us or made noise: turn to look, keep moving.
 			var to_alert := _alert_pos - eye
 			want_yaw = atan2(-to_alert.x, -to_alert.z)
@@ -335,17 +460,9 @@ func think(tick: int) -> InputCmd:
 		# Top up between fights.
 		if st.reload_left <= 0.0 and st.reserve() > 0 and st.ammo() < def.mag_size * 0.45 and (tick + me.pid) % 30 == 0:
 			buttons |= InputCmd.RELOAD
-		# Out of everything for this gun: swap to one that has something, or
-		# failing that the knife.
+		# Out of everything for this gun, or done with the knife.
 		if (tick + me.pid) % 30 == 0 and (def.is_melee() or (st.ammo() == 0 and st.reserve() == 0)):
-			if st.ammo_a + st.reserve_a > 0:
-				if st.slot != 0:
-					buttons |= InputCmd.SLOT_A
-			elif st.ammo_b + st.reserve_b > 0:
-				if st.slot != 1:
-					buttons |= InputCmd.SLOT_B
-			elif st.slot != PlayerState.SLOT_MELEE:
-				buttons |= InputCmd.SLOT_C
+			buttons |= _loaded_gun(st)
 		_check_stuck(tick, st, move)
 
 	if st.climbing:
@@ -357,11 +474,28 @@ func think(tick: int) -> InputCmd:
 		move = Vector2(_unstick_dir, 1.0)
 		if (tick & 15) == 0:
 			buttons |= InputCmd.JUMP
+	if _throw_had > 0:
+		if _throwing(tick, st):
+			# Hands and eyes are on the grenade, and the feet stand still.
+			want_yaw = _yaw_to(_throw_spot - eye)
+			want_pitch = _plan_pitch
+			move = Vector2.ZERO
+			buttons = InputCmd.GRENADE if _hold_pin(st) else 0
 	# In a fire: out of it, before anything else.
 	var away := _out_of_fire(st)
 	if away != Vector2.ZERO:
 		move = away
 		buttons &= ~(InputCmd.CROUCH | InputCmd.AIM)
+	elif not st.climbing:
+		if skill > WARY_SKILL:
+			away = _clear_of_grenade(tick, st)
+			if away != Vector2.ZERO:
+				move = away
+				buttons = (buttons & ~(InputCmd.CROUCH | InputCmd.AIM | InputCmd.FIRE)) | InputCmd.SPRINT
+			else:
+				move = _around_hazards(tick, st, move)
+		elif skill < RECKLESS_SKILL:
+			move = _drift(tick, st, move)
 
 	# Turn like a hand on a mouse: fast when far off, easing in, with a speed cap.
 	var max_step := deg_to_rad(lerpf(160.0, 520.0, skill)) * DT * turn_scale
@@ -380,25 +514,222 @@ func think(tick: int) -> InputCmd:
 	return cmd
 
 
+static func _yaw_to(to: Vector3) -> float:
+	return atan2(-to.x, -to.z)
+
+
+## The key for a gun that still has rounds, or 0 if there is none but the one in
+## hand.
+func _loaded_gun(st: PlayerState) -> int:
+	if st.slot != 0 and st.ammo_a + st.reserve_a > 0:
+		return InputCmd.SLOT_A
+	if st.slot != 1 and st.ammo_b + st.reserve_b > 0:
+		return InputCmd.SLOT_B
+	return 0
+
+
+## Whether this gun is one to aim at the head with. A shell full of shot is for
+## the middle of somebody.
+func _good_for_heads(def: WeaponDef) -> bool:
+	return not def.is_melee() and (def.weapon_class != WeaponDef.CLASS_SHOTGUN or def.is_slug())
+
+
+# ------------------------------------------------------------------ hazards
+
+## Whether this fire burns this bot.
+func _burnt_by(z: Zone) -> bool:
+	return not z.smoke and not z.dud and (z.team != me.team or z.owner == me.pid)
+
+
 ## Which way to step to get out of a fire that burns this bot, or zero.
 func _out_of_fire(st: PlayerState) -> Vector2:
 	if server == null:
 		return Vector2.ZERO
 	for z in server.probe.zones:
-		if z.smoke or z.dud or (z.team == me.team and z.owner != me.pid) or not z.burns(st.pos):
-			continue
-		var out := Vector3(st.pos.x - z.pos.x, 0.0, st.pos.z - z.pos.z)
-		if out.length() < 0.2:
-			out = Vector3(sin(_yaw), 0.0, cos(_yaw))
-		out = out.normalized()
-		# Straight away from the middle, or as near to that as the walls allow.
-		var chest := st.pos + Vector3(0.0, 1.0, 0.0)
-		for turn: float in [0.0, 0.9, -0.9, 1.8, -1.8, PI]:
-			var dir := out.rotated(Vector3.UP, turn)
-			if server.probe.line_clear(chest, chest + dir * 1.2):
-				var here := dir.rotated(Vector3.UP, -_yaw)
-				return Vector2(here.x, -here.z)
+		if _burnt_by(z) and z.burns(st.pos):
+			return _way_from(st, z.pos)
 	return Vector2.ZERO
+
+
+## Which way to step to get away from `middle`: straight, or as near to that as
+## the walls allow. Zero if they do not.
+func _way_from(st: PlayerState, middle: Vector3) -> Vector2:
+	var out := Vector3(st.pos.x - middle.x, 0.0, st.pos.z - middle.z)
+	if out.length() < 0.2:
+		out = Vector3(sin(_yaw), 0.0, cos(_yaw))
+	out = out.normalized()
+	var chest := st.pos + Vector3(0.0, 1.0, 0.0)
+	for turn: float in [0.0, 0.9, -0.9, 1.8, -1.8, PI]:
+		var dir := out.rotated(Vector3.UP, turn)
+		if server.probe.line_clear(chest, chest + dir * 1.2):
+			return _seen_from_here(dir)
+	return Vector2.ZERO
+
+
+## A direction in the world as this bot's (strafe, forward), and back.
+func _seen_from_here(dir: Vector3) -> Vector2:
+	var here := dir.rotated(Vector3.UP, -_yaw)
+	return Vector2(here.x, -here.z)
+
+
+func _in_the_world(move: Vector2) -> Vector3:
+	return Vector3(move.x, 0.0, -move.y).rotated(Vector3.UP, _yaw)
+
+
+## Look out for live grenades that could hurt it: the nearest in view is the one
+## it minds, once it has had time to take that in.
+func _watch_grenades(tick: int, eye: Vector3) -> void:
+	if server == null or (skill <= WARY_SKILL and skill >= RECKLESS_SKILL):
+		return
+	var found: Grenade = null
+	var nearest := RECKLESS_WITHIN
+	for g in server.grenades:
+		var def := WeaponDB.get_def(g.weapon)
+		if g.dud or g.host == me.pid or (g.team == me.team and g.owner != me.pid) or not (def.is_explosive() or def.effect == WeaponDef.EFFECT_FIRE):
+			continue
+		var d := g.pos.distance_to(me.state.pos)
+		if d < nearest and server.probe.line_clear(eye, g.pos + Vector3(0.0, 0.1, 0.0)):
+			nearest = d
+			found = g
+	if found != null and _grenade == null:
+		_grenade_tick = tick + _reaction()
+	_grenade = found
+
+
+## How near to a grenade is too near.
+static func _grenade_reach(g: Grenade) -> float:
+	return WeaponDB.get_def(g.weapon).range_far + GRENADE_BERTH
+
+
+## Which way to run from a live grenade, or zero.
+func _clear_of_grenade(tick: int, st: PlayerState) -> Vector2:
+	if _grenade == null or tick < _grenade_tick or _grenade.pos.distance_to(st.pos) > _grenade_reach(_grenade):
+		return Vector2.ZERO
+	return _way_from(st, _grenade.pos)
+
+
+## `move` without walking into a fire or up to a live grenade: round it if there
+## is a way, or else not at all.
+func _around_hazards(tick: int, st: PlayerState, move: Vector2) -> Vector2:
+	if server == null or move == Vector2.ZERO:
+		return move
+	var minds := _grenade != null and tick >= _grenade_tick
+	if not minds and server.probe.zones.is_empty():
+		return move
+	var way := _in_the_world(move)
+	var length := way.length()
+	way /= length
+	var chest := st.pos + Vector3(0.0, 1.0, 0.0)
+	# Further ahead the faster it goes, so as to stop in time.
+	var ahead := 1.2 + Vector2(st.vel.x, st.vel.z).length() * 0.25
+	for turn: float in [0.0, 0.7, -0.7, 1.5, -1.5]:
+		var dir := way.rotated(Vector3.UP, turn)
+		if minds and _grenade.pos.distance_to(st.pos + dir * 1.2) < minf(_grenade_reach(_grenade), _grenade.pos.distance_to(st.pos)):
+			continue
+		if _burns_on_the_way(st.pos, dir, ahead):
+			continue
+		if turn == 0.0:
+			return move
+		if server.probe.line_clear(chest, chest + dir * 1.2):
+			return _seen_from_here(dir * length)
+	return Vector2.ZERO
+
+
+## Whether there is fire anywhere on the next `length` metres along `dir`.
+func _burns_on_the_way(from: Vector3, dir: Vector3, length: float) -> bool:
+	for z in server.probe.zones:
+		if not _burnt_by(z):
+			continue
+		for i in range(1, ceili(length / 0.6) + 1):
+			if z.burns(from + dir * minf(i * 0.6, length)):
+				return true
+	return false
+
+
+## `move`, a little drawn to the nearest fire or live grenade in view.
+func _drift(tick: int, st: PlayerState, move: Vector2) -> Vector2:
+	if server == null or move == Vector2.ZERO:
+		return move
+	var at := Vector3.INF
+	if _grenade != null and tick >= _grenade_tick:
+		at = _grenade.pos
+	for z in server.probe.zones:
+		if _burnt_by(z) and z.pos.distance_to(st.pos) < minf(RECKLESS_WITHIN, at.distance_to(st.pos)) \
+				and server.probe.line_clear(st.eye_pos(), z.pos + Vector3(0.0, 0.3, 0.0)):
+			at = z.pos
+	if not at.is_finite():
+		return move
+	var to := Vector3(at.x - st.pos.x, 0.0, at.z - st.pos.z)
+	return move + _seen_from_here(to.normalized()) * RECKLESS_PULL * (1.0 - skill / RECKLESS_SKILL)
+
+
+# ------------------------------------------------------------------ throwing
+
+## In a fight, now and then: a frag after an enemy who has just got out of sight,
+## or smoke half-way to one who is in view and far off.
+func _think_of_throwing(tick: int, st: PlayerState, enemy: Vector3, visible: bool) -> void:
+	if not _wants_throw or _throw_had > 0 or tick < _throw_next or server == null:
+		return
+	if st.grenades == 0 or not st.on_floor or st.climbing or st.hands_full() or st.equip_left > 0.0:
+		_plan = -1
+		return
+	var def := WeaponDB.get_def(st.nade)
+	if _plan < 0:
+		var smoke := def.effect == WeaponDef.EFFECT_SMOKE
+		var far := st.pos.distance_to(enemy)
+		if visible != smoke or far < (12.0 if smoke else def.range_far + 2.0) or not _can_use(def):
+			return
+		_throw_spot = st.pos.lerp(enemy, 0.5) if smoke else enemy
+		_plan = 0
+		_plan_off = INF
+	# One throw a tick, thought through to the end.
+	var pitch := lerpf(THROW_LOW, THROW_HIGH, float(_plan) / (THROW_TRIES - 1))
+	var ev := ShotEvent.new()
+	ev.origin = st.eye_pos()
+	ev.dir = DetRng.cone(_yaw_to(_throw_spot - ev.origin), pitch, 0.0, 0)
+	ev.weapon = st.nade
+	ev.fuse = def.fuse_ticks() - ceili((WeaponSim.THROW_TIME - WeaponSim.THROW_RELEASE) / DT)
+	var g := Grenade.thrown(ev, Vector3.ZERO, server.probe, 0, me.pid, me.team)
+	while g.fuse > 0 and not g.resting:
+		g.step(server.probe, DT)
+	var off := g.pos.distance_to(_throw_spot)
+	# Never one that comes back to it.
+	if off < _plan_off and (not def.is_explosive() or g.pos.distance_to(st.pos) > _grenade_reach(g)):
+		_plan_off = off
+		_plan_pitch = pitch
+	_plan += 1
+	if _plan < THROW_TRIES:
+		return
+	_plan = -1
+	_throw_next = tick + 90
+	if _plan_off < THROW_NEAR:
+		_throw_had = st.grenades
+
+
+## Whether the throw is still going on. It is over when the grenade has left the
+## hand, or when nothing has come of it for a while.
+func _throwing(tick: int, st: PlayerState) -> bool:
+	if st.grenades < _throw_had:
+		_wants_throw = false
+		_throw_had = 0
+	elif tick > _throw_next + 90 and not st.throwing():
+		_throw_had = 0
+	return _throw_had > 0
+
+
+## Whether the key for the grenade is down: from the start until the pin is out and
+## the bot looks where it means to throw. It does not wait for ever.
+func _hold_pin(st: PlayerState) -> bool:
+	if st.throw_left > 0.0:
+		return false
+	if st.cook == 0:
+		return true
+	var fuse := WeaponDB.get_def(st.nade).fuse_ticks()
+	var there := absf(angle_difference(_yaw, _yaw_to(_throw_spot - st.eye_pos()))) < 0.03 and absf(_pitch - _plan_pitch) < 0.03
+	return not there and st.cook > fuse / 2
+
+
+# ------------------------------------------------------------------ shooting
 
 
 ## Whether a shot now would be one at the head from a bot not good enough to go
@@ -461,7 +792,7 @@ func _look_around(tick: int, eye: Vector3) -> void:
 		if q != _target and d > 5.0 and fwd.dot(to / d) < FOV_DOT:
 			continue
 		candidates.append(q)
-		scores.append(d * (0.6 if q == _target else 1.0))
+		scores.append(d * (0.6 if q == _target or q == _noticed else 1.0))
 	# Nearest first, so that the first one in view settles it.
 	var best: ServerPlayer = null
 	while best == null and not candidates.is_empty():
@@ -473,16 +804,32 @@ func _look_around(tick: int, eye: Vector3) -> void:
 			best = candidates[nearest]
 		candidates.remove_at(nearest)
 		scores.remove_at(nearest)
-	if best != null and best != _target:
-		_target = best
-		# Looking less often finds people a little later. The delay makes up for it.
-		var delay := lerpf(1.2, 0.2, skill) + rng.randf() * 0.2
-		_react_tick = tick + int(delay / DT) - (LOOK_EVERY - WATCH_EVERY) / 2
-		_burst_until = 0
-		_pause_until = 0
-		_aim_afresh()
+	if best != null and best == _target:
+		_noticed = null
+	elif best != null:
+		if best != _noticed:
+			_noticed = best
+			var expected := _alert_hurt and tick >= _alert_from and tick < _alert_until and best.state.pos.distance_to(_alert_pos) < EXPECTED_WITHIN
+			# Looking less often finds people a little later. The delay makes up for it.
+			_react_tick = tick + (0 if expected else _reaction() - (LOOK_EVERY - WATCH_EVERY) / 2)
+		_noticed_at = best.state.pos
 	if _target != null:
-		_keep_track(best != null)
+		_keep_track(best == _target or _sees(_target, eye))
+
+
+## Turn to whoever it has noticed.
+func _engage() -> void:
+	_target = _noticed
+	_noticed = null
+	_last_seen = _noticed_at
+	_has_last_seen = true
+	_lost_ticks = 0
+	_burst_until = 0
+	_pause_until = 0
+	_plan = -1
+	_at_head = rng.randf() < HEAD_FIGHTS * (skill - HEADSHOT_SKILL) / (1.0 - HEADSHOT_SKILL)
+	_aim_afresh()
+	_keep_track(_sees(_target, me.state.eye_pos()))
 
 
 func _sees(q: ServerPlayer, eye: Vector3) -> bool:
@@ -606,6 +953,8 @@ func _path_remaining(pos: Vector3) -> float:
 
 
 func _check_stuck(tick: int, st: PlayerState, move: Vector2) -> void:
+	if move.length_squared() < 0.01:
+		_stuck_ref = Vector3.INF # it means to stand there
 	if tick < _stuck_check_tick:
 		return
 	var first := _stuck_check_tick == 0 # just spawned, and had no time to get anywhere
@@ -614,7 +963,7 @@ func _check_stuck(tick: int, st: PlayerState, move: Vector2) -> void:
 		return
 	var moved := st.pos.distance_to(_stuck_ref)
 	_stuck_ref = st.pos
-	if move.length_squared() < 0.01 or moved > 0.5:
+	if moved > 0.5:
 		_stuck_count = 0
 		return
 	_stuck_count += 1
