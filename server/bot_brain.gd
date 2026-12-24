@@ -65,11 +65,18 @@ var _path := PackedVector3Array()
 var _path_i := 0
 var _has_goal := false
 var _repath_tick := 0
+var _rest_until := 0 ## standing about until this tick
+var _rest_yaw := 0.0 ## and looking this way
+var _watch_there := false ## it has just lost sight of somebody
 
-var _strafe := 1.0
+var _strafe := 0.0 ## the way it steps in a fight: -1 left, 1 right, 0 not at all
+var _strafe_was := 1.0 ## and the last way it did
 var _strafe_until := 0
 var _crouch_until := 0
-var _slide_until := 0
+var _swap_next := 0 ## not another gun before this tick
+var _chase := PackedVector3Array() ## the way to somebody out of its gun's range
+var _chase_i := 0
+var _chase_until := 0
 var _stuck_ref := Vector3.ZERO
 var _stuck_check_tick := 0
 var _stuck_count := 0
@@ -126,8 +133,32 @@ const HEAD_BERTH := 0.5
 ## aimed pattern has spread to a circle of this radius (metres), about a body
 ## across. A choke tightens the pattern, so it reaches further.
 const SHOTGUN_PATTERN_RADIUS := 0.44
-## Further out than its range by this much, a bot with a shotgun runs.
+## Further out than its gun's range by this much, a bot runs.
 const CLOSING_SPRINT_MARGIN := 3.0
+## It thinks of the way to them afresh this often, in ticks.
+const CHASE_TICKS := 60
+## An SMG or a pistol is held until its bullets do this much of the difference
+## between their most and their least damage.
+const SHORT_GUN_REACH := 0.5
+## A sniper rifle is no use on somebody nearer than this, in metres: the bot takes
+## its other gun, and has the rifle back out once they are this much further away.
+const SNIPER_LEAST := 15.0
+const SNIPER_AGAIN := 6.0
+## No bot changes guns more often than this, in ticks.
+const SWAP_TICKS := 90
+## In a fight a bot steps to one side for between so many ticks, then stands for
+## between so many before it steps again, more often than not the other way.
+const STEP_TICKS := [60, 140]
+const STAND_TICKS := [35, 90]
+const OTHER_WAY := 0.65
+## Where it was going, it stands and looks about for between so many ticks before
+## it goes anywhere else: after a walk, in a place it is there to take or keep,
+## and after a fight.
+const REST_WALK := [40, 110]
+const REST_PLACE := [120, 300]
+const REST_FIGHT := [25, 60]
+## It looks where it can see this far, if there is such a way.
+const LOOK_ABOUT := 14.0
 
 ## Seconds until a bot does anything about somebody it has seen or been hit by,
 ## at no skill and at full skill, and up to REACTION_VARIES more.
@@ -184,13 +215,15 @@ static func fire_style(def: WeaponDef) -> int:
 	return FIRE_RANGE_BURSTS if def.automatic else FIRE_SINGLE
 
 
-## How close the target has to be before a bot fires this weapon. Only a
-## shotgun has a limit. It follows from the pattern, not from which muzzle is
-## fitted: the bare gun 10 m, a duckbill 12 m (the same pellets over three
-## quarters of the area), a half choke 13 m, a full choke 20 m. Birdshot
-## spreads wider and brings it in; a slug has no pattern to wait for. Never past
-## the range at which the shell has nothing left.
+## How close the target has to be before a bot fires this weapon. SMGs, pistols
+## and shotguns have a limit. That of a shotgun follows from the pattern, not
+## from which muzzle is fitted: the bare gun 10 m, a duckbill 12 m (the same
+## pellets over three quarters of the area), a half choke 13 m, a full choke
+## 20 m. Birdshot spreads wider and brings it in; a slug has no pattern to wait
+## for. Never past the range at which the shell has nothing left.
 static func engage_range(def: WeaponDef) -> float:
+	if def.weapon_class == WeaponDef.CLASS_SMG or def.weapon_class == WeaponDef.CLASS_PISTOL:
+		return lerpf(def.range_near, def.range_far, SHORT_GUN_REACH)
 	if def.weapon_class != WeaponDef.CLASS_SHOTGUN:
 		return INF
 	if def.is_slug():
@@ -244,6 +277,12 @@ func on_spawn() -> void:
 	_burst_until = 0
 	_pause_until = 0
 	_semi_next = 0
+	_swap_next = 0
+	_strafe = 0.0
+	_strafe_until = 0
+	_rest_until = 0
+	_chase = PackedVector3Array()
+	_chase_until = 0
 	_aim_afresh()
 
 
@@ -300,11 +339,12 @@ func think(tick: int) -> InputCmd:
 		_target = null
 		_lost_ticks = 0
 		_has_goal = false # the way it was going starts somewhere else
+		_rest(tick, REST_FIGHT)
 	if tick < me.dazzled_until:
 		# Blinded: down, and wait for it to pass.
 		_target = null
 		_noticed = null
-		cmd.buttons = InputCmd.CROUCH
+		cmd.buttons = _without_sliding(st, InputCmd.CROUCH)
 		cmd.yaw = _yaw
 		cmd.pitch = _pitch
 		cmd.quantize()
@@ -336,9 +376,9 @@ func think(tick: int) -> InputCmd:
 			aim_at = ts.pos + Vector3(0.0, Hitbox.head_y(ts.crouch_t), 0.0) if _at_head and _good_for_heads(def) else Hitbox.chest(ts.pos, ts.crouch_t, ts.yaw, ts.lie_tilt)
 		var dist := eye.distance_to(aim_at)
 		var style := fire_style(def)
-		# Out of a shotgun's range: no shooting, close the distance.
+		# Out of the gun's range: no shooting, close the distance.
 		var engage := engage_range(def)
-		var closing := visible and dist > engage
+		var closing := dist > engage
 		if visible:
 			# Lead a moving target and hold over for bullet drop.
 			aim_at += ts.vel * def.flight_time(dist) * lerpf(0.5, 1.0, skill)
@@ -385,20 +425,25 @@ func think(tick: int) -> InputCmd:
 				buttons |= _loaded_gun(st)
 			if skill >= MELEE_SKILL and _loaded_gun(st) == 0:
 				prefer = 1.0
+		elif visible:
+			buttons |= _gun_for(tick, st, dist)
 		if dist > prefer * 1.5:
 			move.y = 1.0
 		elif dist < prefer * 0.5:
 			move.y = -1.0
-		if tick >= _strafe_until:
-			_strafe = -_strafe if rng.randf() < 0.75 else _strafe
-			_strafe_until = tick + rng.randi_range(22, 70)
-			if rng.randf() < 0.15 * skill and dist > 12.0:
-				_crouch_until = tick + rng.randi_range(40, 90)
+		_step_aside(tick, st, dist)
 		move.x = _strafe
 		if closing:
-			move.y = 1.0
+			var way := _way_to(tick, st.pos, ts.pos if visible else _last_seen)
 			if dist > engage + CLOSING_SPRINT_MARGIN:
 				buttons |= InputCmd.SPRINT
+				# It looks where it runs.
+				if way != Vector3.ZERO:
+					want_yaw = _yaw_to(way)
+					want_pitch = 0.0
+				move = Vector2(0.0, 1.0)
+			else:
+				move = Vector2(0.0, 1.0) if way == Vector3.ZERO else _seen_from_here(way)
 		elif tick < _crouch_until:
 			buttons |= InputCmd.CROUCH
 			move.x *= 0.3
@@ -439,9 +484,20 @@ func think(tick: int) -> InputCmd:
 		_stuck_ref = Vector3.INF # where it was before the fight says nothing
 	else:
 		# ---------------------------------------------------------- roam
-		if (not _has_goal or tick >= _repath_tick) and not st.climbing:
+		if _watch_there:
+			_watch_there = false
+			_rest(tick, REST_FIGHT)
+			_rest_yaw = _yaw_to(_last_seen - eye)
+		var resting := tick < _rest_until and st.on_floor and not st.climbing
+		if (not _has_goal or tick >= _repath_tick) and not st.climbing and not resting:
 			_pick_goal(tick)
+		var was_going := _has_goal
 		var wp := _next_waypoint(st.pos)
+		if was_going and not _has_goal and _path_i >= _path.size():
+			_rest(tick, REST_WALK if _place_here() == null else REST_PLACE)
+		if resting:
+			want_yaw = _rest_yaw
+			turn_scale = 0.5
 		if _has_goal:
 			var to_wp := wp - st.pos
 			to_wp.y = 0.0
@@ -453,10 +509,6 @@ func think(tick: int) -> InputCmd:
 			var remaining := _path_remaining(st.pos)
 			if facing < 0.4 and remaining > 9.0 and not _ladder_down(st):
 				buttons |= InputCmd.SPRINT
-				if tick >= _slide_until + 240 and st.sprint_t > 0.95 and rng.randf() < 0.004:
-					_slide_until = tick + 40
-			if tick < _slide_until:
-				buttons |= InputCmd.SPRINT | InputCmd.CROUCH
 		if tick >= _alert_from and tick < _alert_until:
 			# Something shot at us or made noise: turn to look, keep moving.
 			var to_alert := _alert_pos - eye
@@ -467,8 +519,8 @@ func think(tick: int) -> InputCmd:
 		# Top up between fights.
 		if st.reload_left <= 0.0 and st.reserve() > 0 and st.ammo() < def.mag_size * 0.45 and (tick + me.pid) % 30 == 0:
 			buttons |= InputCmd.RELOAD
-		# Out of everything for this gun, or done with the knife.
-		if (tick + me.pid) % 30 == 0 and (def.is_melee() or (st.ammo() == 0 and st.reserve() == 0)):
+		# Out of everything for this gun, or done with the knife or the sidearm.
+		if (tick + me.pid) % 30 == 0 and (def.is_melee() or (st.ammo() == 0 and st.reserve() == 0) or (st.slot == 1 and st.ammo_a + st.reserve_a > 0)):
 			buttons |= _loaded_gun(st)
 		_check_stuck(tick, st, move)
 
@@ -500,7 +552,13 @@ func think(tick: int) -> InputCmd:
 				move = away
 				buttons = (buttons & ~(InputCmd.CROUCH | InputCmd.AIM | InputCmd.FIRE)) | InputCmd.SPRINT
 			else:
-				move = _around_hazards(tick, st, move)
+				var past := _around_hazards(tick, st, move)
+				if past != move:
+					# Held up by that, not stuck: no jumping, least of all into it.
+					_stuck_ref = Vector3.INF
+					_unstick_until = 0
+					buttons &= ~InputCmd.JUMP
+				move = past
 		elif skill < RECKLESS_SKILL:
 			move = _drift(tick, st, move)
 
@@ -514,7 +572,7 @@ func think(tick: int) -> InputCmd:
 		move = move.normalized()
 	cmd.move_x = roundi(move.x * 127.0)
 	cmd.move_y = roundi(move.y * 127.0)
-	cmd.buttons = buttons
+	cmd.buttons = _without_sliding(st, buttons)
 	cmd.yaw = _yaw
 	cmd.pitch = _pitch
 	cmd.quantize()
@@ -533,6 +591,69 @@ func _loaded_gun(st: PlayerState) -> int:
 	if st.slot != 1 and st.ammo_b + st.reserve_b > 0:
 		return InputCmd.SLOT_B
 	return 0
+
+
+## The key for the gun that suits somebody this far away, or 0 if that is the one
+## in hand. It is about sniper rifles: up close anything else is better.
+func _gun_for(tick: int, st: PlayerState, dist: float) -> int:
+	if tick < _swap_next or st.slot > 1 or st.ammo_a + st.reserve_a == 0:
+		return 0
+	if WeaponDB.get_def(st.wpn_a, st.mods_a).weapon_class != WeaponDef.CLASS_SNIPER:
+		return 0
+	var key := 0
+	if st.slot == 0 and dist < SNIPER_LEAST and st.ammo_b + st.reserve_b > 0:
+		key = InputCmd.SLOT_B
+	elif st.slot == 1 and dist > SNIPER_LEAST + SNIPER_AGAIN:
+		key = InputCmd.SLOT_A
+	if key != 0:
+		_swap_next = tick + SWAP_TICKS
+	return key
+
+
+## Ducking at a run is a slide, and bots do not slide: they slow down first.
+static func _without_sliding(st: PlayerState, buttons: int) -> int:
+	if buttons & InputCmd.CROUCH and st.sprint_t > 0.0 and Vector2(st.vel.x, st.vel.z).length() > PlayerMotor.SLIDE_ENTER_SPEED - 0.5:
+		return buttons & ~InputCmd.CROUCH
+	return buttons
+
+
+## In a fight: a few steps to one side, a stop, a few more. Never on into a wall
+## or over an edge.
+func _step_aside(tick: int, st: PlayerState, dist: float) -> void:
+	if tick >= _strafe_until:
+		if _strafe != 0.0:
+			_strafe = 0.0
+			_strafe_until = tick + rng.randi_range(STAND_TICKS[0], STAND_TICKS[1])
+			if rng.randf() < 0.3 * skill and dist > 12.0:
+				_crouch_until = _strafe_until
+		else:
+			_strafe = -_strafe_was if rng.randf() < OTHER_WAY else _strafe_was
+			_strafe_was = _strafe
+			_strafe_until = tick + rng.randi_range(STEP_TICKS[0], STEP_TICKS[1])
+	if _strafe != 0.0 and server != null and (tick + me.pid) % WATCH_EVERY == 0 and st.on_floor:
+		var chest := st.pos + Vector3(0.0, 1.0, 0.0)
+		var there := chest + _in_the_world(Vector2(_strafe, 0.0)) * 1.2
+		if not server.probe.line_clear(chest, there) or server.probe.line_clear(there, there + Vector3.DOWN * 2.2):
+			_strafe = 0.0
+			_strafe_until = tick + rng.randi_range(STAND_TICKS[0], STAND_TICKS[1])
+
+
+## The direction to walk in from `pos` to get to `goal`, or zero if there is no
+## way there or no map to ask.
+func _way_to(tick: int, pos: Vector3, goal: Vector3) -> Vector3:
+	if server == null or server.map == null:
+		return Vector3.ZERO
+	if tick >= _chase_until:
+		_chase_until = tick + CHASE_TICKS
+		_chase = server.map.find_path(pos, server.map.closest_nav_point(goal))
+		_chase_i = 1
+	while _chase_i < _chase.size():
+		var to := _chase[_chase_i] - pos
+		to.y = 0.0
+		if to.length() > 0.75:
+			return to.normalized()
+		_chase_i += 1
+	return Vector3.ZERO
 
 
 ## Whether this gun is one to aim at the head with. A shell full of shot is for
@@ -834,6 +955,9 @@ func _engage() -> void:
 	_burst_until = 0
 	_pause_until = 0
 	_plan = -1
+	_strafe = 0.0
+	_strafe_until = 0
+	_chase_until = 0
 	_at_head = rng.randf() < HEAD_FIGHTS * (skill - HEADSHOT_SKILL) / (1.0 - HEADSHOT_SKILL)
 	_aim_afresh()
 	_keep_track(_sees(_target, me.state.eye_pos()))
@@ -855,6 +979,7 @@ func _keep_track(seen: bool) -> void:
 		_target = null
 		_lost_ticks = 0
 		_has_goal = false # go and look where we last saw them
+		_watch_there = true
 
 
 func _pick_goal(tick: int) -> void:
@@ -888,6 +1013,29 @@ func _pick_goal(tick: int) -> void:
 	_path_i = 1
 	_has_goal = _path.size() >= 2
 	_repath_tick = tick + (30 if not _has_goal else TRIP_TICKS if trip else rng.randi_range(240, 420))
+
+
+## Stand here for a bit, and look the way one can see furthest of a few.
+func _rest(tick: int, between: Array) -> void:
+	_rest_until = tick + rng.randi_range(between[0], between[1])
+	_rest_yaw = _yaw
+	if server == null or server.probe == null:
+		return
+	var eye := me.state.eye_pos()
+	for i in 4:
+		var yaw := _yaw + rng.randf_range(-2.2, 2.2)
+		if server.probe.line_clear(eye, eye + Vector3(-sin(yaw), 0.0, -cos(yaw)) * LOOK_ABOUT):
+			_rest_yaw = yaw
+			return
+
+
+## The point or hill it stands in, or null.
+func _place_here() -> Objective:
+	if server != null:
+		for o in server.objectives:
+			if o.has(me.state.pos):
+				return o
+	return null
 
 
 ## Which point to go for, or the hill, or null for something else to do. It

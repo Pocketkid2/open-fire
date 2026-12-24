@@ -58,6 +58,7 @@ func _run() -> void:
 	_test_tracers()
 	_test_bot_trigger()
 	_test_bot_shotgun_range()
+	_test_bot_ranges()
 	_test_bot_looking()
 	_test_bot_routes()
 	_test_bot_skills()
@@ -5686,6 +5687,67 @@ func _test_bot_shotgun_range() -> void:
 	check(slugs[0] > 0 and slugs[1] == 0 and slugs[2] > 100, "with slugs it shoots from 40 m, sights up, without running in (%d pulls)" % slugs[0])
 	var point_blank: Array = face_off.call("", 4.0)
 	check(point_blank[0] > 0 and point_blank[2] == 0, "up close it fires from the hip")
+
+
+## Bots use a gun at the range it is for, and do not dance about in a fight.
+func _test_bot_ranges() -> void:
+	print("bot ranges")
+	# A bot with `gun` in hand facing somebody `dist` metres off for `ticks`.
+	var face_off := func(gun: String, dist: float, ticks: int, slot := 0) -> Dictionary:
+		var bot := ServerPlayer.new()
+		bot.pid = 1
+		PlayerSim.spawn(bot.state, Vector3.ZERO, 0.0, WeaponDB.find(gun), WeaponDB.find("Pocket Nine"))
+		bot.state.slot = slot
+		bot.state.equip_left = 0.0
+		var foe := ServerPlayer.new()
+		foe.pid = 2
+		foe.team = 1
+		PlayerSim.spawn(foe.state, Vector3(0.0, 0.0, -dist), PI, WeaponDB.primaries[0], WeaponDB.sidearms[0])
+		var brain := BotBrain.new()
+		brain.me = bot
+		brain.skill = 1.0
+		brain.rng.seed = 5
+		brain.on_spawn()
+		brain._target = foe
+		var out := {fired = 0, ran = 0, to_a = 0, to_b = 0, sides = []}
+		for i in ticks:
+			var cmd := brain.think(i * BotBrain.WATCH_EVERY)
+			out.fired += int(cmd.buttons & InputCmd.FIRE != 0)
+			out.ran += int(cmd.buttons & InputCmd.SPRINT != 0)
+			out.to_a += int(cmd.buttons & InputCmd.SLOT_A != 0)
+			out.to_b += int(cmd.buttons & InputCmd.SLOT_B != 0)
+			out.sides.append(signi(cmd.move_x))
+		return out
+	var smg_from := BotBrain.engage_range(WeaponDB.get_def(WeaponDB.find("Wasp SMG")))
+	check(smg_from > 20.0 and smg_from < 32.0, "a bot fires an SMG from %.0f m in" % smg_from)
+	var close: Dictionary = face_off.call("Wasp SMG", smg_from - 3.0, 180)
+	var far: Dictionary = face_off.call("Wasp SMG", 50.0, 180)
+	check(close.fired > 0 and close.ran == 0 and far.fired == 0 and far.ran == 180, "and runs in from further off without a shot")
+	close = face_off.call("Goshawk Bolt Rifle", 8.0, 60)
+	far = face_off.call("Goshawk Bolt Rifle", 40.0, 60)
+	check(close.to_b > 0 and close.to_a == 0 and far.to_b == 0, "with somebody 8 m away it puts a sniper rifle away for its sidearm")
+	close = face_off.call("Goshawk Bolt Rifle", BotBrain.SNIPER_LEAST + 2.0, 60, 1)
+	far = face_off.call("Goshawk Bolt Rifle", 40.0, 60, 1)
+	check(close.to_a == 0 and far.to_a > 0 and far.to_b == 0, "and has it back out for somebody far off, not at once")
+	check(face_off.call("Kestrel Carbine", 5.0, 60).to_b == 0, "other guns stay in its hands")
+	# How soon does it step the other way? Its clock runs WATCH_EVERY times too fast here.
+	var sides: Array = face_off.call("Kestrel Carbine", 20.0, 3000).sides
+	var soonest := 1 << 30
+	var changes := 0
+	var last := 0
+	var last_at := 0
+	for i in sides.size():
+		if sides[i] != 0:
+			if last != 0 and sides[i] != last:
+				changes += 1
+				soonest = mini(soonest, i - last_at)
+			last = sides[i]
+			last_at = i
+	check(changes > 10 and soonest * BotBrain.WATCH_EVERY >= BotBrain.STAND_TICKS[0] - BotBrain.WATCH_EVERY, "in a fight it steps to and fro without hurry: %.1f changes a minute, a stop of %.1f s or more between" % [changes / (3000.0 * BotBrain.WATCH_EVERY / 3600.0), soonest * BotBrain.WATCH_EVERY * DT])
+	var running := PlayerState.new()
+	running.sprint_t = 1.0
+	running.vel = Vector3(0.0, 0.0, -7.0)
+	check(BotBrain._without_sliding(running, InputCmd.CROUCH | InputCmd.FIRE) == InputCmd.FIRE and BotBrain._without_sliding(PlayerState.new(), InputCmd.CROUCH) == InputCmd.CROUCH, "it never ducks at a run, which would be a slide")
 
 
 ## Bots do not look for an enemy on every tick, and still see everybody.
