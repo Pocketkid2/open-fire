@@ -39,6 +39,7 @@ const BLAST_NEAR := 25.0
 const BLAST_FAR := 65.0
 ## Breaking glass and blasts carry further than anything else.
 const LONG_MAX_DISTANCE := 260.0
+const HUSH_SECONDS := 0.16
 ## Kills one after another climb a chord: how many semitones up the first, the
 ## second and so on are played. Two with one bullet ring together in tune.
 const KILL_STEPS: Array[int] = [0, 4, 7, 12]
@@ -50,6 +51,7 @@ var _pool2d: Array[AudioStreamPlayer] = []
 var _pool3d: Array[AudioStreamPlayer3D] = []
 var _pool_long: Array[AudioStreamPlayer3D] = []
 var _loops: Array[AudioStreamPlayer3D] = []
+var _last_take := {} # name -> which take was played last
 var _i2 := 0
 var _i3 := 0
 var _i_long := 0
@@ -105,15 +107,26 @@ func _exit_tree() -> void:
 		p.stop()
 
 
-func play(sound: String, volume_db := 0.0, pitch := 1.0) -> void:
+## Returns the voice it is played on, for hush(), or null.
+func play(sound: String, volume_db := 0.0, pitch := 1.0) -> AudioStreamPlayer:
 	if not _enabled or not _streams.has(sound):
-		return
+		return null
 	var p := _pool2d[_i2]
 	_i2 = (_i2 + 1) % VOICES_2D
 	p.stream = _take(sound)
 	p.volume_db = volume_db
 	p.pitch_scale = pitch
 	p.play()
+	return p
+
+
+## Lets a sound from play() fade out, if that voice is still busy with it.
+func hush(voice: AudioStreamPlayer, sound: String) -> void:
+	if voice == null or not voice.playing or not _streams[sound].has(voice.stream):
+		return
+	var fade := voice.create_tween()
+	fade.tween_property(voice, "volume_db", voice.volume_db - 40.0, HUSH_SECONDS)
+	fade.tween_callback(voice.stop)
 
 
 func play_at(sound: String, pos: Vector3, volume_db := 0.0, pitch := 1.0) -> void:
@@ -191,9 +204,14 @@ func play_shot_at(def: WeaponDef, pos: Vector3, volume_db: float, pitch: float) 
 	play_at(shot_name(def), pos, volume_db + shot_gain(def), pitch)
 
 
+## Any take but the one before: the same footstep twice running gives it away.
 func _take(sound: String) -> AudioStream:
 	var takes: Array = _streams[sound]
-	return takes[_rng.randi() % takes.size()]
+	var n := takes.size()
+	var last: int = _last_take.get(sound, -1)
+	var i := _rng.randi() % n if last < 0 or n < 2 else (last + 1 + _rng.randi() % (n - 1)) % n
+	_last_take[sound] = i
+	return takes[i]
 
 
 ## The sound of `def` firing, as it is fitted out.
@@ -234,8 +252,8 @@ func handling_pitch(def: WeaponDef) -> float:
 	return clampf(0.9 + 0.1 * def.sound_pitch, 0.96, 1.04)
 
 
-func step_name() -> String:
-	return "step"
+func step_name(running: bool) -> String:
+	return "run" if running else "step"
 
 
 ## Every sound name and its takes, for tools.
@@ -346,6 +364,8 @@ func _build() -> void:
 		_streams["step"] = []
 		for i in 4:
 			_streams["step"].append(_thud(0.075, 95.0 + i * 12.0, 0.5, 1700.0 + i * 250.0, 0.55))
+	if not _streams.has("run"):
+		_streams["run"] = _streams["step"]
 	_synth("land", func() -> AudioStream: return _thud(0.16, 62.0, 1.0, 900.0, 0.5))
 	_synth("hurt", func() -> AudioStream: return _thud(0.17, 105.0, 1.0, 500.0, 0.35))
 	_synth("impact", func() -> AudioStream: return _thud(0.045, 300.0, 0.2, 5200.0, 0.9))

@@ -38,6 +38,7 @@ func _run() -> void:
 	_test_plain_guns()
 	_test_view_bob()
 	_test_long_sounds()
+	_test_footsteps()
 	_test_gun_sounds()
 	_test_shotguns()
 	_test_ballistics()
@@ -4461,6 +4462,44 @@ func _test_long_sounds() -> void:
 		kills_ok = kills_ok and stream != null and stream.get_length() < 1.0
 	check(kills_ok, "a kill and a kill to the head each have their own short sound")
 	check(Sfx.kill_pitch(0) == 1.0 and Sfx.kill_pitch(1) > 1.0 and Sfx.kill_pitch(2) > Sfx.kill_pitch(1) and Sfx.kill_pitch(3) == 2.0 and Sfx.kill_pitch(9) == 2.0, "quick kills in a row climb to an octave and stay there")
+
+
+## Boots on a solid floor: a knock with weight to it that is over at once. What
+## swells up afterwards, or is mostly hiss, is somebody walking on sand.
+func _test_footsteps() -> void:
+	print("footsteps")
+	var soft: PackedStringArray = []
+	for want: Array in [["step", 8, 0.14], ["run", 8, 0.1], ["land", 3, 0.2]]:
+		for i in int(want[1]):
+			var name := "%s_%d" % [want[0], i + 1]
+			var stream := AudioStreamWAV.load_from_file("%s/%s.wav" % [Sfx.AUDIO_DIR, name])
+			var knock := int(stream.mix_rate * float(want[2]))
+			var all := 0.0
+			var early := 0.0
+			var hiss := 0.0
+			var before := 0.0
+			for k in stream.data.size() / 2:
+				var x := stream.data.decode_s16(k * 2) / 32768.0
+				all += x * x
+				early += x * x if k < knock else 0.0
+				hiss += (x - before) * (x - before)
+				before = x
+			if early < all * 0.85 or hiss > all * 0.03:
+				soft.append("%s %.2f %.3f" % [name, early / all, hiss / all])
+	check(soft.is_empty(), "every step is a knock and not a hiss %s" % [soft])
+	var sfx := Sfx.new()
+	sfx._load_files()
+	var again := 0
+	var last: AudioStream = null
+	var heard := {}
+	for i in 200:
+		var take := sfx._take(sfx.step_name(true))
+		again += 1 if take == last else 0
+		heard[take] = true
+		last = take
+	check(again == 0 and heard.size() == 8, "no two steps running are the same recording, and all of them are heard")
+	check(sfx._streams["slide"].size() == 3 and sfx.step_name(true) != sfx.step_name(false), "sliding is recorded too, and running does not sound like walking")
+	sfx.free()
 
 
 ## Every gun has recordings of its own, played as they were made.

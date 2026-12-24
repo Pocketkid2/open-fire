@@ -37,6 +37,9 @@ const STEP_LENGTH := 2.3
 ## The same crawling.
 const CRAWL_LENGTH := 0.8
 const CLIMB_LENGTH := 0.9 ## three rungs
+## How loud somebody else's boots are, and yours: running, and the rest of the time.
+const STEPS_HEARD: Array[float] = [-3.0, -6.5]
+const OWN_STEPS: Array[float] = [-6.0, -9.0]
 ## How much of a gun's kick is left lying down.
 const PRONE_KICK := 0.7
 ## Ticks to keep asking for room to lie down in before giving up.
@@ -197,6 +200,7 @@ var _ping_timer := 0.0
 ## and the view is at its lowest, half-way through each.
 var steps := 0.0
 var prev_steps := 0.0
+var _slide_voice: AudioStreamPlayer
 var _no_room := 0
 var _closed := false
 var _auto_told := false ## what the server thinks of auto_respawn()
@@ -349,7 +353,12 @@ func _process(delta: float) -> void:
 				if p.flags & PlayerState.F_CLIMBING != 0:
 					sfx.play_at("rung", p.pos, -7.0, randf_range(0.9, 1.1))
 				elif p.flags & PlayerState.F_CROUCHED == 0:
-					sfx.play_at(sfx.step_name(), p.pos, -4.0, randf_range(0.9, 1.1))
+					var running := p.flags & PlayerState.F_SPRINTING != 0
+					sfx.play_at(sfx.step_name(running), p.pos, STEPS_HEARD[0 if running else 1], randf_range(0.93, 1.07))
+			var sliding := p.alive and p.flags & PlayerState.F_SLIDING != 0
+			if sliding and not p.was_sliding:
+				sfx.play_at("slide", p.pos, -5.0, randf_range(0.94, 1.06))
+			p.was_sliding = sliding
 		else:
 			p.model.visible = false
 
@@ -699,11 +708,13 @@ func _after_tick(cmd: InputCmd) -> void:
 		var speed := maxf(-prev.vel.y, 0.0)
 		if speed > 2.0 or prev.vaulting:
 			if speed > HEARD_LANDING:
-				sfx.play("land", minf(-20.0 + speed * 1.4, -4.0))
+				sfx.play("land", minf(-25.0 + speed * 1.4, -9.0), randf_range(0.95, 1.05))
 			if view:
 				view.on_land(speed)
 	if st.sliding and not prev.sliding:
-		sfx.play("slide", -18.0)
+		_slide_voice = sfx.play("slide", -9.0, randf_range(0.94, 1.06))
+	elif prev.sliding and not st.sliding:
+		sfx.hush(_slide_voice, "slide")
 	if st.vaulting and st.mantle_left > 0.0 and prev.mantle_left <= 0.0:
 		stat_vaults += 1
 	if st.slot != prev.slot:
@@ -730,7 +741,8 @@ func _after_tick(cmd: InputCmd) -> void:
 	if st.on_floor and not st.sliding:
 		steps += Vector2(st.pos.x - prev.pos.x, st.pos.z - prev.pos.z).length() / (CRAWL_LENGTH if st.prone else STEP_LENGTH)
 		if roundf(steps) > roundf(prev_steps):
-			sfx.play(sfx.step_name(), -20.0 if st.prone else (-14.0 if st.crouched else -6.0), randf_range(0.92, 1.08))
+			var running := st.sprint_t > 0.5
+			sfx.play(sfx.step_name(running), -20.0 if st.prone else (-16.0 if st.crouched else OWN_STEPS[0 if running else 1]), randf_range(0.94, 1.06))
 	elif st.climbing:
 		steps += absf(st.pos.y - prev.pos.y) / CLIMB_LENGTH
 		if roundf(steps) > roundf(prev_steps):

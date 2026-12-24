@@ -68,6 +68,7 @@ var flags := 0
 var alive := false
 var spawn_count := -1
 var step_distance := 0.0
+var was_sliding := false
 ## Set when the server announces this player's death. Death notices are
 ## reliable and arrive ahead of the interpolated snapshots, so this lets the
 ## body drop the moment the kill is confirmed instead of 100 ms later.
