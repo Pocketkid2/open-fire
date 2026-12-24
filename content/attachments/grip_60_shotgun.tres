@@ -7,7 +7,7 @@
 script = ExtResource("1")
 display_name = "Underbarrel Shotgun"
 slot = 2
-summary = "Four single shells, but only three magazines. X switches."
+summary = "Four single shells, but fewer spare rounds. X switches."
 classes = 5
 gun = ExtResource("2")
 ads_time = 1.08

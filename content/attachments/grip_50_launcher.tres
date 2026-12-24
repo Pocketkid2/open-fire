@@ -7,7 +7,7 @@
 script = ExtResource("1")
 display_name = "Grenade Launcher"
 slot = 2
-summary = "Two impact grenades, but only three magazines. X switches."
+summary = "Two impact grenades, but fewer spare rounds. X switches."
 classes = 5
 gun = ExtResource("2")
 ads_time = 1.08
