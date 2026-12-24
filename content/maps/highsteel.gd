@@ -99,18 +99,16 @@ func build() -> void:
 	hotspot(Vector3(-21, BASEMENT, -5)) # the pit
 	hotspot(Vector3(-24, 0, 22)) # the yard
 
-	point_spot(Vector3(-34, 0, 4)) # before the pit
-	point_spot(Vector3(-28, 0, 28)) # the yard
-	point_spot(Vector3(-24, 0, -20)) # the other side of it
-	point_spot(Vector3(-20, BASEMENT, -6)) # the pit
-	point_spot(Vector3(-14, 0, 32)) # by the crane
-	point_spot(Vector3(-16, 0, -28))
 	point_spot(Vector3(-2, 0, 24)) # along the tower
+	point_spot(Vector3(-6, 0, -30)) # by the crane
+	point_spot(Vector3(0, 0, 36)) # the yard
+	point_spot(Vector3(-9, 0, 14)) # the corner of the tower
 	point_spot(Vector3(0, 0, 8)) # its ground floor
 	point_spot(Vector3(0, 4, 8)) # first floor
 	point_spot(Vector3(-4, 12, 6)) # upper half floor
 	point_spot(Vector3(-8, TOP, 2)) # top deck
 	point_spot(Vector3(0, BASEMENT, 6))
+	point_spot(Vector3(-9, BASEMENT, 0))
 	hill_spot(Vector3(0, 0, 4))
 	hill_spot(Vector3(0, BASEMENT, 4))
 	hill_spot(Vector3(0, 4, 4))

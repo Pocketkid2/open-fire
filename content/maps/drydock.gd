@@ -102,17 +102,15 @@ func build() -> void:
 	hotspot(Vector3(-28, SALOON, 34)) # upstairs in the plate shop
 	hotspot(Vector3(-30, 0, -28)) # the yard
 
-	point_spot(Vector3(-40, 0, -26)) # the yard
-	point_spot(Vector3(-22, 0.35, -34)) # beside the section of the next ship
-	point_spot(Vector3(-44, 0, 28)) # the plate shop
-	point_spot(Vector3(-24, SALOON, 30)) # upstairs in it
-	point_spot(Vector3(-26, 0, 20)) # the quay
-	point_spot(Vector3(-26, SALOON, 0)) # the saloon
-	point_spot(Vector3(-24, 0, 0)) # the car deck
-	point_spot(Vector3(-38, DOCK, -2)) # the floor of the dock, off the bow
 	point_spot(Vector3(0, 0, 28)) # under the crane
+	point_spot(Vector3(-4, 0, -36)) # between it and the sheds
+	point_spot(Vector3(-12, 0, 20)) # the quay
+	point_spot(Vector3(-13, 0, 34))
 	point_spot(Vector3(0, SUN, 2)) # sun deck
+	point_spot(Vector3(-13, SALOON, 3)) # the saloon
+	point_spot(Vector3(-13, 0, 4)) # the car deck
 	point_spot(Vector3(-6, DOCK, 2)) # under the hull
+	point_spot(Vector3(-12, DOCK, -8)) # beside it
 	hill_spot(Vector3(0, 0, 4))
 	hill_spot(Vector3(0, SUN, 2))
 	hill_spot(Vector3(0, DOCK, 0))

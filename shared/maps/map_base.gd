@@ -81,6 +81,12 @@ func lookout_of(team: int) -> Array:
 
 # ------------------------------------------------------------------ places to take
 
+## A point or a hill is at least this far from every place where either team comes
+## in, in metres and leaving height aside ...
+const BASE_CLEAR := 100.0
+## ... or, where the map is too small for that, this share of the way from a base
+## to the middle.
+const BASE_SHARE := 0.8
 ## Points are at least this far apart, in metres and leaving height aside.
 const POINTS_APART := 18.0
 ## Within this share of the way from the middle of the map to a base, a place is
@@ -91,6 +97,26 @@ const MIDDLE := 0.16
 const LEAN := 0.22
 
 var _draws: Array[PackedInt32Array] = []
+
+
+## How far from both teams' spawns a place to take has to be on this map.
+func base_clearance() -> float:
+	var ends := PackedVector2Array()
+	for end in 2:
+		var sum := Vector2.ZERO
+		for sp: Array in spawns[end]:
+			sum += Vector2(sp[0].x, sp[0].z)
+		ends.append(sum / spawns[end].size())
+	return minf(BASE_CLEAR, ends[0].distance_to(ends[1]) * 0.5 * BASE_SHARE)
+
+
+## How far it is from a place to the nearest spawn of either team.
+func base_distance(pos: Vector3) -> float:
+	var nearest := INF
+	for end in 2:
+		for sp: Array in spawns[end]:
+			nearest = minf(nearest, Vector2(pos.x - sp[0].x, pos.z - sp[0].z).length())
+	return nearest
 
 
 ## Every choice of three places for points A, B and C that is fair to both ends,

@@ -74,14 +74,14 @@ func build() -> void:
 	hotspot(Vector3(-30.0, 0.0, 0.0)) # nave
 	hotspot(Vector3(-26.0, 0.0, 23.0)) # cloister garth
 
-	point_spot(Vector3(-22.0, 0.0, 27.0)) # cloister garth
-	point_spot(Vector3(-24.0, 0.0, -30.0)) # chapter house
-	point_spot(Vector3(-16.0, 0.0, 12.0)) # aisle
-	point_spot(Vector3(-24.0, 0.0, -12.0)) # the other aisle
-	point_spot(Vector3(-5.5, LANTERN, 3.0)) # tower room
-	point_spot(Vector3(0.0, 0.6, 3.0)) # choir
 	point_spot(Vector3(0.0, 0.0, -26.0)) # transept
+	point_spot(Vector3(-6.0, 0.0, 34.0)) # its far end
+	point_spot(Vector3(-6.0, 0.0, -16.0)) # aisle
+	point_spot(Vector3(-8.0, 0.0, 10.0)) # the other aisle
+	point_spot(Vector3(0.0, 0.6, 3.0)) # choir
+	point_spot(Vector3(-5.5, LANTERN, 3.0)) # tower room
 	point_spot(Vector3(0.0, CRYPT, 8.0)) # crypt
+	point_spot(Vector3(-8.0, CRYPT, 0.0))
 	hill_spot(Vector3(0.0, 0.6, 3.0))
 	hill_spot(Vector3(0.0, CRYPT, 3.6))
 	hill_spot(Vector3(0.0, LANTERN, 4.8))

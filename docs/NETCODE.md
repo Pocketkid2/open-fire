@@ -240,8 +240,8 @@ field since they joined.
 ### Points and the hill
 
 Which of the map's places are fought over is drawn by the server at the start of
-a round (`MapBase.point_draws`, `hill_spots`) and sent as numbers in the map's
-own lists, with the mode and the score that ends the round (`S_ROUND`, and the
+a round (`MapBase.point_draws`, `hill_spots`; none of them is within
+`MapBase.base_clearance` of a spawn) and sent as numbers in the map's own lists, with the mode and the score that ends the round (`S_ROUND`, and the
 welcome). From then on only the server steps them (`Objective.step`, once a tick
 after everybody has moved); every snapshot carries two bytes for each: who has
 it, how many of each team are inside, and how far it is on its way. Clients draw
@@ -276,7 +276,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.45.0-3fa91c07`: the project version followed by a fingerprint of every
+`0.46.0-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu, and the

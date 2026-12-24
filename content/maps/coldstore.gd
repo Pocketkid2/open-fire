@@ -122,16 +122,16 @@ func build() -> void:
 	_hotspot_pair(Vector3(-37.2, 0, -14))   # south racking aisle
 
 	twin = MIRRORED
-	point_spot(Vector3(-30, 0, -30))        # workshop
-	point_spot(Vector3(-30, 0, 26))         # cold rooms
-	point_spot(Vector3(-30, 0, 0))          # between the racks
-	point_spot(Vector3(-18, 0, -8))         # container yard
-	point_spot(Vector3(-16, 0, 8))          # by the conveyors
 	point_spot(Vector3(0, 0, 2))            # under the catwalk
-	point_spot(Vector3(0, 0, -32))          # break room
-	point_spot(Vector3(0, 0, 26))           # freezer
-	point_spot(Vector3(0, DECK_Y, 32))      # cold-room mezzanine
 	point_spot(Vector3(0, DECK_Y, 2))       # catwalk platform
+	point_spot(Vector3(0, TUNNEL_Y, 2))     # under both
+	point_spot(Vector3(-12, 0, 4))          # by the conveyors
+	point_spot(Vector3(-8, 0, -14))         # container yard
+	point_spot(Vector3(0, 0, -32))          # break room
+	point_spot(Vector3(-8, DECK_Y, -36))    # the floor above it
+	point_spot(Vector3(0, 0, 26))           # freezer
+	point_spot(Vector3(-10, 0, 26))         # cold rooms
+	point_spot(Vector3(0, DECK_Y, 32))      # cold-room mezzanine
 	twin = ALONE
 	hill_spot(Vector3(0, 0, 2))
 	hill_spot(Vector3(0, DECK_Y, 2))

@@ -6187,6 +6187,12 @@ func _check_places(map_name: String, map: MapBase) -> void:
 					way[end] += path[j - 1].distance_to(path[j])
 			if not hill:
 				ways.append(way)
+	# Range is for practice: the targets come in all over it.
+	if map_name != "range":
+		var near := INF
+		for p in map.point_spots + map.hill_spots:
+			near = minf(near, map.base_distance(p))
+		check(near >= map.base_clearance(), "%s: no place to take within %.0f m of a spawn (nearest %.1f m)" % [map_name, map.base_clearance(), near])
 	check(bad.is_empty(), "%s: %d places for points and %d for the hill, all on open floor%s" % [map_name, map.point_spots.size(), map.hill_spots.size(), "" if bad.is_empty() else " (%s)" % ", ".join(bad)])
 	var worst := 0.0
 	var used := {}

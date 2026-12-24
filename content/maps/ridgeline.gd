@@ -96,13 +96,14 @@ func build() -> void:
 	_hot(Vector3(-58, 0.6, 17)) # road bridge
 	_hot(Vector3(-58, 0, -45)) # the road between the walled fields
 	_hot(Vector3(-6, 0, -81)) # inside the barn
-	point_spot(Vector3(-28, 0, 72)) # the street
-	point_spot(Vector3(-56, 0, 64)) # its far end
-	point_spot(Vector3(-36, 0, 48)) # behind the houses
-	point_spot(Vector3(-56, 0, -44)) # the road between the walled fields
-	point_spot(Vector3(-24, 0, -64)) # the farm road
-	point_spot(Vector3(-60, 0, 0)) # by the river
-	point_spot(Vector3(-24, T1, -16)) # the first terrace
+	point_spot(Vector3(-26, 0, 74)) # the street
+	point_spot(Vector3(-14, 0, 84)) # behind it
+	point_spot(Vector3(-18, 0, 54)) # below the terraces
+	point_spot(Vector3(-23, 0, -64)) # the farm road
+	point_spot(Vector3(-16, 0, -82)) # the farmyard
+	point_spot(Vector3(-18, RIVER, 0)) # in the river
+	point_spot(Vector3(-23, T1, -16)) # the first terrace
+	point_spot(Vector3(-23, T1, 34))
 
 
 # ------------------------------------------------------------------ helpers
