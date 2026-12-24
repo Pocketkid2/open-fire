@@ -7,7 +7,8 @@ extends SceneTree
 ## --guns shows every weapon bare and fitted out, --held shows them in hand,
 ## --reloads shows each kind of reload in twelve steps. For --guns and --reloads,
 ## --gun=<name> picks one gun, and --reloads takes --attach="<name>, <name>" too,
-## --moments=0.2,0.5 to pick them and --loaded for a gun that was not empty.
+## --moments=0.2,0.5 to pick them, --loaded for a gun that was not empty and
+## --under for what is fitted under it.
 ## --glass shows a window on every map that has them, whole and breaking,
 ## --ragdoll is a time-lapse of figures falling and their guns landing.
 
@@ -264,6 +265,7 @@ func _weapon_pose(weapon: int, mods: int, opts: Dictionary) -> void:
 			mods if primary else 0, mods if sidearm else 0)
 	if not primary:
 		st.slot = 1 if sidearm else PlayerState.SLOT_MELEE
+	st.under = opts.get("under", false)
 	st.throw_left = opts.get("throw", 0.0)
 	if opts.has("stab"):
 		st.stab_left = WeaponDB.get_def(st.melee).quick * (1.0 - float(opts["stab"]))
@@ -323,7 +325,7 @@ func _reload_sheet() -> void:
 		if CmdArgs.has("moments"):
 			moments = CmdArgs.get_string("moments", "").split_floats(",")
 		for p in moments:
-			await _weapon_pose(id, mods, {"reload": p, "empty": not CmdArgs.has("loaded")})
+			await _weapon_pose(id, mods, {"reload": p, "empty": not CmdArgs.has("loaded"), "under": CmdArgs.has("under")})
 
 
 ## Every weapon close up: both sides bare, then two ways of fitting it out.
@@ -361,10 +363,12 @@ func _gun_sheet() -> void:
 		var holder := Node3D.new()
 		root.add_child(holder)
 		var def := WeaponDB.get_def(id)
-		if not CmdArgs.get_string("gun", def.display_name) in def.display_name:
+		if def.slot_type == WeaponDef.SLOT_UNDER or not CmdArgs.get_string("gun", def.display_name) in def.display_name:
 			holder.free()
 			continue
 		var two := [fits[(id + 1) % 4], fits[(id + 3) % 4]] if def.weapon_class != WeaponDef.CLASS_SHOTGUN else shotgun_fits
+		if def.weapon_class in [WeaponDef.CLASS_ASSAULT, WeaponDef.CLASS_MARKSMAN]:
+			two[1] = ["Micro Dot", "Grenade Launcher" if id % 2 == 0 else "Underbarrel Shotgun"]
 		var sets := [0, 0, _mods(id, two[0]), _mods(id, two[1])]
 		var size := GunBuilder.bounds(GunBuilder.build(WeaponDB.get_def(id, sets[3]))).size
 		var wide := maxf(size.z + 0.05, 0.36)
@@ -395,7 +399,7 @@ func _held_sheet() -> void:
 	var at := Vector3(-30.0, 0.0, 0.0)
 	_cam.fov = 40.0
 	for id in WeaponDB.defs.size():
-		if WeaponDB.get_def(id).slot_type == WeaponDef.SLOT_GRENADE:
+		if WeaponDB.get_def(id).slot_type >= WeaponDef.SLOT_GRENADE:
 			continue
 		var mods := WeaponDB.default_mods(id)
 		if id % 2 == 0 and WeaponDB.primaries.has(id):

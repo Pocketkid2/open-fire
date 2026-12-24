@@ -13,7 +13,8 @@ const KEYS: Array = [
 	["Left mouse", "Fire"], ["Right mouse", "Aim"],
 	["1  2  3  4", "Primary, sidearm, melee, grenade"], ["Wheel", "Next or previous weapon"],
 	["F", "Quick melee, gun in hand"], ["G", "Grenade: hold, let go to throw"],
-	["Q", "Spot enemies in view"], ["E", "Swap for a gun on the ground"],
+	["X", "Launcher or shotgun under the barrel"], ["E", "Swap for a gun on the ground"],
+	["Q", "Spot enemies in view"],
 	["Tab", "Scores"], ["F3", "Stats bar"],
 	["Esc", "Menu"], ["F11", "Full screen"],
 ]

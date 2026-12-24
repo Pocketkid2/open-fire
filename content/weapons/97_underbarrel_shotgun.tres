@@ -1,0 +1,46 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Underbarrel Shotgun"
+slot_type = 4
+weapon_class = 4
+summary = "Two shells of buckshot for whoever gets too close."
+ammo_type = "12 gauge"
+automatic = false
+action = 2
+rpm = 85.0
+pellets = 9
+mag_size = 2
+chambered = false
+reserve = 0
+reload_time = 2.0
+equip_time = 0.3
+damage_near = 17.0
+damage_far = 3.0
+range_near = 5.0
+range_far = 20.0
+head_mult = 1.25
+muzzle_velocity = 305.0
+penetration = 0.13
+spread_hip = 4.2
+spread_ads = 3.4
+spread_move = 0.6
+spread_air = 1.6
+recoil_pitch = 3.0
+recoil_yaw = 0.9
+recoil_recover = 6.0
+kick_back = 0.11
+kick_up = 5.0
+barrel_length = 0.26
+barrel_radius = 0.0125
+mag_style = 1
+color_body = Color(0.13, 0.135, 0.15, 1)
+color_accent = Color(0.7, 0.3, 0.22, 1)
+sound_set = "shotgun_short"
+sound_pitch = 0.7
+sound_body = 0.95
+sound_tail = 0.4
+attach_slots = 0

@@ -11,6 +11,8 @@ const PIN_TIME := 0.3
 ## hand when this much of it is left.
 const THROW_TIME := 0.42
 const THROW_RELEASE := 0.3
+## Going over from a gun to the one under it, or back.
+const UNDER_TIME := 0.25
 
 
 static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Array) -> void:
@@ -30,9 +32,17 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 	if want_slot >= 0 and want_slot != st.slot and not st.hands_full():
 		draw(st, want_slot)
 		def = st.def()
-	st.equip_left = maxf(st.equip_left - dt, 0.0)
-
 	var mantling := st.mantle_left > 0.0
+	if st.slot == 0 and not st.hands_full() and not mantling and (st.under or st.held_def().under != null):
+		var spent := st.ammo_u + st.reserve_u == 0
+		if st.under:
+			# Back again when asked to, and when there is nothing left in it.
+			if pressed & (InputCmd.UNDER | InputCmd.SLOT_A) != 0 or (spent and st.cooldown <= 0.0):
+				_go_over(st, false)
+		elif pressed & InputCmd.UNDER != 0 and not spent:
+			_go_over(st, true)
+		def = st.def()
+	st.equip_left = maxf(st.equip_left - dt, 0.0)
 
 	_step_grenade(st, cmd, pressed, dt, shots)
 	def = st.def()
@@ -161,12 +171,22 @@ static func fumble(st: PlayerState) -> ShotEvent:
 	return ev
 
 
-## Bring up what is in `slot`.
+## From the gun in hand to the one under it, or back.
+static func _go_over(st: PlayerState, to_under: bool) -> void:
+	st.under = to_under
+	st.equip_left = UNDER_TIME
+	st.reload_left = 0.0
+	st.cooldown = 0.0
+	st.burst_left = 0
+
+
+## Bring up what is in `slot`. A gun comes up as itself, not as what is under it.
 static func draw(st: PlayerState, slot: int) -> void:
 	if slot == PlayerState.SLOT_GRENADE and st.slot != slot:
 		st.slot_before = st.slot
 		st.held_over = true
 	var swung := st.cooldown if st.def().is_melee() else 0.0
+	st.under = false
 	st.slot = slot
 	st.equip_left = st.def().equip_time
 	st.reload_left = 0.0
@@ -188,6 +208,7 @@ static func _fire(st: PlayerState, def: WeaponDef, angle: float, sub_t: float, p
 		ev.mods = def.mods
 		ev.sub_t = sub_t
 		ev.first = pellet == 0
+		ev.throw = def.launches()
 		shots.append(ev)
 	st.shots = (st.shots + 1) & 0xFFFF
 

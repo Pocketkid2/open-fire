@@ -362,7 +362,7 @@ static func _changes(base: WeaponDef, def: WeaponDef) -> Array[float]:
 	if base == def:
 		return [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 	var hit := def.damage_near * def.pellets / (base.damage_near * base.pellets) - 1.0
-	return [0.0, def.rpm / base.rpm - 1.0, float(def.mag_size) / base.mag_size - 1.0, 0.0, 0.0, hit,
+	return [0.0, def.rpm / base.rpm - 1.0, float(def.mag_size) / base.mag_size - 1.0, float(def.reserve) / base.reserve - 1.0, 0.0, hit,
 			1.0 - def.reload_time / base.reload_time, def.muzzle_velocity / base.muzzle_velocity - 1.0]
 
 

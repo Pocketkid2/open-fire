@@ -7,7 +7,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.41, first playable.** Team deathmatch on eight maps, with 24 guns
+Status: **0.42, first playable.** Team deathmatch on eight maps, with 24 guns
 and their attachments, six melee weapons, eight kinds of grenade, bots, ledges and
 windows to vault, and glass that breaks.
 
@@ -111,7 +111,7 @@ adds ambient occlusion and smoother edges. Everything there applies at once.
 | --- | --- |
 | Move / sprint | W A S D / Shift, in any direction |
 | Crouch | Hold C or Ctrl. While sprinting, it slides |
-| Prone | Z or X, to lie down and to get up. Slow, but steadier: less spread and less kick. Your legs need room behind you |
+| Prone | Z, to lie down and to get up. Slow, but steadier: less spread and less kick. Your legs need room behind you |
 | Jump | Space |
 | Vault | Space, moving towards anything up to 1.5 m high, windows included. An arrow over the crosshair shows when you are close enough |
 | Climb | Hold Space in the air against a ledge up to 2 m above your feet |
@@ -119,6 +119,7 @@ adds ambient occlusion and smoother edges. Everything there applies at once.
 | Fire / aim | Left / right mouse |
 | Reload | R. A round left in the chamber is kept. A gun loaded shell by shell fires what is in it when you pull the trigger |
 | Primary / sidearm / melee / grenade | 1 / 2 / 3 / 4, or the scroll wheel for the two guns (the **Controls** page can add the others) |
+| Under the barrel | X, over to the grenade launcher or shotgun fitted there and back |
 | Quick melee | F, without putting your gun away |
 | Spot | Q. Enemies in view near the crosshair, once every 1.25 seconds |
 | Grenade | Hold G, or the left mouse button with one in hand (4): the pin comes out. Let go to throw. The fuse runs from the pin on, in your hand too |
@@ -195,6 +196,10 @@ what is left after one player hit in the middle of the chest.
 | Bramble Shotgun | 320 m/s | 156 ms | 33 cm | 126 cm | |
 | Gorse Auto Shotgun | 310 m/s | 161 ms | 35 cm | 134 cm | |
 | Nettle Pocket Shotgun | 300 m/s | 167 ms | 37 cm | 143 cm | |
+
+The assault and marksman rifles can carry a **grenade launcher** or a **shotgun**
+under the barrel, with two rounds in place of two magazines. The grenades go off on
+whatever they hit; the marks under the crosshair are for 25, 50 and 75 m.
 
 A long barrel adds 12% to the speed. A suppressor takes 10% off, and 15% off the
 range; it muffles the shot and hides the flash, so bots only hear it from close by.
@@ -294,7 +299,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.41.0-2791a05f`: the version, then a fingerprint of the scripts,
+it starts (`0.42.0-2791a05f`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message that names both and says which is older. To fix it,
 run `git pull` and `godot --headless --path . --import` on both machines, and

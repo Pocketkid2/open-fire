@@ -40,6 +40,9 @@ static var grenade_id := -1
 static var attachments: Array = [[null], [null], [null], [null], [null]]
 
 const MAGAZINE_DRUM := 2 ## AttachmentDef.shape
+## How many magazines somebody leaves at home to carry a second gun under the
+## first. They are magazines of the usual size, whichever is fitted.
+const UNDER_COST := 2
 
 static var _built := {}
 
@@ -215,8 +218,9 @@ static func random_mods(id: int, rng: RandomNumberGenerator) -> int:
 			continue
 		var choices := options(def, slot)
 		var pick: AttachmentDef = choices[rng.randi() % choices.size()]
-		# Bots do not get scopes they would have to be good with, and never lie down.
-		if pick != null and not pick.scope_overlay and pick.lying_recoil == 1.0:
+		# Bots do not get scopes they would have to be good with, never lie down
+		# and do not know about switching to a second gun.
+		if pick != null and not pick.scope_overlay and pick.lying_recoil == 1.0 and pick.gun == null:
 			out = with_mod(out, slot, pick.index)
 	return out
 
@@ -287,4 +291,22 @@ static func _build(base: WeaponDef, mods: int) -> WeaponDef:
 						d.mag_dims.y = 0.125
 					_:
 						d.mag_dims.y = minf(d.mag_dims.y * 1.32, maxf(d.mag_dims.y, 0.3)) if att.shape == 1 else d.mag_dims.y * 0.74
+	if d.grip != null and d.grip.gun != null:
+		d.reserve = maxi(d.reserve - UNDER_COST * base.mag_size, 0)
+		d.under = _hung_under(d, d.grip.gun)
+	return d
+
+
+## `gun` as it handles under `over`: what it fires is its own, the sights and
+## the weight are those of the gun it is on.
+static func _hung_under(over: WeaponDef, gun: WeaponDef) -> WeaponDef:
+	var d: WeaponDef = gun.duplicate()
+	d.id = gun.id
+	d.sight = over.sight
+	d.ads_time = over.ads_time
+	d.ads_fov = over.ads_fov
+	d.ads_move_mult = over.ads_move_mult
+	d.move_mult = over.move_mult
+	d.lying_recoil = over.lying_recoil
+	d.lying_spread = over.lying_spread
 	return d

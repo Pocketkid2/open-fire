@@ -1,6 +1,6 @@
 class_name Grenade
 extends RefCounted
-## A thrown grenade: a small ball that falls, bounces and rolls until its fuse
+## A grenade, thrown or fired: a small ball that falls, bounces and rolls until its fuse
 ## runs out. Some go off on the first thing they meet, or stick to it.
 ##
 ## The server owns each one and decides when and where it goes off and who is
@@ -31,7 +31,8 @@ var hold := Vector3.ZERO
 var _def: WeaponDef
 
 
-## The grenade `ev` lets go of. `carrier_vel` is how its thrower was moving.
+## The grenade `ev` lets go of. `carrier_vel` is how its thrower was moving. One
+## out of a launcher starts on the line of sight and goes straight along it.
 static func thrown(ev: ShotEvent, carrier_vel: Vector3, probe: MoveProbe, p_id: int, p_owner: int, p_team: int) -> Grenade:
 	var def := WeaponDB.get_def(ev.weapon)
 	var g := Grenade.new()
@@ -41,14 +42,24 @@ static func thrown(ev: ShotEvent, carrier_vel: Vector3, probe: MoveProbe, p_id: 
 	g.weapon = ev.weapon
 	g._def = def
 	# From the hand, a little ahead of the eye, unless a wall is in the way.
-	g.pos = ev.origin + ev.dir * 0.35 + Vector3(0.0, -0.1, 0.0)
+	g.pos = ev.origin + ev.dir * 0.35 + Vector3(0.0, 0.0 if def.launches() else -0.1, 0.0)
 	if not probe.ray(ev.origin, g.pos + ev.dir * (RADIUS * 2.0)).is_empty():
 		g.pos = ev.origin
 	g.vel = ev.dir * def.throw_speed + carrier_vel * 0.5
-	if not ev.dir.is_zero_approx():
+	if not ev.dir.is_zero_approx() and not def.launches():
 		g.vel.y += LIFT
 	g.fuse = ev.fuse if ev.fuse >= 0 else def.fuse_ticks()
 	return g
+
+
+## The tangent of the angle one fired by `def` has to go up at to come down again
+## `distance` metres away, at the height it left.
+static func lob(def: WeaponDef, distance: float) -> float:
+	var up := 0.0
+	for i in 3:
+		var t := distance / (def.throw_speed * cos(atan(up)))
+		up = 0.5 * GRAVITY * t * (t + NetConfig.TICK_DT) / distance
+	return up
 
 
 ## Advance one tick.

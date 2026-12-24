@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="AttachmentDef" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/attachment_def.gd" id="1"]
+[ext_resource type="Resource" path="res://content/weapons/97_underbarrel_shotgun.tres" id="2"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Underbarrel Shotgun"
+slot = 2
+summary = "Two shells for two magazines less. X switches."
+classes = 5
+gun = ExtResource("2")
+ads_time = 1.08
+equip_time = 1.1
+move = 0.98
+shape = 5

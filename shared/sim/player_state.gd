@@ -13,6 +13,7 @@ const F_MANTLING := 64
 const F_VAULTING := 128 ## set together with F_MANTLING
 const F_PRONE := 256 ## set together with F_CROUCHED; others see it in crouch_t
 const F_CLIMBING := 512
+const F_UNDER := 1024 ## the gun under the gun is the one that fires
 
 const MAX_HEALTH := 100
 
@@ -65,6 +66,11 @@ var ammo_a := 0
 var ammo_b := 0
 var reserve_a := 0
 var reserve_b := 0
+## What hangs under the first gun, if anything does (WeaponDef.under): whether
+## it is the one that fires, and its rounds.
+var under := false
+var ammo_u := 0
+var reserve_u := 0
 var cooldown := 0.0
 var reload_left := 0.0
 ## About the reload in progress: how many rounds it puts in, whether the gun was
@@ -120,8 +126,14 @@ func weapon_mods() -> int:
 	return 0
 
 
-## The weapon in hand, with its attachments applied.
+## What the trigger fires: the weapon in hand, or the one under it.
 func def() -> WeaponDef:
+	var held := held_def()
+	return held.under if under and held.under != null else held
+
+
+## The weapon in hand, with its attachments applied.
+func held_def() -> WeaponDef:
 	match slot:
 		0:
 			return WeaponDB.get_def(wpn_a, mods_a)
@@ -132,8 +144,10 @@ func def() -> WeaponDef:
 	return WeaponDB.get_def(melee)
 
 
-## Rounds in the weapon in hand. A melee weapon is always "loaded".
+## Rounds in what the trigger fires. A melee weapon is always "loaded".
 func ammo() -> int:
+	if under:
+		return ammo_u
 	match slot:
 		0:
 			return ammo_a
@@ -145,6 +159,8 @@ func ammo() -> int:
 
 
 func reserve() -> int:
+	if under:
+		return reserve_u
 	match slot:
 		0:
 			return reserve_a
@@ -154,14 +170,18 @@ func reserve() -> int:
 
 
 func set_ammo(v: int) -> void:
-	if slot == 0:
+	if under:
+		ammo_u = v
+	elif slot == 0:
 		ammo_a = v
 	elif slot == 1:
 		ammo_b = v
 
 
 func set_reserve(v: int) -> void:
-	if slot == 0:
+	if under:
+		reserve_u = v
+	elif slot == 0:
 		reserve_a = v
 	elif slot == 1:
 		reserve_b = v
@@ -224,6 +244,8 @@ func flags() -> int:
 		f |= F_PRONE
 	if climbing:
 		f |= F_CLIMBING
+	if under:
+		f |= F_UNDER
 	return f
 
 
@@ -262,6 +284,9 @@ func copy_from(o: PlayerState) -> void:
 	ammo_b = o.ammo_b
 	reserve_a = o.reserve_a
 	reserve_b = o.reserve_b
+	under = o.under
+	ammo_u = o.ammo_u
+	reserve_u = o.reserve_u
 	cooldown = o.cooldown
 	reload_left = o.reload_left
 	load_count = o.load_count
@@ -363,6 +388,7 @@ func write(w: StreamPeerBuffer) -> void:
 	w.put_u8(ammo_b)
 	w.put_u16(reserve_a)
 	w.put_u16(reserve_b)
+	w.put_u8(ammo_u | reserve_u << 4)
 	w.put_float(cooldown)
 	w.put_float(reload_left)
 	w.put_u8(mini(load_count, 0x3F) | (0x40 if load_dry else 0) | (0x80 if load_fire else 0))
@@ -393,6 +419,7 @@ func read(r: StreamPeerBuffer) -> void:
 	sliding = f & F_SLIDING != 0
 	sprinting = f & F_SPRINTING != 0
 	climbing = f & F_CLIMBING != 0
+	under = f & F_UNDER != 0
 	alive = f & F_ALIVE != 0
 	vaulting = f & F_VAULTING != 0
 	crouch_t = r.get_float()
@@ -418,6 +445,9 @@ func read(r: StreamPeerBuffer) -> void:
 	ammo_b = r.get_u8()
 	reserve_a = r.get_u16()
 	reserve_b = r.get_u16()
+	var hung := r.get_u8()
+	ammo_u = hung & 0xF
+	reserve_u = hung >> 4
 	cooldown = r.get_float()
 	reload_left = r.get_float()
 	var loading := r.get_u8()
@@ -452,6 +482,8 @@ func mispredicted(server: PlayerState) -> bool:
 	if slot != server.slot or ammo_a != server.ammo_a or ammo_b != server.ammo_b:
 		return true
 	if reserve_a != server.reserve_a or reserve_b != server.reserve_b or shots != server.shots:
+		return true
+	if under != server.under or ammo_u != server.ammo_u or reserve_u != server.reserve_u:
 		return true
 	if absf(cooldown - server.cooldown) > 0.004 or absf(reload_left - server.reload_left) > 0.004:
 		return true

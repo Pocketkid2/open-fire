@@ -309,6 +309,8 @@ func _sim(p: ServerPlayer, cmd: InputCmd) -> void:
 		_broadcast(PackedByteArray([Protocol.S_POINT, p.pid]), false, p.peer)
 	if not _shots.is_empty() and _shots[0].throw:
 		_throw(p, _shots[0])
+		if WeaponDB.get_def(_shots[0].weapon).launches():
+			_alert_bots(p, false)
 	elif not _shots.is_empty():
 		var w := Protocol.writer(Protocol.S_SHOT)
 		w.put_u8(p.pid)
@@ -804,7 +806,8 @@ func _kill(victim: ServerPlayer, killer: ServerPlayer, weapon: int, headshot: bo
 	victim.respawn_tick = tick + RESPAWN_TICKS
 	var cause := 3
 	if killer != null:
-		cause = clampi(WeaponDB.get_def(weapon).slot_type - 1, 0, 2)
+		var used := WeaponDB.get_def(weapon)
+		cause = 2 if used.launches() else 0 if used.slot_type == WeaponDef.SLOT_UNDER else clampi(used.slot_type - 1, 0, 2)
 	total_deaths_by[cause] += 1
 	var credited: ServerPlayer = killer if killer != victim else null
 	if credited:

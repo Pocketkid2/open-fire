@@ -29,7 +29,7 @@ blasts, footsteps, breaking glass and weapon-handling sounds are recordings
 | Weapons and first-person arms | Built from the numbers in `content/weapons/*.tres` by `client/player/gun_builder.gd` |
 | Player characters | `client/player/character_model.gd`, `client/player/helmet_mesh.gd` |
 | Gunshots, blasts, bouncing grenades, footsteps, breaking glass, and everything done to a gun by hand | Recordings in `assets/audio/sfx/`, cut and mixed by `tools/make_sfx.py` |
-| The low note and the hiss in each blast and in the heavy rifle's shot, the knocks in the sounds of working it, the knock under each window, the notes and the knock in the kill sounds, the knock in each landing, and all of sliding (`slide_*.wav`) | Synthesized by `tools/make_sfx.py` and mixed with the recordings |
+| The low note and the hiss in each blast and in the heavy rifle's shot, the knocks in the sounds of working it, the knock under each window, the notes and the knock in the kill sounds, the knock in each landing, and all of sliding (`slide_*.wav`) and of the grenade launcher's shot (`shot_launcher_*.wav`) | Synthesized by `tools/make_sfx.py` and mixed with the recordings |
 | Every other sound (hits, moving about, knife, throwing, interface) | Synthesized at startup by `client/audio/sfx.gd`, which also stands in for any recording that is missing |
 | Interface | Godot's built-in font, laid out in `client/ui/` |
 

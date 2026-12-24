@@ -102,6 +102,7 @@ var _reload: ReloadMotion
 var _reload_t := 0.0 # seconds into a reload
 var _reload_time := 1.0
 var _shells := 1
+var _under_time := 1.0
 const SWING_TIME := 0.32
 const THROW_TIME := 0.5
 const STAB_TIME := 0.5
@@ -225,6 +226,7 @@ func set_weapon(id: int, mods := 0) -> void:
 	_reload_t = 0.0
 	_reload_time = maxf(def.reload_time, 0.1)
 	_shells = def.mag_size
+	_under_time = maxf(def.under.reload_time, 0.1) if def.under != null else 1.0
 	if _gun.get_node_or_null("Mag") != null:
 		_reload = ReloadMotion.new(def, _gun, _gun.get_meta("support", Vector3.ZERO), Vector3.ZERO)
 	var muzzle := _gun.get_node_or_null("Muzzle") as Node3D
@@ -450,7 +452,10 @@ func apply(delta: float, pos: Vector3, vel: Vector3, yaw: float, pitch: float, f
 	# from when it was first seen: near enough for a figure across the street.
 	if flags & PlayerState.F_RELOADING != 0 and _reload != null:
 		_reload_t += delta
-		_reload.pose(minf(_reload_t / _reload_time, 0.999), true, _shells)
+		if flags & PlayerState.F_UNDER != 0:
+			_reload.pose_under(minf(_reload_t / _under_time, 0.999))
+		else:
+			_reload.pose(minf(_reload_t / _reload_time, 0.999), true, _shells)
 		turned += Vector3(_reload.gun_rot.x * 0.5 - 0.12, _reload.gun_rot.y, _reload.gun_rot.z)
 	elif _reload != null:
 		if _reload_t > 0.0:

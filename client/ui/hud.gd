@@ -46,6 +46,7 @@ var _ammo: Label
 var _reserve: Label
 var _weapon: Label
 var _grenades: Label
+var _hung: Label # the other one of a gun and what is under it
 var _status: Label
 var _score_a: Label
 var _score_b: Label
@@ -225,6 +226,9 @@ func _build_vitals() -> void:
 	_grenades = UiKit.label("", 14, UiKit.MUTED)
 	_grenades.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	right.add_child(_grenades)
+	_hung = UiKit.label("", 14, UiKit.MUTED)
+	_hung.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	right.add_child(_hung)
 	_weapon = UiKit.label("", 14, UiKit.MUTED)
 	_weapon.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	right.add_child(_weapon)
@@ -646,14 +650,21 @@ func update(delta: float) -> void:
 	_weapon.text = def.display_name.to_upper() + (" · " + def.ammo.display_name.to_upper() if def.ammo != null else "")
 	_grenades.text = "%s  %d" % [WeaponDB.get_def(st.nade).display_name.to_upper(), st.grenades]
 	_grenades.modulate.a = 1.0 if st.grenades > 0 else 0.45
+	var gun := st.held_def()
+	var hung_left := st.ammo_u + st.reserve_u
+	_hung.visible = gun.under != null
+	if gun.under != null:
+		_hung.text = "X   %s  %d" % ([gun.display_name.to_upper(), st.ammo_a] if st.under else [gun.under.display_name.to_upper(), hung_left])
+		_hung.modulate.a = 1.0 if st.under or hung_left > 0 else 0.45
 	if st.reload_left > 0.0:
 		_status.text = "RELOADING"
-	elif st.ammo() == 0 and st.reserve() == 0 and not frag:
+	# With what hangs under it empty, the gun itself is on its way back.
+	elif st.ammo() == 0 and st.reserve() == 0 and not frag and not st.under:
 		# Point at whatever still has something in it.
 		var other := 2 if st.slot == 0 else 1
 		if (st.ammo_b + st.reserve_b if other == 2 else st.ammo_a + st.reserve_a) == 0:
 			other = 3
-		_status.text = "OUT OF AMMO — PRESS %d" % other
+		_status.text = "OUT OF AMMO — PRESS %s" % (str(other) if gun.under == null or hung_left == 0 else "X")
 	else:
 		_status.text = ""
 	# Up for as long as the other side sees us marked.
@@ -788,6 +799,8 @@ func _fill_board() -> void:
 ## damage direction and the hurt vignette.
 class Overlay:
 	extends Control
+
+	const LOB_MARKS: Array[int] = [25, 50, 75] ## metres
 
 	var hud: Hud
 	var hit_t := 0.0
@@ -925,6 +938,9 @@ class Overlay:
 			draw_circle(c, 2.6, Color(0, 0, 0, 0.45 * dot))
 			draw_circle(c, 1.6, Color(1, 1, 1, 0.95 * dot))
 
+		if def.launches() and st.reload_left <= 0.0:
+			_draw_lob(c, def, fov, 1.0 - st.sprint_t)
+
 		# A small arrow over the crosshair: jump here goes over or up.
 		if _ledge > 0.01 and scope < 0.5:
 			var clear := (_gap - 4.0) * def.spread_tall + 4.0 + 9.0 if cross_a > 0.02 else 10.0
@@ -942,6 +958,24 @@ class Overlay:
 				var n := d.normalized()
 				draw_line(c + n * (9.0 + grow) * hit_size, c + n * (19.0 + grow) * hit_size, Color(0, 0, 0, a * 0.5), 5.0)
 				draw_line(c + n * (9.0 + grow) * hit_size, c + n * (19.0 + grow) * hit_size, col, 2.5)
+
+
+	## Where to hold with a launcher: what is at one of these marks, and level
+	## with whoever fires, is as many metres away as it says.
+	func _draw_lob(c: Vector2, def: WeaponDef, fov: float, strength: float) -> void:
+		if strength < 0.05:
+			return
+		var font := get_theme_default_font()
+		var col := Color(1, 1, 1, 0.8 * strength)
+		var shade := Color(0, 0, 0, 0.5 * strength)
+		var scale := size.y * 0.5 / tan(fov * 0.5)
+		for i in LOB_MARKS.size():
+			var y := c.y + Grenade.lob(def, LOB_MARKS[i]) * scale
+			var half := 11.0 - 2.5 * i
+			draw_line(Vector2(c.x - half - 1.0, y), Vector2(c.x + half + 1.0, y), shade, 4.0)
+			draw_line(Vector2(c.x - half, y), Vector2(c.x + half, y), col, 2.0)
+			draw_string_outline(font, Vector2(c.x + 17.0, y + 4.0), str(LOB_MARKS[i]), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, 3, shade)
+			draw_string(font, Vector2(c.x + 17.0, y + 4.0), str(LOB_MARKS[i]), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, col)
 
 
 	## The view through a scope over the whole of `on`: everything outside a round

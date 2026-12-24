@@ -59,6 +59,10 @@ const STANDARD_NAMES: Array[String] = ["Iron sights", "Standard barrel", "Nothin
 ## Kick and spread while lying down, for what only helps there: a bipod.
 @export var lying_recoil := 1.0
 @export var lying_spread := 1.0
+## A second gun that hangs under the first and is fired in place of it (one with
+## slot_type "Under a gun"). It costs WeaponDB.UNDER_COST magazines of the first
+## one's ammunition.
+@export var gun: WeaponDef
 
 @export_group("Ammunition")
 ## How many pellets the shell holds, as a multiple of the weapon's own. 0 is
@@ -76,7 +80,8 @@ const STANDARD_NAMES: Array[String] = ["Iron sights", "Standard barrel", "Nothin
 @export_group("Model")
 ## How GunBuilder draws it. Sights: 0 reflex, 1 holo, 2 scope, 3 micro
 ## dot, 4 ring and post, 5 tube, 6 prism. Barrels: 0 suppressor, 1 compensator, 2 brake, 3 long barrel, 4 choke tube,
-## 5 duckbill. Underbarrel: 0 vertical grip, 1 angled, 2 stubby, 3 bipod.
+## 5 duckbill. Underbarrel: 0 vertical grip, 1 angled, 2 stubby, 3 bipod, 4 grenade launcher,
+## 5 shotgun.
 ## Magazines: 0 shorter, 1 longer, 2 drum.
 @export var shape := 0
 ## Sights: tube length for scopes. Barrels: length added to the gun.

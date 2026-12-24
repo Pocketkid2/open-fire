@@ -17,6 +17,7 @@ extends RefCounted
 ##   tube        shells pushed in one at a time, for as many as it takes
 ##   cylinder    swung out, emptied, filled all at once, swung in
 ##   break       hinged open, both shells thrown clear, two more in, shut
+##   launcher    under a gun: its barrel slid forward, a grenade in, slid back
 
 const COVER_OPEN := -1.15
 const BARRELS_OPEN := -0.72
@@ -40,6 +41,8 @@ const PALM := Vector3(-0.03, -0.03, 0.04)
 const ELBOW_LEFT := Vector3(-0.75, -0.65, 0.3)
 const PALM_SIDE := Vector3(-0.09, -0.02, 0.03)
 
+## How far forward the barrel of a launcher slides.
+const LAUNCHER_OPENS := 0.1
 ## A reload that is broken off gets this long to look like it.
 const SETTLE := 0.16
 
@@ -51,6 +54,8 @@ var hand := Vector3.ZERO
 var hand_rot := Vector3.ZERO
 ## How far the hand on the grip has moved and turned against the gun.
 var fist := Transform3D.IDENTITY
+## How far a hand that had the gun by the magazine has gone back to the grip.
+var regrip := 0.0
 
 var _def: WeaponDef
 var _kind := 0
@@ -71,7 +76,7 @@ func _init(def: WeaponDef, gun: Node3D, rest: Vector3, rest_rot: Vector3) -> voi
 	_kind = def.mag_kind()
 	_rest = rest
 	_rest_rot = rest_rot
-	for n: String in ["Mag", "Mag/Rounds", "Handle", "Slide", "Cover", "Barrels"]:
+	for n: String in ["Mag", "Mag/Rounds", "Handle", "Slide", "Cover", "Barrels", "UnderBarrel", "UnderRound"]:
 		var node := gun.get_node_or_null(n) as Node3D
 		if node != null:
 			_part[n] = node
@@ -94,6 +99,8 @@ func _init(def: WeaponDef, gun: Node3D, rest: Vector3, rest_rot: Vector3) -> voi
 ## [when, sound, volume in dB, knock]. `shells` is how many rounds go in, for
 ## guns that take them one by one.
 static func cues(def: WeaponDef, chambers: bool, shells: int) -> Array:
+	if def.launches():
+		return [[0.14, "mag_out", -5.0, 0.5], [0.61, "shell", -3.0, 0.4], [0.82, "cylinder", -1.0, 1.2]]
 	match def.mag_kind():
 		WeaponDef.MAG_TUBE:
 			var out: Array = []
@@ -172,9 +179,10 @@ func rest() -> void:
 	hand = _rest
 	hand_rot = _rest_rot
 	fist = Transform3D.IDENTITY
+	regrip = 0.0
 	for n: String in _part:
 		_part[n].transform = _home[n]
-		_part[n].visible = n != "Mag" or _kind != WeaponDef.MAG_TUBE
+		_part[n].visible = n != "UnderRound" and (n != "Mag" or _kind != WeaponDef.MAG_TUBE)
 
 
 func pose(p: float, chambers: bool, shells: int) -> void:
@@ -201,6 +209,36 @@ func _since(p: float, at: float) -> float:
 
 
 # ---------------------------------------------------------------- each kind
+
+## The launcher under the gun, whatever that is loaded with itself. The gun is
+## turned on its side and lifted, so that the open breech is in view.
+func pose_under(p: float) -> void:
+	rest()
+	var over := track(p, [0.0, Vector3.ZERO, 0.14, Vector3.ONE, 0.72, Vector3.ONE, 0.86, Vector3.ONE * 0.3, 1.0, Vector3.ZERO]).x
+	gun_rot = _deg(Vector3(20, 10, -72)) * over
+	gun_pos = Vector3(-0.045, 0.1, -0.02) * over
+	# The hand that fires it goes back to the grip for this, out of the way.
+	regrip = over
+	# Pushing the grenade home nudges it, and so does the barrel as it locks.
+	gun_rot.x += 0.05 * smoothstep(0.56, 0.62, p) * (1.0 - smoothstep(0.62, 0.7, p))
+	var open := smoothstep(0.13, 0.21, p) * (1.0 - smoothstep(0.76, 0.83, p))
+	var slid := Vector3(0.0, 0.0, -LAUNCHER_OPENS * open)
+	_move("UnderBarrel", slid)
+	var breech: Vector3 = _home["UnderRound"].origin if _home.has("UnderRound") else _rest + Vector3(0.0, 0.03, 0.06)
+	var upright := Basis.from_euler(gun_rot).inverse()
+	fist = Transform3D(upright, Vector3.ZERO)
+	var arm := upright * Basis.looking_at(-ELBOW_LEFT, Vector3.UP)
+	# The barrel is held from the side, and the grenade by its case.
+	var on_barrel := _rest + upright * Vector3(-0.05, -0.02, 0.0) * smoothstep(0.02, 0.14, p) * (1.0 - smoothstep(0.83, 0.98, p))
+	var grip := breech + arm * PALM_SIDE + Vector3(0.0, 0.0, 0.03)
+	var short := Vector3(0.0, 0.0, 0.1)
+	var away := grip + upright * Vector3(-0.22, -0.4, 0.12)
+	hand = track(p, [0.0, _rest, 0.13, on_barrel, 0.21, on_barrel + slid, 0.33, away, 0.41, away, 0.53, grip + short, 0.62, grip, 0.66, grip, 0.75, on_barrel + slid, 0.83, on_barrel, 0.97, _rest])
+	_reach(arm, smoothstep(0.02, 0.14, p) * (1.0 - smoothstep(0.83, 0.97, p)))
+	if p > 0.37 and p < 0.83:
+		_show("UnderRound", true)
+		_move("UnderRound", hand - grip if p < 0.62 else Vector3.ZERO)
+
 
 func _box(p: float, chambers: bool) -> void:
 	var bolt := _def.action == WeaponDef.ACTION_BOLT

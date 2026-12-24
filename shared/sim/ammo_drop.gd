@@ -28,6 +28,8 @@ var rounds := PackedInt32Array([0, 0])
 var held := 0
 var held_mods := 0
 var mag := 0
+## What is left for the gun under that one: loaded, and to load.
+var under := PackedInt32Array([0, 0])
 var born_tick := 0
 
 
@@ -42,6 +44,8 @@ static func from_state(st: PlayerState, p_id: int, tick: int) -> AmmoDrop:
 	d.held_mods = st.mods_a if d.held == 0 else st.mods_b
 	d.mag = st.ammo_a if d.held == 0 else st.ammo_b
 	d.rounds[d.held] -= d.mag
+	if d.held == 0:
+		d.under = PackedInt32Array([st.ammo_u, st.reserve_u])
 	d.born_tick = tick
 	return d
 
@@ -79,7 +83,7 @@ func _move(st: PlayerState, apply: bool) -> PackedInt32Array:
 	var got := PackedInt32Array([0, 0])
 	var left := rounds.duplicate()
 	for s in 2:
-		var def := WeaponDB.get_def(st.wpn_a if s == 0 else st.wpn_b)
+		var def := WeaponDB.get_def(st.wpn_a, st.mods_a) if s == 0 else WeaponDB.get_def(st.wpn_b, st.mods_b)
 		var have := (st.ammo_a + st.reserve_a) if s == 0 else (st.ammo_b + st.reserve_b)
 		var room := maxi(def.max_rounds() - have, 0)
 		for i in 2:
@@ -129,10 +133,14 @@ func swap(st: PlayerState, tick: int) -> void:
 		held_mods = st.mods_a
 		mag = st.ammo_a
 		rounds[held] = st.reserve_a
+		var got_under := under
+		under = PackedInt32Array([st.ammo_u, st.reserve_u])
 		st.wpn_a = got_id
 		st.mods_a = got_mods
 		st.ammo_a = got_mag
 		st.reserve_a = got_spare
+		st.ammo_u = got_under[0]
+		st.reserve_u = got_under[1]
 	else:
 		weapons[held] = st.wpn_b
 		held_mods = st.mods_b
@@ -161,6 +169,7 @@ func write(w: StreamPeerBuffer, tick: int) -> void:
 	w.put_u8(held)
 	w.put_u32(held_mods)
 	w.put_u8(clampi(mag, 0, 255))
+	w.put_u8(under[0] | under[1] << 4)
 	w.put_u16(clampi(tick - born_tick, 0, 65535))
 
 
@@ -179,5 +188,7 @@ static func read(r: StreamPeerBuffer, tick: int) -> AmmoDrop:
 	d.held = r.get_u8() & 1
 	d.held_mods = r.get_u32()
 	d.mag = r.get_u8()
+	var hung := r.get_u8()
+	d.under = PackedInt32Array([hung & 0xF, hung >> 4])
 	d.born_tick = tick - r.get_u16()
 	return d

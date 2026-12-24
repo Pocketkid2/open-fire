@@ -42,6 +42,7 @@ func _run() -> void:
 	_test_gun_sounds()
 	_test_shotguns()
 	_test_loading_singly()
+	_test_under()
 	_test_ballistics()
 	_test_locust()
 	_test_burst_fire()
@@ -780,6 +781,8 @@ func _test_shotguns() -> void:
 		return
 	for id in WeaponDB.defs.size():
 		var def := WeaponDB.get_def(id)
+		if def.slot_type == WeaponDef.SLOT_UNDER:
+			continue # an attachment itself, it takes none
 		var shotgun := def.weapon_class == WeaponDef.CLASS_SHOTGUN
 		if WeaponDB.fits(def, bird) != shotgun or WeaponDB.fits(def, slug) != shotgun:
 			check(false, "%s: special shells are for shotguns, all of them and nothing else" % def.display_name)
@@ -1786,6 +1789,11 @@ func _test_grenade_effects() -> void:
 	var g: Grenade = throw.call("Impact Grenade", Vector3(-46, 1.6, 0), Vector3(1, -0.1, 0), 60)
 	check(srv.grenades.is_empty() and not b.state.alive and absf(g.pos.x + 40.0) < 0.6, "an impact grenade goes off on the enemy it hits (x=%.2f)" % g.pos.x)
 	check(mate.state.health == PlayerState.MAX_HEALTH, "and flies past a team mate")
+	put.call(b, Vector3(-40, 0, 0), -EAST)
+	put.call(mate, Vector3(-43, 0, 0), EAST)
+	throw.call("Grenade Launcher", Vector3(-46, 1.6, 0), Vector3(1, -0.1, 0), 12)
+	check(srv.grenades.is_empty() and not b.state.alive and a.state.alive and srv.total_deaths_by[2] == 2, "so does one out of a launcher, sooner")
+	a.kills -= 1
 
 	# --- sticks to whoever it hits
 	put.call(b, Vector3(-40, 0, 0), -EAST)
@@ -3620,6 +3628,166 @@ func _test_loading_singly() -> void:
 				if absf(counted[i] - heard[i]) * pump.reload_span(n, dry) > 0.05:
 					late.append("%d/%d by %.2f s" % [i, n, (counted[i] - heard[i]) * pump.reload_span(n, dry)])
 	check(late.is_empty(), "every round is heard going in as it is counted %s" % [late])
+
+
+## A launcher or a shotgun under a rifle.
+func _test_under() -> void:
+	print("a second gun under the first")
+	const X := InputCmd.UNDER
+	const FIRE := InputCmd.FIRE
+	var launcher := WeaponDB.find_attachment("Grenade Launcher")
+	var shotgun := WeaponDB.find_attachment("Underbarrel Shotgun")
+	check(launcher != null and shotgun != null and launcher.gun != null and shotgun.gun != null, "there are two")
+	if launcher == null or shotgun == null:
+		return
+	var wrong: Array[String] = []
+	for def: WeaponDef in WeaponDB.defs:
+		var rifle := def.slot_type == 0 and def.weapon_class in [WeaponDef.CLASS_ASSAULT, WeaponDef.CLASS_MARKSMAN]
+		for att: AttachmentDef in [launcher, shotgun]:
+			if WeaponDB.fits(def, att) != rifle:
+				wrong.append(def.display_name)
+			if not rifle:
+				continue
+			var fitted := WeaponDB.get_def(def.id, WeaponDB.with_mod(0, att.slot, att.index))
+			if fitted.reserve != def.reserve - def.mag_size * 2 or fitted.reserve < def.mag_size or fitted.mag_size != def.mag_size:
+				wrong.append("%s carries %d + %d" % [def.display_name, fitted.mag_size, fitted.reserve])
+			if fitted.under == null or fitted.under.mag_size + fitted.under.reserve != 2:
+				wrong.append("%s has the wrong number of rounds under it" % def.display_name)
+			var gun := GunBuilder.build(fitted)
+			var muzzle := gun.get_node("Muzzle") as Node3D
+			var under := gun.get_node_or_null("UnderMuzzle") as Node3D
+			if under == null or under.position.z < muzzle.position.z or under.position.y > muzzle.position.y - 0.03:
+				wrong.append("%s: it is not under the barrel" % def.display_name)
+			gun.free()
+	check(wrong.is_empty(), "they fit assault and marksman rifles, hold two rounds and cost two magazines %s" % [wrong])
+	check(WeaponDB.primaries.all(func(id: int) -> bool: return WeaponDB.get_def(id).slot_type == 0) and not WeaponDB.sidearms.has(launcher.gun.id) and not WeaponDB.grenades.has(launcher.gun.id), "and cannot be chosen as a gun of their own")
+	var bots := RandomNumberGenerator.new()
+	bots.seed = 5
+	var armed := 0
+	for i in 400:
+		armed += int(WeaponDB.get_def(0, WeaponDB.random_mods(WeaponDB.primaries[0], bots)).under != null)
+	check(armed == 0, "bots leave them alone")
+
+	ClientInput.setup_actions()
+	var keys := func(action: String) -> Array:
+		return InputMap.action_get_events(action).map(func(ev: InputEventKey) -> int: return ev.physical_keycode)
+	check(keys.call("under") == [KEY_X] and keys.call("prone") == [KEY_Z], "X goes over to it, and only Z lies down")
+
+	# --- the launcher
+	var id := WeaponDB.primaries[0]
+	var rifle := WeaponDB.get_def(id)
+	var st := _holding(id, WeaponDB.with_mod(0, launcher.slot, launcher.index))
+	check(not st.under and st.def().id == id and st.ammo_u == 1 and st.reserve_u == 1, "one spawns with the rifle ready and two grenades")
+	var shots: Array = []
+	run(st, 1, 0, 0, X)
+	check(st.under and st.def().id == launcher.gun.id and st.ammo() == 1 and st.weapon_id() == id, "X goes over to the launcher, on the same gun")
+	run(st, 3, 0, 0, FIRE, shots)
+	check(shots.is_empty(), "which takes a moment")
+	run(st, 20)
+	var rounds := st.ammo_a
+	run(st, 1, 0, 0, FIRE, shots)
+	check(shots.size() == 1 and shots[0].throw and shots[0].weapon == launcher.gun.id and st.ammo_u == 0 and st.ammo_a == rounds, "it fires one grenade and nothing out of the rifle")
+	run(st, 30)
+	check(st.reload_left > 0.0 and st.under, "then it loads the other one")
+	var sent := _over_the_wire(st)
+	check(sent.under and sent.ammo_u == st.ammo_u and sent.reserve_u == st.reserve_u and not st.mispredicted(sent), "all of which its owner is told")
+	sent.ammo_u = 1
+	check(st.mispredicted(sent), "and notices when it is not so")
+	run(st, int(st.def().reload_time * 60.0) + 2)
+	check(st.ammo_u == 1 and st.reserve_u == 0, "one in, none left")
+	shots.clear()
+	run(st, 1, 0, 0, FIRE, shots)
+	run(st, 60)
+	check(shots.size() == 1 and not st.under and st.def().id == id, "with both gone the rifle is ready again by itself")
+	run(st, 2, 0, 0, X)
+	check(not st.under, "and X does nothing more")
+	shots.clear()
+	run(st, 10, 0, 0, FIRE, shots)
+	check(not shots.is_empty() and not shots[0].throw and shots[0].weapon == id, "the rifle fires")
+
+	st = _holding(id, WeaponDB.with_mod(0, launcher.slot, launcher.index))
+	run(st, 1, 0, 0, X)
+	run(st, 1)
+	run(st, 1, 0, 0, X)
+	check(not st.under and st.ammo_u == 1, "X again goes back")
+	run(st, 20)
+	run(st, 1, 0, 0, X)
+	run(st, 1, 0, 0, InputCmd.SLOT_A)
+	check(not st.under, "so does 1")
+	run(st, 20)
+	run(st, 1, 0, 0, X)
+	run(st, 1, 0, 0, InputCmd.SLOT_B)
+	run(st, 1, 0, 0, X)
+	check(st.slot == 1 and not st.under, "the sidearm has nothing under it")
+	run(st, 60)
+	run(st, 1, 0, 0, InputCmd.SLOT_A)
+	check(st.slot == 0 and not st.under and st.ammo_u == 1, "and coming back to the rifle, it is the rifle")
+	st = _holding(id)
+	run(st, 2, 0, 0, X)
+	check(not st.under and st.equip_left == 0.0, "without one X does nothing")
+
+	# --- where the grenade goes: the marks on the screen are right
+	var gun := launcher.gun
+	var off: Array[String] = []
+	for metres: int in Hud.Overlay.LOB_MARKS:
+		var up := atan(Grenade.lob(gun, metres))
+		var ev := ShotEvent.new()
+		ev.origin = Vector3(0, 300, 0)
+		ev.dir = Vector3(cos(up), sin(up), 0)
+		ev.weapon = gun.id
+		ev.throw = true
+		var g := Grenade.thrown(ev, Vector3.ZERO, _probe, 1, 0, 0)
+		var was := g.pos
+		while g.pos.y >= 300.0:
+			was = g.pos
+			g.step(_probe, DT)
+		var at := lerpf(was.x, g.pos.x, inverse_lerp(was.y, g.pos.y, 300.0))
+		if absf(at - metres) > 1.0:
+			off.append("%d m lands at %.1f" % [metres, at])
+	check(off.is_empty(), "held over by its marks, a grenade comes down where they say %s" % [off])
+	var hit := _thrown("Grenade Launcher", Vector3(-46, 1.6, 0), Vector3(1, -0.2, 0))
+	var ticks := 0
+	while hit.fuse > 0 and ticks < 300:
+		hit.step(_probe, DT)
+		ticks += 1
+	check(ticks < 20 and hit.pos.y < 0.2, "and it goes off on the first thing it meets (after %.2f s)" % (ticks * DT))
+	check(gun.is_explosive() and gun.contact == WeaponDef.CONTACT_GOES_OFF and gun.throw_speed > 50.0, "it is an impact grenade, a fast one")
+
+	# --- the shotgun
+	st = _holding(id, WeaponDB.with_mod(0, shotgun.slot, shotgun.index))
+	run(st, 1, 0, 0, X)
+	run(st, 20)
+	shots.clear()
+	run(st, 1, 0, 0, FIRE, shots)
+	check(shots.size() == shotgun.gun.pellets and not shots[0].throw and st.ammo_u == 1, "the shotgun fires %d pellets" % shots.size())
+	run(st, 10, 0, 0, 0, shots)
+	run(st, 1, 0, 0, FIRE, shots)
+	check(shots.size() == shotgun.gun.pellets, "then has to be worked")
+	run(st, ceili(shotgun.gun.shot_interval() * 60.0))
+	run(st, 1, 0, 0, FIRE, shots)
+	check(shots.size() == shotgun.gun.pellets * 2 and st.reload_left == 0.0, "and fires the other")
+	run(st, 60)
+	check(not st.under and st.ammo_a == rifle.mag_size, "and that was all")
+
+	# --- on the ground
+	var owner_ := _holding(id, WeaponDB.with_mod(0, launcher.slot, launcher.index))
+	owner_.ammo_u = 0
+	var drop := AmmoDrop.from_state(owner_, 3, 0)
+	var w := StreamPeerBuffer.new()
+	drop.write(w, 0)
+	w.seek(0)
+	drop = AmmoDrop.read(w, 0)
+	var taker := _holding(WeaponDB.primaries[1], WeaponDB.with_mod(0, launcher.slot, launcher.index))
+	run(taker, 1, 0, 0, X)
+	drop.swap(taker, 10)
+	check(taker.wpn_a == id and taker.ammo_u == 0 and taker.reserve_u == 1 and not taker.under, "a rifle picked up has in its launcher what was left in it")
+	drop.swap(taker, 20)
+	check(taker.ammo_u == 1 and taker.reserve_u == 1, "and swapped back, one's own does too")
+	taker.reserve_a = 0
+	var refill := AmmoDrop.from_state(_holding(taker.wpn_a), 4, 0)
+	refill.rounds = PackedInt32Array([999, 0])
+	refill.take(taker)
+	check(taker.ammo_a + taker.reserve_a == WeaponDB.get_def(taker.wpn_a, taker.mods_a).max_rounds(), "ammunition on the ground does not bring back the two magazines")
 
 
 ## `st` as its owner gets it from the server.

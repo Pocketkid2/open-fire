@@ -372,7 +372,11 @@ func _process(delta: float) -> void:
 		if node != null:
 			var from: Vector3 = entry[2]
 			node.global_position = from.lerp(g.pos, frac)
-			if not g.resting:
+			if WeaponDB.get_def(g.weapon).launches():
+				# Out of a rifled barrel: nose first.
+				if g.vel.length_squared() > 1.0 and absf(g.vel.normalized().y) < 0.99:
+					node.basis = Basis.looking_at(g.vel)
+			elif not g.resting:
 				node.rotate_object_local(Vector3(0.6, 0.3, 0.7).normalized(), delta * minf(g.vel.length(), 14.0))
 
 	_loot_timer -= delta
@@ -682,7 +686,14 @@ func _after_tick(cmd: InputCmd) -> void:
 		sfx.play("lighter" if WeaponDB.get_def(st.nade).casing == WeaponDef.CASING_BOTTLE else "pin", -7.0)
 	if not _shots.is_empty() and _shots[0].throw:
 		# The grenade itself appears when the server says it is in the air.
-		if not _shots[0].dir.is_zero_approx():
+		if def.launches():
+			stat_shots += 1
+			var steadied := PRONE_KICK * def.lying_recoil if st.lying() else 1.0
+			input.kick(def, st.aim_t, steadied)
+			if view:
+				view.viewmodel.on_shot(st.aim_t, lerpf(1.0, steadied, 0.5))
+			sfx.play_shot(def, -3.0, randf_range(0.97, 1.03))
+		elif not _shots[0].dir.is_zero_approx():
 			sfx.play("throw", -6.0, randf_range(0.95, 1.05))
 	elif not _shots.is_empty() and WeaponDB.get_def(_shots[0].weapon).is_melee():
 		stat_shots += 1
@@ -722,6 +733,10 @@ func _after_tick(cmd: InputCmd) -> void:
 		stat_vaults += 1
 	if st.slot != prev.slot:
 		sfx.play("equip", -6.0)
+	elif st.under != prev.under:
+		sfx.play("equip", -11.0, 1.15)
+	elif cmd.buttons & ~prev.prev_buttons & InputCmd.UNDER != 0 and not st.under and st.held_def().under != null and st.ammo_u + st.reserve_u == 0:
+		sfx.play("dry", -8.0)
 	if st.spot_wait > prev.spot_wait and view:
 		view.viewmodel.on_spot(st)
 
@@ -1418,7 +1433,12 @@ func _on_grenade(r: StreamPeerBuffer) -> void:
 	grenades[g.id] = [g, node, g.pos]
 	var p: ClientPlayer = players.get(g.owner)
 	# One that fell from a dead hand, or went off in a live one, was not thrown.
-	if p != null and g.owner != my_pid and g.fuse > 0 and p.model and p.model.visible:
+	var def := WeaponDB.get_def(g.weapon)
+	if p != null and g.owner != my_pid and def.launches():
+		if p.model and p.model.visible:
+			p.model.flash()
+		sfx.play_shot_at(def, g.pos, 2.0, randf_range(0.96, 1.04))
+	elif p != null and g.owner != my_pid and g.fuse > 0 and p.model and p.model.visible:
 		p.model.throw()
 		sfx.play_at("throw", g.pos, -6.0)
 

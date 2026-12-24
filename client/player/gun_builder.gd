@@ -27,6 +27,9 @@ extends RefCounted
 ##          "Bolt"     a bolt handle on the right; turned up and pulled back
 ##          "Cover"    a feed cover hinged at its front edge
 ##          "Bipod"    its legs, folded back; pose_bipod() puts them down
+##          "UnderBarrel", "UnderRound", "UnderPump", "UnderMuzzle"  the same of a
+##                     launcher or a shotgun under it: the barrel slides
+##                     forward to load, and the grenade is for the hand
 ##          "Barrels"  the front half of a gun that breaks open, at its hinge,
 ##                     with its front sight and any choke on it
 ##   meta   "sight_height"  where the eye lines up when aiming
@@ -39,6 +42,8 @@ const COPPER := Color(0.66, 0.36, 0.2)
 const SLAB := 3 ## WeaponDef.receiver_style of the big pistol
 const RING := 4 ## AttachmentDef.shape of a sight that replaces the iron ones
 const BIPOD := 3 ## and of what goes under the barrel without being held
+const LAUNCHER := 4 ## and of a whole second gun down there
+const SHOTGUN := 5
 const BIPOD_STANDS := 0.17 ## metres its legs reach down before they slide out
 const DOT := Color(1.0, 0.1, 0.06)
 const DOT_SIZE := 0.004 ## how large the dot of a sight looks: metres across, for each metre from the eye
@@ -103,10 +108,18 @@ static func build(def: WeaponDef, plain := false) -> Node3D:
 		for x: float in [-1.0, 1.0]:
 			_show(legs, "Leg", fit.bipod.leg).position.x = x * 0.016
 		pose_bipod(gun, 0.0)
-	var muzzle := Marker3D.new()
-	muzzle.name = "Muzzle"
-	muzzle.position = fit.muzzle
-	gun.add_child(muzzle)
+	for part: Dictionary in fit.hung.get("parts", []):
+		var node := _show(gun, part.name, part.mesh)
+		node.position = part.at
+		node.visible = part.get("shown", true)
+	var ends := {"Muzzle": fit.muzzle}
+	if fit.hung.has("muzzle"):
+		ends["UnderMuzzle"] = fit.hung.muzzle
+	for end: String in ends:
+		var muzzle := Marker3D.new()
+		muzzle.name = end
+		muzzle.position = ends[end]
+		gun.add_child(muzzle)
 	gun.set_meta("sight_height", fit.sight_height)
 	gun.set_meta("sight_z", fit.sight_z)
 	gun.set_meta("support", fit.support)
@@ -977,8 +990,12 @@ static func _fittings(def: WeaponDef, body: Dictionary) -> Dictionary:
 
 	var support: Vector3 = body.support
 	var bipod := {}
+	var hung := {}
 	if def.grip != null and def.grip.shape == BIPOD:
 		bipod = _bipod(m, def, front, guard, body.barrel_y, dark)
+	elif def.under != null and long_gun:
+		hung = _hung(m, def, front, guard, body.under, dark)
+		support = hung.support
 	elif def.grip != null and long_gun:
 		var under: float = body.under
 		var gz := front - guard * 0.45 if guard > 0.0 else front + 0.035
@@ -995,8 +1012,84 @@ static func _fittings(def: WeaponDef, body: Dictionary) -> Dictionary:
 			_: # vertical
 				m.rod(Vector3(0.0, under - 0.004, gz), Vector3(0.0, under - 0.094, gz + 0.006), 0.0145, 10, 0.016)
 	_fitted[key] = {"mesh": m.commit(), "ahead": ahead.commit() if hinged else null, "sights": top.commit() if on_part else null, "sight_height": sight_y, "sight_z": sight_z,
-			"muzzle": at + Vector3(0.0, 0.0, -0.01), "support": support, "bipod": bipod}
+			"muzzle": at + Vector3(0.0, 0.0, -0.01), "support": support, "bipod": bipod, "hung": hung}
 	return _fitted[key]
+
+
+## The launcher or the shotgun under `def`: what does not move goes into `m`. It
+## hangs from the handguard, whose underside is at `y`, with its own trigger just
+## ahead of the magazine.
+static func _hung(m: GunMesh, def: WeaponDef, front: float, guard: float, y: float, dark: Color) -> Dictionary:
+	var gun := def.under
+	var metal := gun.color_body
+	var r := gun.barrel_radius
+	var launcher := gun.launches()
+	var wall := r + (0.0045 if launcher else 0.0035)
+	var cy := y - wall - 0.007
+	var len := minf(gun.barrel_length, guard + 0.055)
+	var back := front + 0.012 # where the barrel meets the breech
+	var end := back - len
+	# The breech, and the trigger behind it.
+	m.paint(metal, GunMesh.METAL)
+	m.side([Vector2(back + 0.075, y + 0.004), Vector2(back - 0.004, y + 0.004), Vector2(back - 0.004, cy - wall * 0.95), Vector2(back + 0.03, cy - wall * 0.95), Vector2(back + 0.075, cy + wall * 0.1)], wall * 1.9, 0.004)
+	m.paint(dark, GunMesh.METAL)
+	m.strip([Vector2(back + 0.02, cy - wall * 0.9), Vector2(back + 0.034, cy - wall - 0.022), Vector2(back + 0.068, cy - wall - 0.02), Vector2(back + 0.076, cy + wall * 0.2)], 0.012, 0.0036)
+	m.paint(Color(0.42, 0.43, 0.45), GunMesh.STEEL)
+	m.strip([Vector2(back + 0.05, cy - wall * 0.5), Vector2(back + 0.048, cy - wall - 0.004), Vector2(back + 0.042, cy - wall - 0.013)], 0.006, 0.0044)
+	# What holds the other end up.
+	m.paint(dark, GunMesh.METAL)
+	m.box(Vector3(0.0, (y + cy) * 0.5 + 0.004, front - guard * 0.8), Vector3(0.02, y - cy + 0.004, 0.022), 0.002)
+	var parts: Array = []
+	var holds := Vector3(-0.006, cy - wall + 0.012, back - len * 0.5)
+	if launcher:
+		var barrel := GunMesh.new(_plain)
+		barrel.paint(metal.darkened(0.25), GunMesh.STEEL)
+		barrel.rod(Vector3.ZERO, Vector3(0.0, 0.0, -len), wall, 14, -1.0, r)
+		barrel.paint(metal.darkened(0.45), GunMesh.POLYMER)
+		barrel.rod(Vector3(0.0, 0.0, -len * 0.16), Vector3(0.0, 0.0, -len * 0.8), wall + 0.003, 14)
+		if not _plain:
+			for i in 6:
+				barrel.rod(Vector3(0.0, 0.0, -len * (0.2 + 0.1 * i)), Vector3(0.0, 0.0, -len * (0.24 + 0.1 * i)), wall + 0.0052, 14)
+		barrel.paint(gun.color_accent, GunMesh.POLYMER)
+		barrel.rod(Vector3(0.0, 0.0, -len * 0.9), Vector3(0.0, 0.0, -len * 0.93), wall + 0.001, 14)
+		var round_ := GunMesh.new(_plain)
+		_launched(round_, gun, r)
+		if _plain:
+			m.add(barrel.moved(Vector3(0.0, cy, back)))
+		else:
+			parts = [{"name": "UnderBarrel", "mesh": barrel.commit(), "at": Vector3(0.0, cy, back)},
+					{"name": "UnderRound", "mesh": round_.commit(), "at": Vector3(0.0, cy, back - 0.03), "shown": false}]
+	else:
+		var tube := len * 0.86
+		m.paint(metal, GunMesh.STEEL)
+		m.rod(Vector3(0.0, cy + 0.003, back), Vector3(0.0, cy + 0.003, end), wall, 12)
+		m.rod(Vector3(0.0, cy - wall * 1.5, back), Vector3(0.0, cy - wall * 1.5, back - tube), wall * 0.92, 12)
+		m.box(Vector3(0.0, cy - wall * 0.6, back - tube + 0.012), Vector3(0.014, wall * 2.2, 0.014), 0.002)
+		m.paint(HOLE, GunMesh.POLYMER)
+		m.rod(Vector3(0.0, cy + 0.003, end + 0.002), Vector3(0.0, cy + 0.003, end - 0.0005), r * 0.8, 10)
+		var pump := GunMesh.new(_plain)
+		var half := len * 0.23
+		pump.paint(dark, GunMesh.POLYMER)
+		pump.along([Vector2(-0.018, -0.026), Vector2(0.018, -0.026), Vector2(0.025, -0.01), Vector2(0.022, 0.012), Vector2(-0.022, 0.012), Vector2(-0.025, -0.01)], half, -half, 0.004)
+		pump.paint(dark.darkened(0.4), GunMesh.POLYMER)
+		for i in (0 if _plain else 5):
+			pump.box(Vector3(0.0, -0.01, half * (0.7 - 0.35 * i)), Vector3(0.0512, 0.018, 0.005))
+		var at := Vector3(0.0, cy - wall * 0.8, back - len * 0.52)
+		holds = at + Vector3(-0.008, -0.03, 0.0)
+		if _plain:
+			m.add(pump.moved(at))
+		else:
+			parts = [{"name": "UnderPump", "mesh": pump.commit(), "at": at}]
+	return {"parts": parts, "support": holds, "muzzle": Vector3(0.0, cy, end - 0.01)}
+
+
+## A grenade for a launcher with a bore of radius `r`, nose forwards.
+static func _launched(m: GunMesh, gun: WeaponDef, r: float) -> void:
+	m.paint(BRASS, GunMesh.BRASS)
+	m.rod(Vector3(0.0, 0.0, 0.05), Vector3(0.0, 0.0, 0.004), r * 0.94, 12)
+	m.paint(gun.color_accent, GunMesh.POLYMER)
+	m.rod(Vector3(0.0, 0.0, 0.004), Vector3(0.0, 0.0, -0.022), r * 0.96, 12)
+	m.rod(Vector3(0.0, 0.0, -0.022), Vector3(0.0, 0.0, -0.05), r * 0.96, 12, r * 0.42)
 
 
 ## Iron sights: two posts at the back, or a ring to look through, and one with a
@@ -1382,6 +1475,13 @@ static func _point(parent: Node3D, at: Vector3, dir: Vector3, size: Vector3, mat
 ## same way, so the fuze, the lever and the pin sit in the same place on each. A
 ## bottle has none of those: it has a rag, which burns unless it is `pinned`.
 static func grenade(def: WeaponDef, pinned := false) -> Node3D:
+	if def.casing == WeaponDef.CASING_SHELL:
+		var shell := GunMesh.new()
+		_launched(shell, def, def.barrel_radius)
+		var flying := Node3D.new()
+		flying.name = "Grenade"
+		_show(flying, "Body", shell.commit())
+		return flying
 	if def.casing == WeaponDef.CASING_BOTTLE:
 		return _bottle(def, not pinned)
 	var g := Node3D.new()

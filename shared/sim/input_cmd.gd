@@ -21,6 +21,7 @@ const PRONE := 2048
 const SPOT := 4096 ## point out the enemies in view
 const MELEE := 8192 ## one swing of the knife, whatever is in hand
 const SLOT_D := 16384 ## a grenade in hand
+const UNDER := 32768 ## over to the gun under the gun, and back
 
 const WIRE_SIZE := 17
 

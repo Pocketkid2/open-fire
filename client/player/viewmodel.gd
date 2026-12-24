@@ -45,7 +45,13 @@ const ARM_TOP := 0.051
 ## into the gap before the next shot and takes cycle_seconds().
 const CYCLE_START := 0.16
 
+## Holding the gun by its magazine, to fire what is under it.
+const BY_MAG := Vector3(0.0, -0.125, 0.045)
+const BY_MAG_TURN := Vector3(0.62, 0.3, 0.0)
+
 var def: WeaponDef
+## What the trigger fires: that, or what is under it.
+var firing: WeaponDef
 var gun: Node3D
 var flash: MeshInstance3D
 
@@ -62,6 +68,8 @@ var _pump_rest := Vector3.ZERO
 var _bolt: Node3D
 var _bolt_rest := Vector3.ZERO
 var _muzzle: Node3D
+var _under_muzzle: Node3D
+var _under := 0.0 # 0..1: how far the hands have gone over to the gun under the gun
 var _sight_height := 0.1
 var _ads_pos := Vector3.ZERO
 var _left_arm: Node3D
@@ -132,7 +140,10 @@ func set_weapon(p_def: WeaponDef) -> void:
 	_slide = gun.get_node_or_null("Slide") as Node3D
 	_slide_t = 0.0
 	_muzzle = gun.get_node_or_null("Muzzle") as Node3D
-	_pump = gun.get_node_or_null("Pump") as Node3D
+	_under_muzzle = gun.get_node_or_null("UnderMuzzle") as Node3D
+	_under = 0.0
+	firing = def
+	_pump = gun.get_node_or_null("UnderPump" if def.under != null else "Pump") as Node3D
 	_pump_rest = _pump.position if _pump else Vector3.ZERO
 	_bolt = gun.get_node_or_null("Bolt") as Node3D
 	_bolt_rest = _bolt.position if _bolt else Vector3.ZERO
@@ -240,7 +251,8 @@ func _no_shadows(node: Node) -> void:
 
 
 func muzzle_position() -> Vector3:
-	return _muzzle.global_position if _muzzle else global_position
+	var from := _under_muzzle if firing != def and _under_muzzle else _muzzle
+	return from.global_position if from else global_position
 
 
 ## A shot was fired this tick. `share` is how much of the kick gets through.
@@ -252,13 +264,16 @@ func on_shot(aim_t: float, share := 1.0) -> void:
 		return
 	var ads := lerpf(1.0, 0.55, aim_t) * share
 	var w := TAU * _kick_pos.frequency
-	_kick_pos.impulse(Vector3(_rng.randf_range(-0.25, 0.25), 0.2, 1.0) * def.kick_back * w * 1.5 * ads)
+	_kick_pos.impulse(Vector3(_rng.randf_range(-0.25, 0.25), 0.2, 1.0) * firing.kick_back * w * 1.5 * ads)
 	var wr := TAU * _kick_rot.frequency
-	_kick_rot.impulse(Vector3(deg_to_rad(def.kick_up), deg_to_rad(def.kick_up) * _rng.randf_range(-0.35, 0.35),
-			deg_to_rad(def.kick_up) * _rng.randf_range(-0.6, 0.6)) * wr * 1.4 * ads)
+	_kick_rot.impulse(Vector3(deg_to_rad(firing.kick_up), deg_to_rad(firing.kick_up) * _rng.randf_range(-0.35, 0.35),
+			deg_to_rad(firing.kick_up) * _rng.randf_range(-0.6, 0.6)) * wr * 1.4 * ads)
 	_slide_t = SLIDE_TIME
-	if def.suppressed:
+	if firing.suppressed:
 		return
+	var from := _under_muzzle if firing != def and _under_muzzle else _muzzle
+	if from:
+		flash.position = from.position + Vector3(0.0, 0.0, -0.07)
 	_flash_t = 0.045
 	flash.visible = true
 	flash.rotation.z = _rng.randf() * TAU
@@ -304,7 +319,8 @@ static func bob_offset(phase: float) -> Vector3:
 ## the phase of the walk, which the view bobs to as well.
 func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, stride := 0.0) -> void:
 	if st.weapon_id() != _weapon_id or st.weapon_mods() != _mods:
-		set_weapon(st.def())
+		set_weapon(st.held_def())
+	firing = st.def()
 	if _flash_t > 0.0:
 		_flash_t -= delta
 		if _flash_t <= 0.0:
@@ -354,8 +370,15 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 	pos += Vector3(-0.06, -0.075, 0.06) * sprint
 	rot += Vector3(deg_to_rad(-24.0), deg_to_rad(42.0), deg_to_rad(14.0)) * sprint
 
+	# Over to what is under the gun: that comes up nearer to the middle.
+	_under = move_toward(_under, 1.0 if st.under else 0.0, delta / WeaponSim.UNDER_TIME)
+	var over := smoothstep(0.0, 1.0, _under) * (1.0 - aim) * (1.0 - sprint)
+	pos += Vector3(-0.025, 0.035, 0.03) * over
+	rot += Vector3(deg_to_rad(2.0), deg_to_rad(1.5), deg_to_rad(7.0)) * over
+	pos.y -= 0.03 * sin(PI * _under)
+
 	# Equip: comes up from below the screen.
-	if st.equip_left > 0.0 and def.equip_time > 0.0:
+	if st.equip_left > 0.0 and def.equip_time > 0.0 and _under <= 0.0 and not st.under:
 		var e := clampf(st.equip_left / def.equip_time, 0.0, 1.0)
 		e = e * e
 		pos.y -= 0.26 * e
@@ -702,7 +725,7 @@ var _hold_rot := Vector3.ZERO
 func _pose_hands(st: PlayerState, delta: float) -> void:
 	if _reload == null:
 		return
-	if st.reload_left <= 0.0 or def.reload_time <= 0.0:
+	if st.reload_left <= 0.0 or firing.reload_time <= 0.0:
 		if _last_reload_p > 0.0:
 			_reload.break_off()
 		_last_reload_p = 0.0
@@ -712,18 +735,18 @@ func _pose_hands(st: PlayerState, delta: float) -> void:
 		_hold_rot = _reload.gun_rot
 		_apply_hand()
 		var cycle := -1.0
-		if def.action != 0 and st.cooldown > 0.0 and st.ammo() > 0 and st.equip_left <= 0.0:
-			var interval := def.shot_interval()
-			var span := minf(cycle_seconds(def) / interval, 0.95 - CYCLE_START)
+		if firing.action != 0 and st.cooldown > 0.0 and st.ammo() > 0 and st.equip_left <= 0.0:
+			var interval := firing.shot_interval()
+			var span := minf(cycle_seconds(firing) / interval, 0.95 - CYCLE_START)
 			cycle = (1.0 - st.cooldown / interval - CYCLE_START) / span
 		_work_action(cycle)
 		if _slide != null:
 			# Back with the shot and home again; it stays back on an empty gun.
 			var u := 1.0 - _slide_t / SLIDE_TIME
-			var back := 1.0 if st.ammo() == 0 else smoothstep(0.0, 0.3, u) * (1.0 - smoothstep(0.4, 1.0, u)) if _slide_t > 0.0 else 0.0
+			var back := 1.0 if st.ammo() == 0 and not st.under else smoothstep(0.0, 0.3, u) * (1.0 - smoothstep(0.4, 1.0, u)) if _slide_t > 0.0 else 0.0
 			_slide.position.z += back * float(gun.get_meta("slide_travel", 0.0))
 		return
-	var p := WeaponSim.reload_progress(st, def)
+	var p := WeaponSim.reload_progress(st, firing)
 	# A reload from empty ends with a round being chambered. With one still in
 	# there it just settles.
 	var chambering := WeaponSim.reload_chambers(st)
@@ -733,15 +756,18 @@ func _pose_hands(st: PlayerState, delta: float) -> void:
 		_reload.break_off()
 		_last_reload_p = p
 	_last_count = shells
-	_reload.pose(p, chambering, shells)
+	if firing.launches():
+		_reload.pose_under(p)
+	else:
+		_reload.pose(p, chambering, shells)
 	_reload.ease_in(delta)
 	_hold_pos = _reload.gun_pos
 	_hold_rot = _reload.gun_rot
 	_apply_hand()
-	var from := ReloadMotion.worked_at(def, shells)
-	_work_action((p - from) / (0.99 - from) if chambering and def.action != 0 else -1.0)
+	var from := ReloadMotion.worked_at(firing, shells)
+	_work_action((p - from) / (0.99 - from) if chambering and firing.action != 0 else -1.0)
 	# Whatever makes a noise also gives the gun a knock.
-	for cue: Array in ReloadMotion.cues(def, chambering, shells):
+	for cue: Array in ReloadMotion.cues(firing, chambering, shells):
 		if _last_reload_p < cue[0] and p >= cue[0]:
 			_kick_pos.impulse(Vector3(0.0, 0.8, 0.35) * cue[3])
 			_kick_rot.impulse(Vector3(1.1, 0.0, 0.7) * cue[3])
@@ -755,6 +781,11 @@ func _apply_hand() -> void:
 	if _right_arm != null:
 		_right_arm.position = RIGHT_REST + _reload.fist.origin
 		_right_arm.basis = _reload.fist.basis * Basis.from_euler(RIGHT_TURN)
+		if _under > 0.0:
+			var mag := gun.get_node_or_null("Mag") as Node3D
+			var by := smoothstep(0.0, 1.0, _under) * (1.0 - _reload.regrip)
+			_right_arm.position = _right_arm.position.lerp(BY_MAG + Vector3(0.0, 0.0, mag.position.z if mag else 0.0), by)
+			_right_arm.rotation = _right_arm.rotation.lerp(BY_MAG_TURN, by)
 
 
 ## How long it takes to work the bolt or the pump of `def`. A bolt as big as a

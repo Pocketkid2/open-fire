@@ -48,6 +48,9 @@ static func spawn(st: PlayerState, pos: Vector3, yaw: float, primary: int, sidea
 	st.reserve_a = a.reserve
 	st.ammo_b = b.mag_size
 	st.reserve_b = b.reserve
+	if a.under != null:
+		st.ammo_u = a.under.mag_size
+		st.reserve_u = a.under.reserve
 	st.equip_left = a.equip_time
 	st.grenades = WeaponDB.get_def(st.nade).reserve
 	st.snap_floats()

@@ -20,7 +20,7 @@ source libraries unpacked somewhere (see CREDITS.md for where they come from):
         --film-explosions /path/to/SSE_Library_EXPLOSIONS \
         --film-guns /path/to/SSE_Library_GUNS
 
-Any source left out is skipped, and the game synthesizes whatever has no file.
+--launcher needs no source. Any source left out is skipped, and the game synthesizes whatever has no file.
 The output is plain 16-bit mono .wav: these are short, and uncompressed sound
 costs nothing to play and starts on the exact sample.
 
@@ -579,6 +579,7 @@ BLAST_SECONDS = 2.9
 # changes the rate in the same step.
 THEN_MONO = "aformat=channel_layouts=stereo,aformat=channel_layouts=mono"
 BLAST_LOUDNESS = -7.5
+LAUNCHER_LOUDNESS = -17.5
 # From far off only the boom gets through, later and longer than the bang.
 FAR_BLASTS = [("EXPLReal_Single_heavy_explosions_1", 0.03), ("EXPLReal_Heavy_explosions_2_takes", 5.23), ("EXPLReal_Incoming", 15.41)]
 FAR_BLAST_SECONDS = 3.6
@@ -823,6 +824,26 @@ def build_bounces(pack, out_dir):
         print("bounce_%d  %.2f s" % (i + 1, len(a) / RATE))
 
 
+def build_launcher(out_dir):
+    """A grenade leaving a launcher: shot_launcher_*.wav. A small charge in a wide
+    pipe makes no crack, only a hollow thump and the breath after it."""
+    for i, (note, seed) in enumerate(((64, 3), (61, 8), (67, 21))):
+        rng = random.Random(seed)
+        a = silence(0.9)
+        lay(a, punch(0.5, note * 3.4, note, 0.022, 0.085, 1.9, 0.0012), 0.0, 1.0)
+        for times, gain, dies in ((4.3, 0.42, 0.045), (6.9, 0.2, 0.03), (11.2, 0.09, 0.016)):
+            pipe = silence(0.3)
+            for j in range(len(pipe)):
+                t = j / RATE
+                pipe[j] = math.sin(2 * math.pi * note * times * t) * min(t / 0.0015, 1) * math.exp(-t / dies)
+            lay(a, pipe, 0.001, gain)
+        lay(a, burst(0.12, rng, 5200, 700, 0.012, 0.02, 0.2), 0.0, 0.5)
+        lay(a, burst(0.7, rng, 1500, 260, 0.09, 0.12, 0.35), 0.006, 0.22)
+        a = ring_out(a, 0.5, 0.16, 1800, 0.012)
+        fade(a, 0.0003, 0.3)
+        write_to_momentary(os.path.join(out_dir, "shot_launcher_%d.wav" % (i + 1)), a, LAUNCHER_LOUDNESS)
+
+
 def build_kills(pack, out_dir):
     """What plays when you get somebody: kill.wav and kill_head.wav."""
     n = int(KILL_SECONDS * RATE)
@@ -870,6 +891,7 @@ def main():
     ap.add_argument("--film-crashes", help="a folder with the Red Library Crashes recordings (flac); needs --film-glass")
     ap.add_argument("--film-glass", help="a folder with the SSE Library GLASS recordings (wav); needs --film-crashes")
     ap.add_argument("--film-explosions", help="a folder with the SSE Library EXPLOSIONS recordings (wav); needs --firearms")
+    ap.add_argument("--launcher", action="store_true", help="the grenade launcher's shot, which needs no recordings")
     ap.add_argument("--film-guns", help="a folder with the SSE Library GUNS recordings (wav)")
     ap.add_argument("--out", default=os.path.join(here, "..", "assets", "audio", "sfx"))
     args = ap.parse_args()
@@ -891,6 +913,8 @@ def main():
         build_blasts(args.film_explosions, args.firearms, args.out)
     if args.film_guns:
         build_heavy_handling(args.film_guns, args.out)
+    if args.launcher:
+        build_launcher(args.out)
     build_handling(
         {"handgun_reload": args.handgun_reload, "shotgun_rack": args.shotgun_rack, "handling_guns": args.handling_guns, "foley": args.foley},
         args.out,

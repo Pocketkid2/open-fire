@@ -5,8 +5,9 @@ extends Resource
 ## in content/weapons/ with no code changes.
 
 @export var display_name := "Weapon"
-## A loadout has one of each.
-@export_enum("Primary", "Sidearm", "Melee", "Grenade") var slot_type := 0
+## A loadout has one of each, but for what hangs under a gun: that comes as an
+## attachment (AttachmentDef.gun).
+@export_enum("Primary", "Sidearm", "Melee", "Grenade", "Under a gun") var slot_type := 0
 @export_enum("Assault rifle", "SMG", "Marksman rifle", "Sniper rifle", "Shotgun", "Machine gun", "Pistol", "Melee", "Grenade") var weapon_class := 0
 ## What to call it where that says too little: "Revolver" and not "Pistol".
 @export var class_label := ""
@@ -81,7 +82,7 @@ extends Resource
 @export var quick := 0.7
 
 @export_group("Thrown")
-## Grenades only. Seconds from the pin coming out to going off, and how hard it
+## Grenades, and launchers of them. Seconds from the pin coming out to going off, and how hard it
 ## is thrown. A grenade's damage_near is dealt within range_near metres of
 ## the blast and falls away to damage_far at range_far; `reserve` is how many
 ## are carried. One with a fuse of 0 has none: it only goes off on contact.
@@ -158,7 +159,7 @@ extends Resource
 ## Melee weapons: what kind it is, which is also how it is swung.
 @export_enum("Knife", "Hook", "Spike", "Machete", "Hatchet", "Hammer") var blade := 0
 ## Grenades: the shape of the body.
-@export_enum("Round", "Egg", "Puck", "Can", "Ball", "Bottle") var casing := 0
+@export_enum("Round", "Egg", "Puck", "Can", "Ball", "Bottle", "Shell") var casing := 0
 
 @export_group("Sound")
 ## Which recorded gunshots to use, if any exist: "rifle" plays the takes of
@@ -186,8 +187,10 @@ const CLASS_SNIPER := 3
 const CLASS_SHOTGUN := 4
 const CLASS_MACHINE_GUN := 5
 const CLASS_PISTOL := 6
+const CLASS_GRENADE := 8
 const SLOT_MELEE := 2
 const SLOT_GRENADE := 3
+const SLOT_UNDER := 4
 const ACTION_BOLT := 1
 const ACTION_PUMP := 2
 const MAG_BOX := 1
@@ -224,6 +227,7 @@ const CASING_PUCK := 2
 const CASING_CAN := 3
 const CASING_BALL := 4
 const CASING_BOTTLE := 5
+const CASING_SHELL := 6
 
 ## Assigned by WeaponDB at load.
 var id := 0
@@ -235,6 +239,8 @@ var barrel: AttachmentDef
 var grip: AttachmentDef
 var ammo: AttachmentDef
 var magazine: AttachmentDef
+## The gun under this one, or null: aimed and carried as this one is.
+var under: WeaponDef
 var suppressed := false
 ## What is left of the kick and of the spread while lying down, on top of what
 ## lying down does by itself.
@@ -299,9 +305,14 @@ func is_grenade() -> bool:
 	return slot_type == SLOT_GRENADE
 
 
+## A gun that fires grenades.
+func launches() -> bool:
+	return slot_type == SLOT_UNDER and weapon_class == CLASS_GRENADE
+
+
 ## Goes off with a bang that can hurt somebody.
 func is_explosive() -> bool:
-	return is_grenade() and effect == EFFECT_BLAST
+	return (is_grenade() or launches()) and effect == EFFECT_BLAST
 
 
 ## Without a fuse this is how long one can be in the air, so that one that has

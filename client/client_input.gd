@@ -50,7 +50,7 @@ static func setup_actions() -> void:
 		"jump": [KEY_SPACE],
 		"sprint": [KEY_SHIFT],
 		"crouch": [KEY_C, KEY_CTRL],
-		"prone": [KEY_Z, KEY_X],
+		"prone": [KEY_Z],
 		"reload": [KEY_R],
 		"slot_a": [KEY_1],
 		"slot_b": [KEY_2],
@@ -60,6 +60,7 @@ static func setup_actions() -> void:
 		"use": [KEY_E],
 		"spot": [KEY_Q],
 		"melee": [KEY_F],
+		"under": [KEY_X],
 		"scoreboard": [KEY_TAB],
 		"stats_bar": [KEY_F3],
 	}
@@ -212,6 +213,8 @@ func sample(seq: int, render_tick: float) -> InputCmd:
 			b |= InputCmd.SPOT
 		if Input.is_action_pressed("melee"):
 			b |= InputCmd.MELEE
+		if Input.is_action_pressed("under"):
+			b |= InputCmd.UNDER
 		if _wheel != 0:
 			b |= [InputCmd.SLOT_A, InputCmd.SLOT_B, InputCmd.SLOT_C, InputCmd.SLOT_D][_wheel_to()]
 		var held := 0
