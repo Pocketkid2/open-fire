@@ -32,6 +32,8 @@ extends RefCounted
 ##                     forward to load, and the grenade is for the hand
 ##          "Barrels"  the front half of a gun that breaks open, at its hinge,
 ##                     with its front sight and any choke on it
+##          "Barrels/Ladder"  a launcher's sight, lying flat; pose_ladder()
+##                     stands it up
 ##   meta   "sight_height"  where the eye lines up when aiming
 ##          "sight_z"       where along the gun the sight nearest to the eye is
 ##          "support"       where the other hand holds on
@@ -44,6 +46,10 @@ const RING := 4 ## AttachmentDef.shape of a sight that replaces the iron ones
 const BIPOD := 3 ## and of what goes under the barrel without being held
 const LAUNCHER := 4 ## and of a whole second gun down there
 const SHOTGUN := 5
+const CHAMBER := 0.0059 ## radius of a hole in a revolver's cylinder
+const CHAMBERS_AT := 0.62 ## and how far out they are, as a share of its own
+const LADDER_HIGH := 0.064 ## metres from a launcher's barrel to the line of sight
+const LADDER_AT := 0.3 ## and how far along the barrel the ladder stands
 const BIPOD_STANDS := 0.17 ## metres its legs reach down before they slide out
 const DOT := Color(1.0, 0.1, 0.06)
 const DOT_SIZE := 0.004 ## how large the dot of a sight looks: metres across, for each metre from the eye
@@ -98,8 +104,9 @@ static func build(def: WeaponDef, plain := false) -> Node3D:
 		_show(barrels, "Ahead", fit.ahead).position = -barrels.position
 	if fit.sights != null:
 		var holder: Node3D = gun.get_node(NodePath(body.sights_on))
-		var sights := _show(holder, "Sights", fit.sights)
-		sights.position = -holder.position
+		var sights := _show(holder, "Ladder" if body.has("ladder") else "Sights", fit.sights)
+		sights.position = body.get("ladder", Vector3.ZERO) - holder.position
+		pose_ladder(gun, 0.0)
 	if not fit.bipod.is_empty():
 		var legs := Node3D.new()
 		legs.name = "Bipod"
@@ -469,6 +476,13 @@ static func pose_bipod(gun: Node3D, down: float, height := 0.3) -> void:
 		leg.scale.z = lerpf(1.0, clampf(height / BIPOD_STANDS, 1.0, 2.4), down)
 
 
+## The ladder on a launcher: lying along the barrel at 0, up to look through at 1.
+static func pose_ladder(gun: Node3D, up: float) -> void:
+	var ladder := gun.get_node_or_null("Barrels/Ladder") as Node3D
+	if ladder != null:
+		ladder.rotation.x = -PI * 0.5 * (1.0 - up)
+
+
 # ---------------------------------------------------------------- magazines
 
 ## A box magazine hanging from its origin, bent forward by `curve` degrees,
@@ -640,7 +654,8 @@ static func _pump_gun(def: WeaponDef) -> Dictionary:
 
 
 ## Two barrels side by side on a hinge: a pocket gun with hammers and a pistol
-## grip, or with a stock the full-length one.
+## grip, or with a stock the full-length one. For a single round it is one fat
+## barrel, which is a grenade launcher.
 static func _break_action(def: WeaponDef) -> Dictionary:
 	var m := GunMesh.new(_plain)
 	var w := def.body_size.x
@@ -649,20 +664,22 @@ static func _break_action(def: WeaponDef) -> Dictionary:
 	var metal := def.color_body
 	var dark := metal.darkened(0.4)
 	var fur := _furniture(def)
-	var barrel_y := h * 0.66
 	var r := def.barrel_radius
+	var single := def.mag_size == 1
+	var barrel_y := h - r * 1.12 - 0.002 if single else h * 0.66
 	var breech := front + 0.03
 	var long := def.stock_length > 0.0
 	m.paint(metal, GunMesh.STEEL)
 	if long:
 		m.side([Vector2(0.03, h * 0.04), Vector2(0.056, h * 0.3), Vector2(0.056, h * 0.62), Vector2(0.03, h * 0.9), Vector2(-0.01, h), Vector2(breech, h), Vector2(breech, h * 0.3),
 				Vector2(front - 0.012, h * 0.24), Vector2(front - 0.012, 0.0), Vector2(front + 0.03, -0.006), Vector2(0.01, -0.005)], w * 0.86, 0.007)
-		# Engraved plates let into the sides.
-		m.paint(def.color_accent, GunMesh.STEEL)
+		# Engraved plates let into the sides, or plain steel for a tool.
+		m.paint(metal.lightened(0.06) if single else def.color_accent, GunMesh.STEEL)
 		m.side([Vector2(0.036, h * 0.3), Vector2(0.026, h * 0.62), Vector2(breech + 0.014, h * 0.72), Vector2(breech + 0.008, h * 0.3), Vector2(front + 0.004, h * 0.12), Vector2(0.014, h * 0.12)], w * 0.875, 0.001)
 		m.paint(dark, GunMesh.STEEL)
 		m.side([Vector2(-0.006, h), Vector2(0.002, h + 0.004), Vector2(0.034, h * 0.98), Vector2(0.038, h * 0.86), Vector2(0.03, h * 0.84)], 0.011, 0.002) # the lever that opens it
-		m.strip([Vector2(-0.008, 0.008), Vector2(-0.006, -0.008), Vector2(-0.01, -0.02), Vector2(-0.016, -0.026)], 0.0065, 0.0046) # a trigger for each barrel
+		if not single:
+			m.strip([Vector2(-0.008, 0.008), Vector2(-0.006, -0.008), Vector2(-0.01, -0.02), Vector2(-0.016, -0.026)], 0.0065, 0.0046) # a trigger for each barrel
 	else:
 		m.side([Vector2(0.058, h * 0.12), Vector2(0.066, h * 0.5), Vector2(0.04, h * 0.9), Vector2(breech + 0.004, h * 1.0), Vector2(breech, h * 0.96), Vector2(breech, h * 0.3),
 				Vector2(front - 0.012, h * 0.24), Vector2(front - 0.012, 0.0), Vector2(front + 0.03, -0.006), Vector2(0.03, -0.004)], w * 0.86, 0.006)
@@ -690,27 +707,35 @@ static func _break_action(def: WeaponDef) -> Dictionary:
 
 	var hinge := Vector3(0.0, h * 0.14, front - 0.002)
 	var bores: Array[float] = [-r - 0.0006, r + 0.0006]
+	if single:
+		bores = [0.0]
 	var b := GunMesh.new(_plain)
 	var len := def.barrel_length
 	var muzzle_z := front - len
 	b.paint(dark, GunMesh.STEEL)
 	for at in bores:
-		b.rod(Vector3(at, barrel_y, breech - 0.001) - hinge, Vector3(at, barrel_y, muzzle_z) - hinge, r * 1.12, 14, r)
-	b.box(Vector3(0.0, barrel_y + r * 0.8, (breech + muzzle_z) * 0.5) - hinge, Vector3(0.007, r * 0.7, breech - muzzle_z))
-	b.box(Vector3(0.0, barrel_y - r * 0.7, front - len * 0.4) - hinge, Vector3(r * 1.4, r * 0.9, len * 0.7))
-	if long:
+		b.bored(Vector3(at, barrel_y, breech - 0.001) - hinge, Vector3(at, barrel_y, muzzle_z) - hinge, r * 1.12, r * (1.0 if single else 0.9), 16, 0.0, r * 1.12 if single else r)
+	if single:
+		_launcher_fittings(b, def, hinge, front, barrel_y)
+	else:
+		# What joins them, without closing them up.
+		b.box(Vector3(0.0, barrel_y + r * 0.86, (breech + muzzle_z) * 0.5) - hinge, Vector3(0.0066, r * 0.58, breech - muzzle_z))
+		b.box(Vector3(0.0, barrel_y - r * 0.82, front - len * 0.4) - hinge, Vector3(r * 0.5, r * 0.52, len * 0.7))
+	if long and not single:
 		# A sighting rib on little posts, level with the top of the action.
 		b.box(Vector3(0.0, h - 0.0015, (breech + muzzle_z) * 0.5) - hinge, Vector3(0.0085, 0.003, breech - muzzle_z))
 		var posts := int(len / (0.18 if _plain else 0.055))
 		for i in posts + 1:
 			var z := lerpf(breech - 0.008, muzzle_z + 0.008, float(i) / posts)
 			b.box(Vector3(0.0, (barrel_y + r + h) * 0.5 - 0.002, z) - hinge, Vector3(0.006, h - barrel_y - r + 0.004, 0.012))
-	b.paint(HOLE, GunMesh.POLYMER)
-	for at in bores:
-		b.rod(Vector3(at, barrel_y, breech) - hinge, Vector3(at, barrel_y, breech - 0.002) - hinge, r * 0.86, 12)
-		b.rod(Vector3(at, barrel_y, muzzle_z - 0.0004) - hinge, Vector3(at, barrel_y, muzzle_z + 0.002) - hinge, r * 0.8, 12)
 	b.paint(fur, _finish(def))
-	if long:
+	if single:
+		# A fore-end as thick as the barrel is, up both sides of it.
+		var under := barrel_y - r * 1.06 - hinge.y
+		b.side([Vector2(-0.012, -0.022), Vector2(-0.012, under), Vector2(-len * 0.6, under), Vector2(-len * 0.56, -0.012), Vector2(-len * 0.3, -0.024)], w * 0.98, 0.009)
+		for x: float in [-1.0, 1.0]:
+			b.side([Vector2(-0.012, under - 0.002), Vector2(-0.012, h * 0.34), Vector2(-len * 0.56, h * 0.32), Vector2(-len * 0.62, h * 0.2), Vector2(-len * 0.6, under - 0.002)], w * 0.5 - 0.021, 0.002, x * (w * 0.245 + 0.0105))
+	elif long:
 		b.side([Vector2(-0.012, -0.004), Vector2(-0.012, h * 0.4), Vector2(-len * 0.4, h * 0.36), Vector2(-len * 0.44, h * 0.22), Vector2(-len * 0.4, h * 0.04), Vector2(-len * 0.2, -0.008)], w * 0.86, 0.009)
 	else:
 		b.side([Vector2(-0.012, -0.004), Vector2(-0.012, h * 0.36), Vector2(-len * 0.56, h * 0.34), Vector2(-len * 0.62, h * 0.2), Vector2(-len * 0.5, -0.006)], w * 0.8, 0.008)
@@ -718,12 +743,54 @@ static func _break_action(def: WeaponDef) -> Dictionary:
 		b.rod(Vector3(0.0, barrel_y + r * 1.15, muzzle_z + 0.012) - hinge, Vector3(0.0, barrel_y + r * 1.15 + 0.005, muzzle_z + 0.012) - hinge, 0.0028, 8)
 
 	var shells := GunMesh.new(_plain)
-	for at in bores:
-		_shell(shells, Vector3(at, 0.0, 0.002), Vector3(at, 0.0, -0.056), r * 0.84, _shell_color(def))
-	return {"shape": m, "sights_on": ".", "rail_back": -0.008 if long else 0.032, "guard": 0.0, "front": front, "barrel_y": barrel_y, "under": 0.0, "bores": bores, "muzzle_on": "Barrels",
+	var mag := {"name": "Mag", "at": Vector3(0.0, barrel_y, breech - 0.003)}
+	if single:
+		var inside := GunMesh.new(_plain)
+		_launched(shells, inside, def, r)
+		mag.rounds = inside.moved(Vector3(0.0, 0.0, -0.046)).commit()
+		shells.moved(Vector3(0.0, 0.0, -0.046))
+	else:
+		for at in bores:
+			_shell(shells, Vector3(at, 0.0, 0.0026), Vector3(at, 0.0, -0.056), r * 0.84, _shell_color(def))
+	mag.mesh = shells.commit()
+	var made := {"shape": m, "sights_on": ".", "rail_back": -0.008 if long else 0.032, "guard": 0.0, "front": front, "barrel_y": barrel_y, "under": 0.0, "bores": bores, "muzzle_on": "Barrels",
 			"support": Vector3(-0.008, -0.004, front - len * (0.24 if long else 0.34)),
-			"parts": [{"name": "Barrels", "mesh": b.commit(), "at": hinge},
-				{"name": "Mag", "mesh": shells.commit(), "at": Vector3(0.0, barrel_y, breech - 0.003)}]}
+			"parts": [{"name": "Barrels", "mesh": b.commit(), "at": hinge}, mag]}
+	if single:
+		made.ladder = Vector3(0.0, barrel_y + r * 1.12, front - len * LADDER_AT)
+		# From across a room it is not there.
+		made.sights_on = "." if _plain else "Barrels"
+	return made
+
+
+## What is on the barrel of a launcher that breaks open: bands round both ends,
+## and what the ladder is hinged to.
+static func _launcher_fittings(b: GunMesh, def: WeaponDef, hinge: Vector3, front: float, barrel_y: float) -> void:
+	var r := def.barrel_radius
+	var len := def.barrel_length
+	var top := barrel_y + r * 1.12
+	var dark := def.color_body.darkened(0.55)
+	b.paint(def.color_body.darkened(0.2), GunMesh.STEEL)
+	for band: Vector2 in [Vector2(0.0, 0.02), Vector2(len - 0.022, 0.02)]:
+		b.rod(Vector3(0.0, barrel_y, front - band.x) - hinge, Vector3(0.0, barrel_y, front - band.x - band.y) - hinge, r * 1.2, 16, -1.0, r * 1.06)
+	b.paint(dark, GunMesh.METAL)
+	b.box(Vector3(0.0, top, front - len * LADDER_AT) - hinge, Vector3(0.044, 0.006, 0.016), 0.001)
+
+
+## The ladder, standing on its hinge: over its top bar for somebody close, and
+## under that a rung for each of the marks on the player's screen, which the gun
+## itself would otherwise be in front of. Returns how high the line of sight is.
+static func _ladder(m: GunMesh, def: WeaponDef, at: Vector3) -> float:
+	var away := Viewmodel.eye_distance(def) - at.z
+	m.paint(def.color_body.darkened(0.55), GunMesh.STEEL)
+	for x: float in [-1.0, 1.0]:
+		m.box(Vector3(x * 0.0205, LADDER_HIGH * 0.5, 0.0), Vector3(0.0026, LADDER_HIGH, 0.003))
+	m.box(Vector3(0.0, LADDER_HIGH - 0.0042, 0.0), Vector3(0.041, 0.0018, 0.003))
+	for metres in Hud.Overlay.LOB_MARKS:
+		m.box(Vector3(0.0, LADDER_HIGH - Grenade.lob(def, metres) * away, 0.0), Vector3(0.041, 0.0012, 0.002))
+	m.paint(def.color_accent.lightened(0.2), GunMesh.POLYMER, 1.0)
+	m.box(Vector3(0.0, LADDER_HIGH - 0.0018, 0.0), Vector3(0.002, 0.0036, 0.002))
+	return at.y + LADDER_HIGH
 
 
 # ---------------------------------------------------------------- pistols
@@ -907,7 +974,7 @@ static func _revolver(def: WeaponDef) -> Dictionary:
 	var r := drum.x * 0.5
 	var half := drum.z * 0.5
 	cyl.paint(metal.darkened(0.12), GunMesh.STEEL)
-	cyl.rod(Vector3(0.0, 0.0, half), Vector3(0.0, 0.0, -half), r, 18)
+	cyl.bored(Vector3(0.0, 0.0, half), Vector3(0.0, 0.0, -half), r, CHAMBER, 24, r * CHAMBERS_AT)
 	cyl.rod(Vector3(0.0, 0.0, -half), Vector3(0.0, 0.0, -half - 0.03), 0.0035, 8) # ejector rod
 	cyl.paint(dark, GunMesh.STEEL)
 	for i in (0 if _plain else 6):
@@ -916,7 +983,7 @@ static func _revolver(def: WeaponDef) -> Dictionary:
 	var rounds := GunMesh.new(_plain)
 	for i in 6:
 		var a := TAU * i / 6.0
-		var c := Vector3(cos(a), sin(a), 0.0) * r * 0.62
+		var c := Vector3(cos(a), sin(a), 0.0) * r * CHAMBERS_AT
 		rounds.paint(BRASS, GunMesh.BRASS)
 		rounds.rod(c + Vector3(0.0, 0.0, half + 0.0016), c + Vector3(0.0, 0.0, half - 0.03), 0.0056, 8)
 		rounds.paint(COPPER, GunMesh.BRASS)
@@ -955,7 +1022,10 @@ static func _fittings(def: WeaponDef, body: Dictionary) -> Dictionary:
 	var sight_y := h + 0.018
 	var sight_z := 0.0
 	var ring := def.sight != null and def.sight.shape == RING
-	if def.sight != null and not ring:
+	if body.has("ladder"):
+		sight_y = _ladder(GunMesh.new(true) if _plain else top, def, body.ladder)
+		sight_z = body.ladder.z
+	elif def.sight != null and not ring:
 		var optic := GunMesh.new(_plain)
 		sight_y = h + _optic(optic, def, dark) * OPTIC_SIZE
 		sight_z = _optic_z(def, rail_back)
@@ -1043,17 +1113,18 @@ static func _hung(m: GunMesh, def: WeaponDef, front: float, guard: float, y: flo
 	var holds := Vector3(-0.006, cy - wall + 0.012, back - len * 0.5)
 	if launcher:
 		var barrel := GunMesh.new(_plain)
+		var sleeve := (r + wall) * 0.5 # nothing round it may close it up
 		barrel.paint(metal.darkened(0.25), GunMesh.STEEL)
-		barrel.rod(Vector3.ZERO, Vector3(0.0, 0.0, -len), wall, 14, -1.0, r)
+		barrel.bored(Vector3.ZERO, Vector3(0.0, 0.0, -len), wall, r, 16)
 		barrel.paint(metal.darkened(0.45), GunMesh.POLYMER)
-		barrel.rod(Vector3(0.0, 0.0, -len * 0.16), Vector3(0.0, 0.0, -len * 0.8), wall + 0.003, 14)
+		barrel.rod(Vector3(0.0, 0.0, -len * 0.16), Vector3(0.0, 0.0, -len * 0.8), wall + 0.003, 14, -1.0, sleeve)
 		if not _plain:
 			for i in 6:
-				barrel.rod(Vector3(0.0, 0.0, -len * (0.2 + 0.1 * i)), Vector3(0.0, 0.0, -len * (0.24 + 0.1 * i)), wall + 0.0052, 14)
+				barrel.rod(Vector3(0.0, 0.0, -len * (0.2 + 0.1 * i)), Vector3(0.0, 0.0, -len * (0.24 + 0.1 * i)), wall + 0.0052, 14, -1.0, sleeve)
 		barrel.paint(gun.color_accent, GunMesh.POLYMER)
-		barrel.rod(Vector3(0.0, 0.0, -len * 0.9), Vector3(0.0, 0.0, -len * 0.93), wall + 0.001, 14)
+		barrel.rod(Vector3(0.0, 0.0, -len * 0.9), Vector3(0.0, 0.0, -len * 0.93), wall + 0.001, 14, -1.0, sleeve)
 		var round_ := GunMesh.new(_plain)
-		_launched(round_, gun, r)
+		_launched(round_, round_, gun, r)
 		if _plain:
 			m.add(barrel.moved(Vector3(0.0, cy, back)))
 		else:
@@ -1083,10 +1154,11 @@ static func _hung(m: GunMesh, def: WeaponDef, front: float, guard: float, y: flo
 	return {"parts": parts, "support": holds, "muzzle": Vector3(0.0, cy, end - 0.01)}
 
 
-## A grenade for a launcher with a bore of radius `r`, nose forwards.
-static func _launched(m: GunMesh, gun: WeaponDef, r: float) -> void:
-	m.paint(BRASS, GunMesh.BRASS)
-	m.rod(Vector3(0.0, 0.0, 0.05), Vector3(0.0, 0.0, 0.004), r * 0.94, 12)
+## A grenade for a launcher with a bore of radius `r`, nose forwards. The case,
+## which stays behind, goes into `case`, and what flies into `m`.
+static func _launched(case: GunMesh, m: GunMesh, gun: WeaponDef, r: float) -> void:
+	case.paint(BRASS, GunMesh.BRASS)
+	case.rod(Vector3(0.0, 0.0, 0.05), Vector3(0.0, 0.0, 0.004), r * 0.94, 12)
 	m.paint(gun.color_accent, GunMesh.POLYMER)
 	m.rod(Vector3(0.0, 0.0, 0.004), Vector3(0.0, 0.0, -0.022), r * 0.96, 12)
 	m.rod(Vector3(0.0, 0.0, -0.022), Vector3(0.0, 0.0, -0.05), r * 0.96, 12, r * 0.42)
@@ -1477,7 +1549,7 @@ static func _point(parent: Node3D, at: Vector3, dir: Vector3, size: Vector3, mat
 static func grenade(def: WeaponDef, pinned := false) -> Node3D:
 	if def.casing == WeaponDef.CASING_SHELL:
 		var shell := GunMesh.new()
-		_launched(shell, def, def.barrel_radius)
+		_launched(shell, shell, def, def.barrel_radius)
 		var flying := Node3D.new()
 		flying.name = "Grenade"
 		_show(flying, "Body", shell.commit())

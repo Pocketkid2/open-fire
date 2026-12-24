@@ -8,6 +8,7 @@ const PAPER := Color(0.66, 0.72, 0.77)
 ## From the line of sight to the top of the picture, at the sight, in metres.
 const SPAN_IRONS := 0.021
 const SPAN_OPTIC := 0.036
+const SPAN_LADDER := 0.05
 const SCOPE_ZOOM := 1.7 ## how much larger than the picture a scope's own view is
 ## A picture this small needs heavier lines, and a dot that can be seen.
 const LINES := 0.7
@@ -62,11 +63,12 @@ func show_def(def: WeaponDef) -> void:
 		_gun.free()
 	_gun = GunBuilder.build(def)
 	_camera.add_child(_gun)
+	GunBuilder.pose_ladder(_gun, 1.0)
 	var eye := Viewmodel.eye_distance(def)
 	_gun.position = Vector3(0.0, -float(_gun.get_meta("sight_height")), -eye)
 	var irons := def.sight == null or def.sight.shape == GunBuilder.RING
 	var away: float = eye - float(_gun.get_meta("sight_z"))
-	_camera.fov = rad_to_deg(2.0 * atan((SPAN_IRONS if irons else SPAN_OPTIC) / away))
+	_camera.fov = rad_to_deg(2.0 * atan((SPAN_LADDER if def.launches() else SPAN_IRONS if irons else SPAN_OPTIC) / away))
 	_scope.sight = def.sight if not irons and def.sight.scope_overlay else null
 	_scope.fov = def.ads_fov * Settings.fov / 80.0
 	_scope.visible = _scope.sight != null

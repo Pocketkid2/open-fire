@@ -232,9 +232,10 @@ static func engage_range(def: WeaponDef) -> float:
 	return minf(SHOTGUN_PATTERN_RADIUS / across, def.range_far)
 
 
-## Whether a bot of that skill carries this gun.
+## Whether a bot of that skill carries this gun. None knows how to lob grenades
+## with a launcher.
 static func may_carry(def: WeaponDef, with_skill: float) -> bool:
-	return with_skill >= UNLOCKS.get(def.weapon_class, 0.0) or def.id == WeaponDB.primaries[0]
+	return not def.launches() and (with_skill >= UNLOCKS.get(def.weapon_class, 0.0) or def.id == WeaponDB.primaries[0])
 
 
 ## One of `ids` that it may carry.

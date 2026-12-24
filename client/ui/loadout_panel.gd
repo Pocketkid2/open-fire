@@ -16,6 +16,7 @@ const STAT_NAMES: Array[String] = ["Damage", "Fire rate", "Range", "Penetration"
 const FACT_NAMES: Array[String] = ["Fire", "Rounds a minute", "Magazine", "Spare rounds", "Ammunition", "Damage", "Reload", "Bullet speed"]
 const MELEE_STATS: Array[String] = ["Damage", "From behind", "Swing speed", "Reach", "Quick swing", "Mobility"]
 const MELEE_FACTS: Array[String] = ["Hits to kill", "Damage", "From behind", "Reach", "Covers", "Swings a minute", "Lands after", "Quick swing"]
+const LAUNCHER_FACTS: Array[String] = ["Fire", "Fired at", "Magazine", "Spare rounds", "Ammunition", "Strength", "Reload", "Reaches"]
 const GRENADE_FACTS: Array[String] = ["You carry", "Fuse", "When it lands", "Thrown at", "Effect", "Strength", "Reaches", "Lasts"]
 ## How a gun fires is written beside its name in one of these colours.
 const FIRE_COLORS := {
@@ -79,7 +80,7 @@ func _ready() -> void:
 	halves.add_child(_list_scroll)
 	_list = VBoxContainer.new()
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_list.add_theme_constant_override("separation", 2)
+	_list.add_theme_constant_override("separation", 1)
 	_list_scroll.add_child(_list)
 	var side := VBoxContainer.new()
 	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -336,6 +337,8 @@ func _refresh() -> void:
 static func fact_names_of(def: WeaponDef) -> Array[String]:
 	if def.is_melee():
 		return MELEE_FACTS
+	if def.launches():
+		return LAUNCHER_FACTS
 	return GRENADE_FACTS if def.is_grenade() else FACT_NAMES
 
 
@@ -359,7 +362,10 @@ static func facts_of(def: WeaponDef) -> PackedStringArray:
 				strength = "%d a second" % roundi(def.damage_near * NetConfig.TICK_RATE / Zone.BURN_EVERY)
 		return PackedStringArray([str(def.reserve), "%.1f s" % def.fuse if def.has_fuse() else "None", "Bounces far" if def.bounce > 0.5 else ["Bounces", "Goes off", "Sticks"][def.contact], "%d m/s" % roundi(def.throw_speed),
 				["Blast", "Flash", "Smoke", "Fire"][def.effect], strength, "%.1f m" % def.range_far, lasts])
-	var fire: String = {"AUTO": "Automatic", "SEMI": "Semi-auto", "BURST": "Burst of %d" % def.burst, "BOLT": "Bolt action", "PUMP": "Pump action"}[def.fire_mode()]
+	var fire: String = {"AUTO": "Automatic", "SEMI": "Semi-auto", "BURST": "Burst of %d" % def.burst, "BOLT": "Bolt action", "PUMP": "Pump action", "SINGLE": "Single shot"}[def.fire_mode()]
+	if def.launches():
+		return PackedStringArray([fire, "%d m/s" % roundi(def.throw_speed), str(def.mag_size), str(def.reserve), def.ammo_type,
+				"%d damage" % roundi(def.damage_near), "%.1f s" % def.reload_time, "%.1f m" % def.range_far])
 	var damage := "%d to %d" % [roundi(def.damage_near), roundi(def.damage_far)]
 	if def.pellets > 1:
 		damage = "%d × %d" % [def.pellets, roundi(def.damage_near)]
@@ -390,10 +396,14 @@ static func stats_of(def: WeaponDef) -> Array[float]:
 			clampf(1.0 - (def.quick - 0.3) / 1.1, 0.0, 1.0),
 			clampf((def.move_mult - 0.8) / 0.4, 0.0, 1.0),
 		]
+	# One that is loaded after every shot fires no faster than that takes, and a
+	# launcher reaches as far as there are marks to aim it by.
+	var rate := def.sustained_rpm() if def.mag_size > 1 else 60.0 / def.reload_time
+	var reaches := float(Hud.Overlay.LOB_MARKS[-1]) if def.launches() else def.range_far
 	return [
 		clampf(def.damage_near * def.pellets / 100.0, 0.0, 1.0),
-		clampf(def.sustained_rpm() / 1000.0, 0.0, 1.0),
-		clampf(def.range_far / 200.0, 0.0, 1.0),
+		clampf(rate / 1000.0, 0.0, 1.0),
+		clampf(reaches / 200.0, 0.0, 1.0),
 		clampf(def.penetration / 1.6, 0.0, 1.0),
 		clampf(1.0 - def.spread_hip / 5.5, 0.0, 1.0),
 		clampf(1.0 - (def.recoil_pitch + def.recoil_yaw) / 4.4, 0.0, 1.0),

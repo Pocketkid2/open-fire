@@ -28,6 +28,7 @@ const HOLE := Color(0.02, 0.02, 0.024)
 const TINY := 0.0002
 const TINY_ROD := 0.0003
 const BLUNT := 0.0045
+const HOLE_SIDES := 10 ## of the small ones in bored()
 
 ## Turns an outline's own X, Y and depth into Z, Y and width.
 const SIDE := Basis(Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(-1, 0, 0))
@@ -175,6 +176,91 @@ func rod(a: Vector3, b: Vector3, r: float, sides := 10, r_end := -1.0, bore := 0
 			_tri(b + d * r1, b + d0 * r1, b + d1 * r1, axis, _color)
 
 
+## A round bar from `a` to `b` with holes of radius `hole` bored right through it:
+## one down the middle, or a ring of six `around` metres out from there. What goes
+## in there is seen going in, and it gets darker further inside. On a plain one
+## the holes are only painted on, at the end that rounds go in by, which is `a`.
+func bored(a: Vector3, b: Vector3, r: float, hole: float, sides := 16, around := 0.0, r_end := -1.0) -> void:
+	var r1 := r if r_end < 0.0 else r_end
+	var axis := (b - a).normalized()
+	var u := axis.cross(Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT).normalized()
+	var w := axis.cross(u)
+	var middles: Array[Vector2] = [Vector2.ZERO]
+	if around > 0.0:
+		middles.clear()
+		for i in 6:
+			middles.append(Vector2.from_angle(TAU * i / 6.0) * around)
+	var paint_ := [_color, _uv]
+	if _plain:
+		rod(a, b, r, sides, r_end)
+		_uv = Vector2.ZERO
+		for c in middles:
+			var at := a + u * c.x + w * c.y - axis * 0.0002
+			var ring: Array[Vector3] = []
+			for i in 6:
+				ring.append(at + (u * cos(TAU * i / 6.0) + w * sin(TAU * i / 6.0)) * hole)
+			for i in range(1, 5):
+				_tri(ring[0], ring[i], ring[i + 1], -axis, Color(HOLE, 0.8))
+		_uv = paint_[1]
+		return
+	for i in sides:
+		var d0 := u * cos(TAU * i / sides) + w * sin(TAU * i / sides)
+		var d1 := u * cos(TAU * (i + 1) / sides) + w * sin(TAU * (i + 1) / sides)
+		_smooth(a + d0 * r, a + d1 * r, b + d1 * r1, b + d0 * r1, d0, d1)
+	# Both ends, with the holes left out.
+	for end: Array in [[a, -axis, r], [b, axis, r1]]:
+		for piece in _around_holes(end[2], hole, sides, around):
+			for t in range(0, piece.size(), 3):
+				var p: Array = range(3).map(func(k: int) -> Vector3: return end[0] + u * piece[t + k].x + w * piece[t + k].y)
+				_tri(p[0], p[1], p[2], end[1], _edge)
+	# Down inside.
+	var length := a.distance_to(b)
+	var lit := minf(hole * 3.0, length * 0.4)
+	var mouth := Color(paint_[0].darkened(0.55), 0.7)
+	var deep := Color(HOLE, 0.8)
+	var steps := [[0.0, lit, mouth, deep], [lit, length - lit, deep, deep], [length - lit, length, deep, mouth]]
+	var round_ := sides if around <= 0.0 else HOLE_SIDES
+	_uv = Vector2.ZERO
+	for c in middles:
+		var at := a + u * c.x + w * c.y
+		for i in round_:
+			var d0 := u * cos(TAU * i / round_) + w * sin(TAU * i / round_)
+			var d1 := u * cos(TAU * (i + 1) / round_) + w * sin(TAU * (i + 1) / round_)
+			for step: Array in steps:
+				var from: Vector3 = at + axis * float(step[0])
+				var to: Vector3 = at + axis * float(step[1])
+				_color = step[2]
+				_smooth(from + d0 * hole, from + d1 * hole, to + d1 * hole, to + d0 * hole, -d0, -d1, step[3])
+	_color = paint_[0]
+	_uv = paint_[1]
+
+
+## The end of a bar of radius `r` with its holes left out, in triangles.
+static func _around_holes(r: float, hole: float, sides: int, around: float) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	if around <= 0.0:
+		for i in sides:
+			var d0 := Vector2.from_angle(TAU * i / sides)
+			var d1 := Vector2.from_angle(TAU * (i + 1) / sides)
+			out.append(PackedVector2Array([d0 * hole, d0 * r, d1 * r, d0 * hole, d1 * r, d1 * hole]))
+		return out
+	# Cut like a cake, through the middle of every hole and between every two.
+	var arc := maxi(sides / 12, 1)
+	for i in 6:
+		var way := TAU * i / 6.0
+		for turn: float in [1.0, -1.0]:
+			var piece := PackedVector2Array([Vector2.ZERO])
+			for k in HOLE_SIDES / 2 + 1: # from the near side of the hole to the far one
+				piece.append(Vector2.from_angle(way) * around + Vector2.from_angle(way + turn * PI * (1.0 - 2.0 * k / HOLE_SIDES)) * hole)
+			for k in arc + 1:
+				piece.append(Vector2.from_angle(way + turn * PI / 6.0 * k / arc) * r)
+			var cut := PackedVector2Array()
+			for index in Geometry2D.triangulate_polygon(piece):
+				cut.append(piece[index])
+			out.append(cut)
+	return out
+
+
 ## A flat bar bent through `points`, in (z, y): trigger guards, wire stocks.
 func strip(points: Array, width: float, thick: float) -> void:
 	for i in points.size() - 1:
@@ -281,13 +367,14 @@ func _tri(a: Vector3, b: Vector3, c: Vector3, normal: Vector3, color: Color) -> 
 		_u.append(_uv)
 
 
-## A quad whose two long edges (a-d and b-c) have their own normals.
-func _smooth(a: Vector3, b: Vector3, c: Vector3, d: Vector3, na: Vector3, nb: Vector3) -> void:
+## A quad whose two long edges (a-d and b-c) have their own normals. `far` is the
+## colour at c and d, if that is another.
+func _smooth(a: Vector3, b: Vector3, c: Vector3, d: Vector3, na: Vector3, nb: Vector3, far := Color(0, 0, 0, -1)) -> void:
 	var flip := (b - a).cross(c - a).dot(na) > 0.0
 	var vs := [a, c, b, a, d, c] if flip else [a, b, c, a, c, d]
 	var ns := [na, nb, nb, na, na, nb] if flip else [na, nb, nb, na, nb, na]
 	for i in 6:
 		_v.append(vs[i])
 		_n.append(ns[i])
-		_c.append(_color)
+		_c.append(far if far.a >= 0.0 and i in ([1, 4, 5] if flip else [2, 4, 5]) else _color)
 		_u.append(_uv)

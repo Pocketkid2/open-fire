@@ -25,7 +25,7 @@ const CATEGORIES: Array = [
 	["Machine guns", [WeaponDef.CLASS_MACHINE_GUN]],
 	["Marksman and sniper rifles", [WeaponDef.CLASS_MARKSMAN, WeaponDef.CLASS_SNIPER]],
 	["Pistols", [WeaponDef.CLASS_PISTOL]],
-	["Shotguns", [WeaponDef.CLASS_SHOTGUN]],
+	["Shotguns and launchers", [WeaponDef.CLASS_SHOTGUN, WeaponDef.CLASS_GRENADE]],
 ]
 
 static var defs: Array[WeaponDef] = []

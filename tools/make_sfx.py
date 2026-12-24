@@ -20,7 +20,7 @@ source libraries unpacked somewhere (see CREDITS.md for where they come from):
         --film-explosions /path/to/SSE_Library_EXPLOSIONS \
         --film-guns /path/to/SSE_Library_GUNS
 
---launcher needs no source. Any source left out is skipped, and the game synthesizes whatever has no file.
+--launcher needs no source: it is the shot of the one under another gun. Any source left out is skipped, and the game synthesizes whatever has no file.
 The output is plain 16-bit mono .wav: these are short, and uncompressed sound
 costs nothing to play and starts on the exact sample.
 
@@ -125,6 +125,13 @@ FILM_SHOTS = {
     # An M45A1, which is a .45 pistol. The crack is its own; the rest see FILM_BOOM.
     "pistol_heavy": ("DOD_105856239", [74.20, 81.42, 89.40, 91.80], 1.9, 1.7, "Mosin Nagant/M_26P.wav", 1.9, "Nova/O_17P.wav", 0.60, -14.0),
 }
+# A launcher that is a gun of its own: an M320, which is one too, filmed on a range.
+# There is no crack to it, so nothing goes over or under it: the lowest part of the
+# recording is lifted and the place added. (film, where the shots lie in it, seconds
+# to keep, drive, how much low, loudness); the film is let go after the thump, before
+# the camera has turned itself up again.
+FILM_LAUNCHER = ("DOD_112220628", [215.43, 201.21, 170.12, 207.14], 0.9, 2.2, 0.55, -16.5)
+FILM_LAUNCHER_CURVE = [(0.0, 1.0), (0.12, 1.0), (0.3, 0.3), (0.9, 0.0)]
 # A pistol for rounds as big as a thumb booms where a .45 snaps. Nobody has a clean
 # recording of one to give away, so a 12 gauge shotgun goes under the crack.
 # set name -> (shotgun, how much of it, what is done to it, how long the thump lasts,
@@ -400,6 +407,23 @@ def build_film_shots(films, lib, out_dir, way):
             fade(shot, 0.002, seconds * 0.75)
             write_to_momentary(os.path.join(out_dir, "shot_%s_%d.wav" % (name, i + 1)), shot, loudness)
             suppressed(shot, loudness, i, os.path.join(out_dir, "shot_%s_sup_%d.wav" % (name, i + 1)), way, films)
+
+
+def build_film_launcher(films, out_dir):
+    """The launcher that is a gun of its own: shot_launcher_break_*.wav."""
+    film, times, seconds, drive, low_level, loudness = FILM_LAUNCHER
+    film = os.path.join(films, film + ".mp4")
+    if not os.path.exists(film):
+        print("skip shot_launcher_break: %s is missing" % os.path.basename(film))
+        return
+    for i, about in enumerate(times):
+        shot = normal(film_shot(film, about, seconds, SHOT_EQ), drive)
+        low = normal(film_shot(film, about, 0.35, LOW_BAND))
+        lay(shot, fade(low, 0.001, 0.2), 0.0, low_level)
+        by_curve(shot, FILM_LAUNCHER_CURVE)
+        shot = ring_out(shot, 0.55, 0.2, 1800, 0.012)
+        fade(shot, 0.002, seconds * 0.6)
+        write_to_momentary(os.path.join(out_dir, "shot_launcher_break_%d.wav" % (i + 1)), shot, loudness)
 
 
 def clean_shots(path):
@@ -891,7 +915,7 @@ def main():
     ap.add_argument("--film-crashes", help="a folder with the Red Library Crashes recordings (flac); needs --film-glass")
     ap.add_argument("--film-glass", help="a folder with the SSE Library GLASS recordings (wav); needs --film-crashes")
     ap.add_argument("--film-explosions", help="a folder with the SSE Library EXPLOSIONS recordings (wav); needs --firearms")
-    ap.add_argument("--launcher", action="store_true", help="the grenade launcher's shot, which needs no recordings")
+    ap.add_argument("--launcher", action="store_true", help="the shot of the grenade launcher under a gun, which needs no recordings")
     ap.add_argument("--film-guns", help="a folder with the SSE Library GUNS recordings (wav)")
     ap.add_argument("--out", default=os.path.join(here, "..", "assets", "audio", "sfx"))
     args = ap.parse_args()
@@ -902,6 +926,8 @@ def main():
         build_fifty(args.fifty, args.firearms, args.film_guns, args.out, args.suppressor, args.range_films)
     if args.range_films and args.firearms:
         build_film_shots(args.range_films, args.firearms, args.out, args.suppressor)
+    if args.range_films:
+        build_film_launcher(args.range_films, args.out)
     if args.film_footsteps:
         build_steps(args.film_footsteps, args.out)
     if args.pieces:

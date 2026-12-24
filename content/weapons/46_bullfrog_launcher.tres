@@ -1,0 +1,61 @@
+[gd_resource type="Resource" script_class="WeaponDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/weapons/weapon_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Bullfrog Launcher"
+slot_type = 0
+weapon_class = 8
+class_label = "Grenade launcher"
+summary = "Opens like a shotgun and takes one fat grenade. It goes off on whatever it hits, so mind what is close to you."
+ammo_type = "40 mm"
+automatic = false
+rpm = 120.0
+mag_size = 1
+chambered = false
+reserve = 7
+reload_time = 2.4
+equip_time = 0.55
+damage_near = 140.0
+damage_far = 0.0
+range_near = 1.0
+range_far = 4.6
+head_mult = 1.0
+legs_mult = 1.0
+muzzle_velocity = 72.0
+bullet_gravity = 16.0
+penetration = 0.0
+fuse = 0.0
+throw_speed = 72.0
+effect = 0
+contact = 1
+casing = 6
+spread_hip = 1.2
+spread_ads = 0.0
+spread_move = 0.7
+spread_air = 1.8
+ads_time = 0.24
+ads_fov = 62.0
+ads_move_mult = 0.8
+move_mult = 1.0
+recoil_pitch = 3.4
+recoil_yaw = 0.7
+recoil_recover = 6.0
+kick_back = 0.12
+kick_up = 6.0
+body_size = Vector3(0.058, 0.07, 0.215)
+barrel_length = 0.3
+barrel_radius = 0.0225
+stock_length = 0.27
+mag_dims = Vector3(0.045, 0.045, 0.1)
+mag_style = 5
+color_body = Color(0.2, 0.21, 0.22, 1)
+color_furniture = Color(0.4, 0.23, 0.11, 1)
+color_accent = Color(0.88, 0.66, 0.2, 1)
+wooden = true
+sound_set = "launcher_break"
+sound_pitch = 0.4
+sound_body = 1.0
+sound_tail = 0.2
+attach_slots = 0

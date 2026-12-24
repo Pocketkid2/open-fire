@@ -408,6 +408,7 @@ func update(delta: float, st: PlayerState, mouse: Vector2, local_vel: Vector3, s
 
 	_lying = move_toward(_lying, 1.0 if st.lying() else 0.0, delta * 3.5)
 	GunBuilder.pose_bipod(gun, smoothstep(0.0, 1.0, _lying))
+	GunBuilder.pose_ladder(gun, smoothstep(0.2, 0.9, st.aim_t))
 
 	_slide_t = maxf(_slide_t - delta, 0.0)
 	_hold_pos = Vector3.ZERO
@@ -756,7 +757,7 @@ func _pose_hands(st: PlayerState, delta: float) -> void:
 		_reload.break_off()
 		_last_reload_p = p
 	_last_count = shells
-	if firing.launches():
+	if firing != def and firing.launches():
 		_reload.pose_under(p)
 	else:
 		_reload.pose(p, chambering, shells)

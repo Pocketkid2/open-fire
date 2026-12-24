@@ -43,6 +43,8 @@ func _run() -> void:
 	_test_shotguns()
 	_test_loading_singly()
 	_test_under()
+	_test_launcher()
+	_test_chambers()
 	_test_ballistics()
 	_test_locust()
 	_test_burst_fire()
@@ -562,7 +564,7 @@ func _test_bipod() -> void:
 		var def := WeaponDB.get_def(id)
 		if WeaponDB.fits(def, bipod):
 			takes.append(def.display_name)
-		var short := [WeaponDef.CLASS_SMG, WeaponDef.CLASS_SHOTGUN, WeaponDef.CLASS_PISTOL].has(def.weapon_class)
+		var short := [WeaponDef.CLASS_SMG, WeaponDef.CLASS_SHOTGUN, WeaponDef.CLASS_PISTOL, WeaponDef.CLASS_GRENADE].has(def.weapon_class)
 		if WeaponDB.fits(def, bipod) == short:
 			wrong.append(def.display_name)
 	check(wrong.is_empty(), "rifles and machine guns take one: %s %s" % [", ".join(takes), wrong])
@@ -596,7 +598,7 @@ func _test_bipod() -> void:
 func _test_gun_list() -> void:
 	print("the list of guns")
 	var guns := WeaponDB.primaries + WeaponDB.sidearms
-	check(WeaponDB.primaries.size() == 19 and WeaponDB.sidearms.size() == 5, "there are %d primaries and %d sidearms" % [WeaponDB.primaries.size(), WeaponDB.sidearms.size()])
+	check(WeaponDB.primaries.size() == 20 and WeaponDB.sidearms.size() == 5, "there are %d primaries and %d sidearms" % [WeaponDB.primaries.size(), WeaponDB.sidearms.size()])
 	var seen := {}
 	var lines: PackedStringArray = []
 	for group: Array in WeaponDB.by_category(guns):
@@ -607,7 +609,7 @@ func _test_gun_list() -> void:
 		lines.append("%s: %d" % [group[0], names.size()])
 	check(seen.size() == guns.size() and seen.values().all(func(n: int) -> bool: return n == 1), "every gun is in one group and one only (%s)" % ", ".join(lines))
 	var modes := {"Kestrel Carbine": "AUTO", "Shrike Burst Rifle": "BURST", "Longreach DMR": "SEMI", "Condor Heavy Rifle": "BOLT", "Harrier Sniper Rifle": "SEMI",
-			"Bramble Shotgun": "PUMP", "Gorse Auto Shotgun": "SEMI", "Pocket Nine": "SEMI", "Gnat Machine Pistol": "AUTO", "Bison .50": "SEMI", "Swift Carbine": "AUTO"}
+			"Bramble Shotgun": "PUMP", "Gorse Auto Shotgun": "SEMI", "Pocket Nine": "SEMI", "Gnat Machine Pistol": "AUTO", "Bison .50": "SEMI", "Swift Carbine": "AUTO", "Bullfrog Launcher": "SINGLE"}
 	var wrong: Array[String] = []
 	for n: String in modes:
 		var def := WeaponDB.get_def(WeaponDB.find(n))
@@ -622,7 +624,7 @@ func _test_gun_list() -> void:
 		var shots: Array = []
 		run(st, 40, 0, 0, InputCmd.FIRE, shots)
 		var pulls := shots.size() / float(def.pellets)
-		var held: bool = {"AUTO": pulls >= 5.0, "SEMI": pulls == 1.0, "BOLT": pulls == 1.0, "PUMP": pulls == 1.0, "BURST": pulls == float(def.burst)}[def.fire_mode()]
+		var held: bool = {"AUTO": pulls >= 5.0, "SEMI": pulls == 1.0, "BOLT": pulls == 1.0, "PUMP": pulls == 1.0, "SINGLE": pulls == 1.0, "BURST": pulls == float(def.burst)}[def.fire_mode()]
 		if not held:
 			wrong.append("%s (%s) fires %.0f" % [def.display_name, def.fire_mode(), pulls])
 	check(wrong.is_empty(), "holding the trigger does what the label says for all %d %s" % [guns.size(), wrong])
@@ -884,7 +886,7 @@ func _test_ballistics() -> void:
 			"bullet speed: marksman rifle %d > carbine %d > SMG %d > shotgun %d m/s" % [speeds[0], speeds[1], speeds[2], speeds[3]])
 	var seen := {}
 	var slowest := shotgun
-	var guns := WeaponDB.primaries + WeaponDB.sidearms
+	var guns := (WeaponDB.primaries + WeaponDB.sidearms).filter(func(id: int) -> bool: return not WeaponDB.get_def(id).launches())
 	for id in guns:
 		var def := WeaponDB.get_def(id)
 		seen[def.muzzle_velocity] = true
@@ -2433,6 +2435,8 @@ func _test_penetration() -> void:
 	var loads := {} # what is in the gun -> metres
 	for id: int in WeaponDB.primaries + WeaponDB.sidearms:
 		var gun := WeaponDB.get_def(id)
+		if gun.launches():
+			continue
 		for att: AttachmentDef in WeaponDB.options(gun, AttachmentDef.SLOT_AMMO):
 			var d := gun if att == null else WeaponDB.get_def(id, WeaponDB.with_mod(0, att.slot, att.index))
 			loads["%s, %s" % [gun.display_name, att.display_name if att != null else "standard"]] = d.penetration
@@ -4106,6 +4110,108 @@ func _test_under() -> void:
 	check(taker.ammo_a + taker.reserve_a == WeaponDB.get_def(taker.wpn_a, taker.mods_a).max_rounds(), "ammunition on the ground does not bring back the two magazines")
 
 
+## The launcher that is a gun of its own.
+func _test_launcher() -> void:
+	print("a grenade launcher for a primary")
+	const FIRE := InputCmd.FIRE
+	var id := WeaponDB.find("Bullfrog Launcher")
+	var def := WeaponDB.get_def(id)
+	var slung := WeaponDB.find_attachment("Grenade Launcher").gun
+	check(WeaponDB.primaries.has(id) and def.launches() and def.is_explosive() and def.contact == WeaponDef.CONTACT_GOES_OFF and def.mag_kind() == WeaponDef.MAG_BREAK, "it takes the place of a rifle, breaks open, and its grenades go off on what they hit")
+	check(def.damage_near == slung.damage_near and def.range_far == slung.range_far and def.throw_speed > slung.throw_speed, "they are as strong as those from under a rifle and fly faster")
+	check(range(AttachmentDef.SLOT_COUNT).all(func(slot: int) -> bool: return WeaponDB.options(def, slot).size() == 1), "nothing can be fitted to it")
+	var st := _holding(id)
+	check(st.slot == 0 and st.ammo() == 1 and st.reserve() == def.reserve, "one is in it, and %d more" % def.reserve)
+	var fired := 0
+	var ticks := 0
+	var thrown := true
+	var shots: Array = []
+	while st.ammo() + st.reserve() > 0 and ticks < 3000:
+		shots.clear()
+		# Let go and pull again, all the time.
+		run(st, 1, 0, 0, FIRE if ticks % 2 == 0 else 0, shots)
+		for ev: ShotEvent in shots:
+			thrown = thrown and ev.throw and ev.weapon == id
+			fired += 1
+		ticks += 1
+	var each := def.reload_time + def.shot_interval()
+	check(fired == def.max_rounds() and thrown and absf(ticks * DT - def.reserve * each) < 1.5, "all %d are fired in %.0f s, with a reload after every one" % [fired, ticks * DT])
+	# The rungs of its ladder are where the grenades come down.
+	var gun := GunBuilder.build(def)
+	var ladder := gun.get_node_or_null("Barrels/Ladder") as Node3D
+	check(ladder != null and near(ladder.rotation.x, -PI * 0.5, 0.0001), "the ladder lies flat until it is wanted")
+	GunBuilder.pose_ladder(gun, 1.0)
+	var off: Array[String] = []
+	if ladder != null:
+		var eye := Vector3(0.0, float(gun.get_meta("sight_height")), Viewmodel.eye_distance(def))
+		var faces := (ladder as MeshInstance3D).mesh.get_faces()
+		var to_mesh := (gun.transform.affine_inverse() * (gun.get_node("Barrels") as Node3D).transform * ladder.transform).affine_inverse()
+		for metres: int in Hud.Overlay.LOB_MARKS:
+			var down := Vector3(0.01, -Grenade.lob(def, metres), -1.0)
+			if not _meets(faces, to_mesh * eye, to_mesh * (eye + down * 0.5)):
+				off.append("%d m" % metres)
+	check(off.is_empty(), "each rung is at the mark on the screen %s" % [off])
+	gun.free()
+	var brain := BotBrain.new()
+	brain.rng = rng_of(3)
+	var bots := {}
+	for i in 600:
+		brain.skill = i / 600.0
+		bots[brain.pick_gun(WeaponDB.primaries)] = true
+	check(not bots.has(id) and bots.size() >= WeaponDB.primaries.size() - 1, "bots carry every primary but this one")
+	var facts := LoadoutPanel.facts_of(def)
+	check(facts.size() == LoadoutPanel.fact_names_of(def).size() and facts[0] == "Single shot" and facts[5] == "140 damage" and facts[7] == "4.6 m", "the loadout says what it does: %s" % ", ".join(facts))
+
+
+## Whether a line from `from` to `to` meets any of these triangles.
+func _meets(faces: PackedVector3Array, from: Vector3, to: Vector3) -> bool:
+	for i in range(0, faces.size(), 3):
+		if Geometry3D.segment_intersects_triangle(from, to, faces[i], faces[i + 1], faces[i + 2]) != null:
+			return true
+	return false
+
+
+## Rounds put in by hand go into holes, not into solid metal: one can look right
+## through an open barrel and an empty cylinder.
+func _test_chambers() -> void:
+	print("holes for the rounds")
+	var solid: Array[String] = []
+	var looked := 0
+	for d: WeaponDef in WeaponDB.defs:
+		var def := d
+		var slides := d.slot_type == WeaponDef.SLOT_UNDER and d.launches()
+		if slides:
+			var att := WeaponDB.find_attachment("Grenade Launcher")
+			def = WeaponDB.get_def(WeaponDB.primaries[0], WeaponDB.with_mod(0, att.slot, att.index))
+		elif not d.mag_kind() in [WeaponDef.MAG_BREAK, WeaponDef.MAG_CYLINDER]:
+			continue
+		var gun := GunBuilder.build(def)
+		var part := gun.get_node("UnderBarrel" if slides else "Barrels" if gun.has_node("Barrels") else "Mag") as MeshInstance3D
+		var faces := part.mesh.get_faces()
+		var holes: Array[Vector2] = []
+		var r := 0.0
+		if part.name == "Mag":
+			r = GunBuilder.CHAMBER
+			for i in 6:
+				holes.append(Vector2.from_angle(TAU * i / 6.0) * d.mag_dims.x * 0.5 * GunBuilder.CHAMBERS_AT)
+		else:
+			r = d.barrel_radius * 0.88
+			var at := part.position if slides else (gun.get_node("Mag") as Node3D).position
+			for x: float in ([0.0] if d.mag_size == 1 else [-d.barrel_radius, d.barrel_radius]):
+				holes.append(Vector2(at.x + x - part.position.x, at.y - part.position.y))
+		for hole in holes:
+			for off: Vector2 in [Vector2.ZERO, Vector2(0.9, 0.0), Vector2(0.0, 0.9), Vector2(-0.6, -0.6)]:
+				var p := hole + off * r
+				looked += 1
+				if _meets(faces, Vector3(p.x, p.y, 1.0), Vector3(p.x, p.y, -1.0)):
+					solid.append(d.display_name)
+			# And there is metal round it.
+			if not _meets(faces, Vector3(hole.x, hole.y + r * 1.22, 1.0), Vector3(hole.x, hole.y + r * 1.22, -1.0)):
+				solid.append(d.display_name + " has no wall")
+		gun.free()
+	check(looked == 4 * (2 + 2 + 1 + 1 + 6) and solid.is_empty(), "two double barrels, two launchers and a revolver are hollow where the rounds go in %s" % [solid])
+
+
 ## `st` as its owner gets it from the server.
 func _over_the_wire(st: PlayerState) -> PlayerState:
 	var w := StreamPeerBuffer.new()
@@ -5351,6 +5457,8 @@ func _test_gun_sounds() -> void:
 		check(not sets.has(def.sound_set), "the %s has a sound no other gun has (%s)" % [def.display_name, def.sound_set])
 		sets[def.sound_set] = true
 		for kind: String in ["", "_sup"]:
+			if kind != "" and def.launches():
+				continue # nothing goes on the end of it
 			var takes := 0
 			while ResourceLoader.exists("%s/shot_%s%s_%d.wav" % [Sfx.AUDIO_DIR, def.sound_set, kind, takes + 1]):
 				takes += 1
@@ -5452,9 +5560,9 @@ func _test_sights() -> void:
 			else:
 				near_eye = near_eye and z > -0.11 and (z < 0.0 or gun.stock_length <= 0.0)
 		takes[gun.display_name] = names
-		if gun.stock_length > 0.0:
+		if gun.stock_length > 0.0 and not gun.launches():
 			smallest = mini(smallest, names.size())
-	check(smallest >= 6, "every gun with a stock has a choice of sights (%d at least)" % smallest)
+	check(smallest >= 6, "every gun with a stock that fires bullets has a choice of sights (%d at least)" % smallest)
 	check(centred, "each of them puts the eye just above the gun")
 	check(near_eye, "and stands on the rail close to the eye")
 	_check_stock_hidden()

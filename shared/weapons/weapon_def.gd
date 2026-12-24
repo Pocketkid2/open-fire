@@ -305,9 +305,9 @@ func is_grenade() -> bool:
 	return slot_type == SLOT_GRENADE
 
 
-## A gun that fires grenades.
+## A gun that fires grenades, whether it is carried as one or hangs under another.
 func launches() -> bool:
-	return slot_type == SLOT_UNDER and weapon_class == CLASS_GRENADE
+	return weapon_class == CLASS_GRENADE and slot_type != SLOT_GRENADE
 
 
 ## Goes off with a bang that can hurt somebody.
@@ -353,6 +353,8 @@ func fire_mode() -> String:
 		return "PUMP"
 	if burst > 1:
 		return "BURST"
+	if mag_size == 1:
+		return "SINGLE"
 	return "AUTO" if automatic else "SEMI"
 
 
@@ -367,6 +369,8 @@ func fire_mode_text() -> String:
 			return "Burst: %d rounds for every pull of the trigger." % burst
 		"AUTO":
 			return "Automatic: keeps firing for as long as you hold the trigger."
+		"SINGLE":
+			return "Single shot: it has to be loaded again after every one."
 	return "Semi-automatic: one shot for every pull of the trigger."
 
 

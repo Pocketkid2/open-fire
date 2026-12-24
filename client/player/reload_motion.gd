@@ -16,7 +16,8 @@ extends RefCounted
 ##   belt box    feed cover up, box off and on, belt laid across, cover down
 ##   tube        shells pushed in one at a time, for as many as it takes
 ##   cylinder    swung out, emptied, filled all at once, swung in
-##   break       hinged open, both shells thrown clear, two more in, shut
+##   break       hinged open, both shells thrown clear, two more in, shut; the
+##               same with one fat grenade, whose empty case comes out
 ##   launcher    under a gun: its barrel slid forward, a grenade in, slid back
 
 const COVER_OPEN := -1.15
@@ -99,7 +100,7 @@ func _init(def: WeaponDef, gun: Node3D, rest: Vector3, rest_rot: Vector3) -> voi
 ## [when, sound, volume in dB, knock]. `shells` is how many rounds go in, for
 ## guns that take them one by one.
 static func cues(def: WeaponDef, chambers: bool, shells: int) -> Array:
-	if def.launches():
+	if def.launches() and def.slot_type == WeaponDef.SLOT_UNDER:
 		return [[0.14, "mag_out", -5.0, 0.5], [0.61, "shell", -3.0, 0.4], [0.82, "cylinder", -1.0, 1.2]]
 	match def.mag_kind():
 		WeaponDef.MAG_TUBE:
@@ -112,7 +113,10 @@ static func cues(def: WeaponDef, chambers: bool, shells: int) -> Array:
 		WeaponDef.MAG_CYLINDER:
 			return [[0.1, "cylinder", -6.0, 0.2], [0.24, "ammo", -7.0, 0.5], [0.6, "shell", -5.0, 0.6], [0.82, "cylinder", -3.0, 0.8]]
 		WeaponDef.MAG_BREAK:
-			return [[0.09, "mag_out", -4.0, 0.4], [0.17, "ammo", -10.0, 0.3], [0.5, "shell", -4.0, 0.3], [0.57, "shell", -5.0, 0.3], [0.78, "cylinder", -1.0, 1.4]]
+			var out: Array = [[0.09, "mag_out", -4.0, 0.4], [0.17, "ammo", -10.0, 0.3], [0.5, "shell", -4.0, 0.3], [0.57, "shell", -5.0, 0.3], [0.78, "cylinder", -1.0, 1.4]]
+			if def.mag_size == 1:
+				out.remove_at(2)
+			return out
 		WeaponDef.MAG_BELT:
 			var out: Array = [[0.09, "mag_out", -8.0, 0.4], [0.24, "mag_out", -4.0, 0.6], [0.53, "mag_in", -3.0, 0.9], [0.64, "ammo", -9.0, 0.1], [0.77, "cylinder", -2.0, 0.9]]
 			if chambers:
@@ -436,7 +440,7 @@ func _break(p: float) -> void:
 		away = seated + upright * Vector3(-0.2, -0.45, 0.1)
 	else:
 		# From underneath, so the shells show over the hand.
-		seated = breech.origin + Vector3(-0.055, -0.06, 0.065)
+		seated = breech.origin + Vector3(-0.07, -0.1, 0.06)
 		ready = seated + breech.basis.z * 0.09
 	hand = track(p, [0.0, _rest, 0.04, with_barrels, 0.14, with_barrels, 0.26, away, 0.36, away, 0.47, ready, 0.57, seated, 0.62, seated + Vector3(-0.03, 0.02, 0.04), 0.7, with_barrels, 0.9, with_barrels, 1.0, _rest])
 	hand_rot = track(p, [0.0, _rest_rot, 0.16, _rest_rot, 0.3, _deg(Vector3(48, -40, 0)), 0.46, _deg(FROM_SIDE), 0.6, _deg(FROM_SIDE), 0.72, _rest_rot])
@@ -444,6 +448,8 @@ func _break(p: float) -> void:
 		_reach(arm, smoothstep(0.16, 0.3, p) * (1.0 - smoothstep(0.6, 0.72, p)))
 	var shells: Node3D = _part["Mag"]
 	shells.transform = breech
+	# What went off is not in the case any more.
+	_show("Mag/Rounds", p >= 0.4)
 	if p >= 0.13 and p < 0.4:
 		# Thrown clear over the shooter's hand, turning over.
 		var t := _since(p, 0.13)
