@@ -210,6 +210,8 @@ const LOAD_CLOSE := 0.08
 const LOAD_CHAMBER := 0.2
 ## How far through its own time a round is in the gun, and counts.
 const LOAD_IN := 0.66
+## What a reload that fills only one of two barrels takes of the full time.
+const LOAD_ONE := 0.8
 const EFFECT_BLAST := 0
 const EFFECT_FLASH := 1
 const EFFECT_SMOKE := 2
@@ -276,10 +278,10 @@ func load_close(from_empty: bool) -> float:
 
 
 ## How long a reload takes that puts in `count` rounds. The count only matters
-## to a gun loaded round by round.
+## to a gun loaded round by round, and to a double barrel.
 func reload_span(count: int, from_empty: bool) -> float:
 	if not loads_singly():
-		return reload_time
+		return reload_time * (LOAD_ONE if mag_kind() == MAG_BREAK and count > 0 and count < mag_size else 1.0)
 	return reload_time * LOAD_REACH + load_each() * count + load_close(from_empty)
 
 

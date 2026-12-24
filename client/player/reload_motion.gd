@@ -17,7 +17,8 @@ extends RefCounted
 ##   tube        shells pushed in one at a time, for as many as it takes
 ##   cylinder    swung out, tipped up so that the empties fall out of it, filled
 ##               all at once, swung in
-##   break       hinged open, both shells thrown clear, two more in, shut; the
+##   break       hinged open, both shells thrown clear, two more in, shut, or
+##               only the one that was fired with the other left where it is; the
 ##               same with one fat grenade, whose empty case comes out
 ##   launcher    under a gun: its barrel slid forward, which leaves the empty
 ##               case behind for a spring to throw out, a grenade in, slid back
@@ -145,7 +146,7 @@ static func cues(def: WeaponDef, chambers: bool, shells: int) -> Array:
 			return [[0.1, "cylinder", -6.0, 0.2], [0.24, "ammo", -7.0, 0.5], [0.6, "shell", -5.0, 0.6], [0.82, "cylinder", -3.0, 0.8]]
 		WeaponDef.MAG_BREAK:
 			var out: Array = [[0.09, "mag_out", -4.0, 0.4], [0.17, "ammo", -10.0, 0.3], [0.5, "shell", -4.0, 0.3], [0.57, "shell", -5.0, 0.3], [0.78, "cylinder", -1.0, 1.4]]
-			if def.mag_size == 1:
+			if def.mag_size == 1 or shells == 1:
 				out.remove_at(2)
 			return out
 		WeaponDef.MAG_BELT:
@@ -230,7 +231,7 @@ func pose(p: float, chambers: bool, shells: int) -> void:
 		WeaponDef.MAG_CYLINDER:
 			_cylinder(p)
 		WeaponDef.MAG_BREAK:
-			_break(p)
+			_break(p, chambers, shells)
 		WeaponDef.MAG_BELT:
 			_belt(p, chambers)
 		_:
@@ -537,7 +538,10 @@ func _hold_break(p: float) -> Transform3D:
 	return _held()
 
 
-func _break(p: float) -> void:
+## Of two barrels the right one goes off first. With one shell left it is therefore
+## the left one's, and stays in there, unless `dry`: then both are empty, and if
+## only one more is to be had it goes into the left.
+func _break(p: float, dry: bool, count: int) -> void:
 	var opened := _hold_break(POPS)
 	_hold_break(p)
 	var long := _def.stock_length > 0.0
@@ -568,21 +572,28 @@ func _break(p: float) -> void:
 	if not long:
 		_reach(arm, smoothstep(0.16, 0.3, p) * (1.0 - smoothstep(0.6, 0.72, p)))
 	var shells: Node3D = _part["Mag"]
-	shells.transform = breech
-	# What went off is not in the case any more.
-	_show("Mag/Rounds", p >= 0.4)
-	if p >= POPS and p < 0.4:
+	var two := _def.mag_size > 1
+	var all := dry or not two
+	var gone := p >= POPS and p < 0.4
+	var carried := hand - seated if p >= 0.4 and p < 0.57 else Vector3.ZERO
+	shells.visible = not (gone and all)
+	shells.transform = breech.translated(carried) if all else breech
+	if not two:
+		# What went off is not in the case any more.
+		_show("Mag/Rounds", p >= 0.4)
+	elif all:
+		_show("Mag/Rounds", p < POPS or count > 1)
+	else:
+		_show("Mag/Rounds", not gone)
+		_move("Mag/Rounds", breech.basis.inverse() * carried)
+	if gone:
 		# Thrown clear over the shooter's hand, each turning over in its own way.
-		shells.visible = false
-		var two := _def.mag_size > 1
-		for i in _def.mag_size:
+		for i in range(0 if all else 1, _def.mag_size):
 			var n := "Case%d" % i
 			if _home.has(n):
 				var from: Transform3D = opened * breech * chamber.affine_inverse() * _home[n]
 				var side := i * 2.0 - 1.0 if two else 0.0
-				_toss(i, from, from.basis.z * 1.1 + Vector3(0.3 + side * 0.16, 0.85 + side * 0.1, 0.0), Vector3(9.0 + side * 2.5, side * 2.0, side * 3.0), _since(p, POPS))
-	elif p >= 0.4 and p < 0.57:
-		shells.transform = Transform3D(breech.basis, breech.origin + (hand - seated))
+				_toss(i, from, from.basis.z * 1.1 + Vector3(0.3 + side * 0.16, 0.85 + side * 0.1, 0.0), Vector3(9.0 + side * 2.5, side * 2.0, side * 3.0), (p - POPS) * _def.reload_span(count, dry))
 
 
 # ---------------------------------------------------------------- helpers

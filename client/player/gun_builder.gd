@@ -18,7 +18,8 @@ extends RefCounted
 ##   nodes  "Mag"      the magazine, a revolver's cylinder, or the shells in
 ##                     the hand of a gun loaded one at a time. Its origin is
 ##                     where it goes in. "Mag/Rounds" are the cartridges, on
-##                     guns where they come and go by themselves.
+##                     guns where they come and go by themselves, and the shell
+##                     in the right one of two barrels.
 ##          "Muzzle"   where the shot comes out
 ##          and any of these that the gun has:
 ##          "Handle"   the charging handle, on the left; pulled back
@@ -807,9 +808,12 @@ static func _break_action(def: WeaponDef) -> Dictionary:
 		mag.rounds = inside.moved(Vector3(0.0, 0.0, -0.046)).commit()
 		shells.moved(Vector3(0.0, 0.0, -0.046))
 	else:
+		# One for each barrel, so that they can come and go one at a time.
+		var right := GunMesh.new(_plain)
 		for at in bores:
-			_shell(shells, Vector3(at, 0.0, 0.0026), Vector3(at, 0.0, -0.056), r * 0.84, _shell_color(def))
+			_shell(shells if at < 0.0 else right, Vector3(at, 0.0, 0.0026), Vector3(at, 0.0, -0.056), r * 0.84, _shell_color(def))
 			cases.append({"mesh": _empty(r * 0.84, 0.0586, _shell_color(def)), "at": mag.at + Vector3(at, 0.0, -0.0267)})
+		mag.rounds = right.commit()
 	mag.mesh = shells.commit()
 	var made := {"shape": m, "sights_on": ".", "rail_back": -0.008 if long else 0.032, "guard": 0.0, "front": front, "barrel_y": barrel_y, "under": 0.0, "bores": bores, "muzzle_on": "Barrels",
 			"support": Vector3(-0.008, -0.004, front - len * (0.24 if long else 0.34)), "cases": cases,

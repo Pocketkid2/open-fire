@@ -45,6 +45,7 @@ func _run() -> void:
 	_test_under()
 	_test_launcher()
 	_test_chambers()
+	_test_one_barrel()
 	_test_empties()
 	_test_brass()
 	_test_ballistics()
@@ -4330,6 +4331,85 @@ func _test_chambers() -> void:
 
 ## What has been fired comes out again: guns loaded by hand throw their empties
 ## clear or have them tipped out.
+## A double barrel with one shell left in it: only the other one comes out and is
+## replaced, on one's own screen and on somebody else's.
+func _test_one_barrel() -> void:
+	print("one barrel of two")
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	var vm := Viewmodel.new()
+	cam.add_child(vm)
+	var other := CharacterModel.new()
+	root.add_child(other)
+	var wrong: Array[String] = []
+	var guns := 0
+	for id: int in WeaponDB.primaries + WeaponDB.sidearms:
+		var def := WeaponDB.get_def(id)
+		if def.mag_kind() != WeaponDef.MAG_BREAK or def.mag_size != 2:
+			continue
+		guns += 1
+		# [shots fired, spare rounds, what comes out, what goes in, share of the time]
+		for case: Array in [[1, 9, [false, true], [false, true], WeaponDef.LOAD_ONE], [2, 9, [true, true], [true, true], 1.0], [2, 1, [true, true], [true, false], WeaponDef.LOAD_ONE], [1, 1, [false, true], [false, true], WeaponDef.LOAD_ONE]]:
+			var st := _holding(id)
+			st.set_reserve(case[1])
+			for i in 10:
+				vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
+			other.set_weapon(id)
+			for i in case[0]:
+				run(st, 1, 0, 0, InputCmd.FIRE)
+				other.flash()
+				run(st, 20 if i == 0 and case[0] == 2 else ceili(def.shot_interval() * 60.0))
+			if st.reload_left == 0.0:
+				run(st, 1, 0, 0, InputCmd.RELOAD)
+			var time := st.reload_left
+			var what := "%s, %d fired and %d spare: " % [def.display_name, case[0], case[1]]
+			if absf(time - def.reload_time * case[4]) > 0.05 or st.load_count != mini(case[0], case[1]):
+				wrong.append(what + "%d in %.2f s" % [st.load_count, time])
+			var mine := vm.gun
+			var shells: Array[Node3D] = [mine.get_node("Mag"), mine.get_node("Mag/Rounds")]
+			var came := [false, false]
+			var went := [false, false]
+			var stayed := [true, true]
+			var theirs := [false, false]
+			for i in ceili(time * 60.0) + 1:
+				if st.reload_left <= 0.0:
+					break
+				vm.update(DT, st, Vector2.ZERO, Vector3.ZERO)
+				other.apply(DT, Vector3.ZERO, Vector3.ZERO, 0.0, 0.0, PlayerState.F_ON_FLOOR | PlayerState.F_ALIVE | PlayerState.F_RELOADING, 0.0, true)
+				# Where each is from where it belongs, which goes along with the barrels.
+				var barrels := mine.get_node("Barrels") as Node3D
+				var breech := barrels.transform.basis
+				var chamber: Vector3 = barrels.position + breech * (_mag_home(def) - barrels.position)
+				for side in 2:
+					came[side] = came[side] or (mine.get_node("Case%d" % side) as Node3D).visible
+					var at := shells[side].position if side == 0 else shells[0].transform * shells[1].position
+					var there := shells[side].is_visible_in_tree()
+					went[side] = went[side] or (there and at.distance_to(chamber) > 0.03)
+					stayed[side] = stayed[side] and there and at.distance_to(chamber) < 0.001
+					theirs[side] = theirs[side] or not (other._gun.get_node("Mag" if side == 0 else "Mag/Rounds") as Node3D).visible
+				run(st, 1)
+			other.apply(DT, Vector3.ZERO, Vector3.ZERO, 0.0, 0.0, PlayerState.F_ON_FLOOR | PlayerState.F_ALIVE, 0.0, true)
+			if came != case[2] or went != case[3] or stayed != [not case[2][0], not case[2][1]]:
+				wrong.append(what + "out %s, in %s, untouched %s" % [came, went, stayed])
+			if case[1] > 1 and theirs != [case[2][0], case[0] == 1]:
+				wrong.append(what + "somebody else sees out %s" % [theirs])
+			if st.ammo() != mini(2, 2 - case[0] + case[1]) or st.reserve() != case[1] - mini(case[0], case[1]):
+				wrong.append(what + "ends with %d + %d" % [st.ammo(), st.reserve()])
+	check(guns == 2 and wrong.is_empty(), "%d double barrels are filled one barrel at a time if only one was fired %s" % [guns, wrong])
+	var sounds := [1, 2].map(func(n: int) -> int: return ReloadMotion.cues(WeaponDB.get_def(WeaponDB.find("Briar Double Barrel")), n == 2, n).filter(func(c: Array) -> bool: return c[1] == "shell").size())
+	check(sounds == [1, 2], "and every shell is heard once %s" % [sounds])
+	cam.free()
+	other.free()
+
+
+## Where the shells of `def` belong, with the gun shut.
+func _mag_home(def: WeaponDef) -> Vector3:
+	var gun := GunBuilder.build(def)
+	var at := (gun.get_node("Mag") as Node3D).position
+	gun.free()
+	return at
+
+
 func _test_empties() -> void:
 	print("empties")
 	var cam := Camera3D.new()
@@ -4521,6 +4601,9 @@ func _test_sidearm_reloads() -> void:
 		var spent := vm.gun.get_node_or_null("Case0") as MeshInstance3D
 		var seen := [0.0, 0.0]
 		var steps := int(def.reload_time / DT)
+		if def.mag_kind() == WeaponDef.MAG_BREAK:
+			st.set_ammo(0)
+			WeaponSim.begin_reload(st, def)
 		for i in steps:
 			var p := float(i) / steps
 			st.reload_left = def.reload_time * (1.0 - p)

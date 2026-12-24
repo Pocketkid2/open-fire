@@ -100,8 +100,11 @@ var _climb := 0.0 # the same for a ladder
 var rungs := Vector3.FORWARD
 var _reload: ReloadMotion
 var _reload_t := 0.0 # seconds into a reload
+var _reload_p := 0.0 # and how far through it that is, 0..1
 var _reload_time := 1.0
 var _shells := 1
+var _fired := 0 # shots seen since the last reload
+var _breaks: WeaponDef # the gun in hand, if it is one that breaks open
 var _under_time := 1.0
 const SWING_TIME := 0.32
 const THROW_TIME := 0.5
@@ -226,6 +229,8 @@ func set_weapon(id: int, mods := 0) -> void:
 	_reload_t = 0.0
 	_reload_time = maxf(def.reload_time, 0.1)
 	_shells = def.mag_size
+	_fired = 0
+	_breaks = def if def.mag_kind() == WeaponDef.MAG_BREAK else null
 	_under_time = maxf(def.under.reload_time, 0.1) if def.under != null else 1.0
 	if _gun.get_node_or_null("Mag") != null:
 		_reload = ReloadMotion.new(def, _gun, _gun.get_meta("support", Vector3.ZERO), Vector3.ZERO)
@@ -317,6 +322,7 @@ func point() -> void:
 
 
 func flash() -> void:
+	_fired += 1
 	if _suppressed or _melee or _frag:
 		return
 	_flash_t = 0.05
@@ -459,13 +465,20 @@ func apply(delta: float, pos: Vector3, vel: Vector3, yaw: float, pitch: float, f
 	if flags & PlayerState.F_RELOADING != 0 and _reload != null:
 		_reload_t += delta
 		if flags & PlayerState.F_UNDER != 0:
-			_reload.pose_under(minf(_reload_t / _under_time, 0.999))
+			_reload_p = minf(_reload_t / _under_time, 0.999)
+			_reload.pose_under(_reload_p)
 		else:
-			_reload.pose(minf(_reload_t / _reload_time, 0.999), true, _shells)
+			# One fired out of two barrels is all that comes out.
+			var some := _breaks != null and _fired > 0 and _fired < _shells
+			var span := _breaks.reload_span(_fired, false) if some else _reload_time
+			_reload_p = minf(_reload_t / span, 0.999)
+			_reload.pose(_reload_p, not some, _fired if some else _shells)
 		turned += Vector3(_reload.gun_rot.x * 0.5 - 0.12, _reload.gun_rot.y, _reload.gun_rot.z)
 	elif _reload != null:
 		if _reload_t > 0.0:
 			_reload_t = 0.0
+			if _reload_p > 0.9: # or it was broken off
+				_fired = 0
 			_reload.break_off()
 		if _reload.settling() > 0.0:
 			_reload.rest()
@@ -547,8 +560,7 @@ func _pose_arms() -> void:
 	var far := -b + sqrt(disc) if disc > 0.0 else _support_min
 	var hold := origin + along * clampf(far, _support_min, maxf(_support_want, _support_min))
 	if _reload_t > 0.0 or (_reload != null and _reload.settling() > 0.0):
-		var p := _reload_t / _reload_time
-		var busy := smoothstep(0.0, 0.08, p) * (1.0 - smoothstep(0.94, 1.0, p)) if _reload_t > 0.0 else _reload.settling()
+		var busy := smoothstep(0.0, 0.08, _reload_p) * (1.0 - smoothstep(0.94, 1.0, _reload_p)) if _reload_t > 0.0 else _reload.settling()
 		# It works from below, even at a handle up on the side.
 		var hand := _reload.hand
 		hand.y = minf(hand.y, HAND_HIGHEST)
