@@ -15,6 +15,8 @@ signal disconnected
 signal packet(peer: int, data: PackedByteArray)
 
 const SERVER_PEER := 1
+## A goodbye goes out this often, since nobody stays to send it again.
+const GOODBYES := 3
 
 ## Simulated one-way conditions applied to everything this side sends.
 var sim_lag_ms := 0.0
@@ -27,7 +29,7 @@ var packets_out := 0
 var packets_in := 0
 
 var _peer: ENetMultiplayerPeer
-var _peers := {} # server only: peers currently connected
+var _peers := {} # server only: msec at which each connected peer was last heard
 var _is_server := false
 var _was_connected := false
 var _delayed: Array = [] # [deliver_usec, peer, data, reliable]
@@ -43,12 +45,12 @@ func host(port: int, max_clients: int) -> Error:
 		return err
 	_is_server = true
 	_peer.peer_connected.connect(func(id: int) -> void:
-		_peers[id] = true
+		_peers[id] = Time.get_ticks_msec()
 		_never_throttle(_peer.get_peer(id))
 		peer_connected.emit(id))
 	_peer.peer_disconnected.connect(func(id: int) -> void:
-		_peers.erase(id)
-		peer_disconnected.emit(id))
+		peer_disconnected.emit(id)
+		_peers.erase(id))
 	return OK
 
 
@@ -79,9 +81,34 @@ func close() -> void:
 	_was_connected = false
 
 
+## A client hangs up with `goodbye` as its last packet. ENet's own message that
+## a peer disconnects is left out: arriving in the same tick, it would make ENet
+## throw the goodbye away unread. The server answers with drop().
+func leave(goodbye: PackedByteArray) -> void:
+	if _peer and not _is_server and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		for i in GOODBYES:
+			_put(SERVER_PEER, goodbye, false)
+			flush()
+		_peer.get_peer(SERVER_PEER).reset()
+	close()
+
+
 func kick(peer: int) -> void:
-	if _peer and _is_server:
+	if _peer and _is_server and _peers.has(peer): # they may have hung up already
 		_peer.disconnect_peer(peer)
+
+
+## Forget a peer that said goodbye, without waiting for an answer and without
+## peer_disconnected.
+func drop(peer: int) -> void:
+	if _peer and _is_server and _peers.erase(peer):
+		_peer.disconnect_peer(peer, true)
+
+
+## How many seconds ago a peer was last heard. Still answers while
+## peer_disconnected is being told about them.
+func silence(peer: int) -> float:
+	return (Time.get_ticks_msec() - int(_peers.get(peer, Time.get_ticks_msec()))) / 1000.0
 
 
 ## Receive everything that has arrived and deliver any delayed sends that are due.
@@ -110,6 +137,8 @@ func poll() -> void:
 		var data := _peer.get_packet()
 		bytes_in += data.size()
 		packets_in += 1
+		if _peers.has(from):
+			_peers[from] = Time.get_ticks_msec()
 		packet.emit(from, data)
 
 	if not _delayed.is_empty():

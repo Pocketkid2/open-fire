@@ -4,13 +4,14 @@ extends RefCounted
 ## are little-endian. See docs/NETCODE.md for the reasoning behind the layout.
 
 # --- client to server
-const C_HELLO := 1 ## u16 protocol, string build id (BuildInfo.id), string name, loadout, u8 team (ANY_TEAM = no preference)
+const C_HELLO := 1 ## u16 protocol, string build id (BuildInfo.id), string name (up to here the same in every version), loadout, u8 team (ANY_TEAM = no preference)
 const C_INPUT := 2 ## u32 newest seq, u8 count, then `count` commands, newest first
 const C_PING := 3 ## u32 client msec
 const C_LOADOUT := 4 ## loadout, used from the next spawn
 const C_TEAM := 5 ## u8 team: asks to change sides
 const C_SPAWN := 7 ## u8 flags: SPAWN_AUTO, SPAWN_NOW
 const C_VOTE := 6 ## u8 place in MapDB.ballot(): the map they want next (NO_VOTE takes the vote back)
+const C_LEAVE := 8 ## leaving on purpose; who goes without this has lost the connection
 
 # --- server to client
 const S_WELCOME := 16

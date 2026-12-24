@@ -237,7 +237,7 @@ func leave() -> void:
 	_closed = true
 	in_game = false
 	if transport:
-		transport.close()
+		transport.leave(Protocol.writer(Protocol.C_LEAVE).data_array)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 

@@ -2959,6 +2959,16 @@ func _test_server_rules() -> void:
 	check(guests.call() == 0 and srv.total_refused == 3, "and one that speaks a different protocol")
 	hello.call(904, NetConfig.PROTOCOL_VERSION, BuildInfo.id())
 	check(guests.call() == 1 and srv.total_refused == 3, "a client running the same build is let in")
+	hello.call(905, NetConfig.PROTOCOL_VERSION, BuildInfo.id())
+	check(guests.call() == 2, "and so is the next one")
+	srv._on_packet(904, Protocol.writer(Protocol.C_LEAVE).data_array)
+	check(guests.call() == 1 and not srv._peer_pid.has(904), "who says goodbye is gone at once")
+	srv._on_peer_disconnected(905)
+	check(guests.call() == 0 and not srv._peer_pid.has(905), "and so is who loses the connection")
+	check(GameServer.lost_text(7.25, 180).contains("nothing heard from them for 7.") and GameServer.lost_text(7.25, 180).contains("180 ms"), "the console says how long they had been silent")
+	check(GameServer.lost_text(0.1, 180).contains("no longer answered"), "or that only their end stopped hearing the server")
+	check(Console.tidy("Ann \u001b[31m\u202eB\n[b]") == "Ann [31mB[b]", "a name cannot steer the terminal it is printed in")
+	check(Console.paint("x", Console.RED) == "\u001b[91mx\u001b[0m", "colours are put around a line")
 	srv.free()
 
 
@@ -3366,6 +3376,10 @@ func _test_build_id() -> void:
 	check(older.contains("server has: Version 0.10.1 (build 3fa91c07)") and older.contains("You have: Version 0.9.4 (build 0badc0de)") and older.contains("Yours is older"), "whoever is turned away reads what each side has, and that theirs is the older one")
 	check(told.call("0.10.2-0badc0de").contains("Yours is newer") and told.call("1.0-0badc0de").contains("Yours is newer"), "or the newer one")
 	check(told.call("0.10.1-0badc0de").contains("not the same files"), "or that the files differ though the number does not")
+	var noted := func(theirs: String) -> String: return BuildInfo.refusal_note("0.10.1-3fa91c07", theirs, "Ann")
+	var note: String = noted.call("0.9.4-0badc0de")
+	check(note.begins_with("WARNING: Ann ") and note.contains("client: Version 0.9.4 (build 0badc0de)") and note.contains("server: Version 0.10.1 (build 3fa91c07)") and note.contains("the client is out of date"), "the server's console names both versions, and which side is behind")
+	check(noted.call("0.11.0-0badc0de").contains("this server is out of date") and noted.call("0.10.1-0badc0de").contains("same number"), "whichever it is")
 	check(BuildInfo.tidy("0.1.0-ab12\n[b]x[/b] \u001b[31m") == "0.1.0-ab12bxb31m", "an id from a stranger is stripped to plain characters")
 	check(BuildInfo.tidy("") == "unknown" and BuildInfo.tidy("x".repeat(500)).length() == 40, "and cut to a sane length")
 
@@ -5323,7 +5337,21 @@ func _test_transport() -> void:
 		check(link.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE_DECELERATION) == 0, "the packet throttle can never fall")
 		check(link.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE) == ENetPacketPeer.PACKET_THROTTLE_SCALE, "and it is fully open")
 	check(got[0] == sent, "every unreliable packet arrives (%d of %d)" % [got[0], sent])
-	guest.close()
+	check(host.silence(joined[0]) < 1.0, "the server knows how long ago it heard from somebody")
+	# Hanging up on purpose.
+	var lost := [0]
+	var last := [PackedByteArray()]
+	host.peer_disconnected.connect(func(_id: int) -> void: lost[0] += 1)
+	host.packet.connect(func(from: int, data: PackedByteArray) -> void:
+		last[0] = data
+		host.drop(from))
+	guest.leave(PackedByteArray([9]))
+	for i in 20:
+		host.poll()
+		await physics_frame
+	check(last[0] == PackedByteArray([9]) and lost[0] == 0 and not guest.is_active(), "a goodbye arrives, and is not taken for a lost connection")
+	host.kick(joined[0]) # prints an engine error if it reaches ENet
+	check(not host._peers.has(joined[0]), "and the place is free at once")
 	host.close()
 	guest.queue_free()
 	host.queue_free()

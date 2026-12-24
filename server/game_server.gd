@@ -1119,28 +1119,45 @@ func _bot_name() -> String:
 	return "Bot %d" % players.size()
 
 
+## They said goodbye.
+func _on_leave(peer: int) -> void:
+	transport.drop(peer)
+	_on_gone(peer, " left", Console.YELLOW)
+
+
+## Whoever leaves on purpose says goodbye first, so this one dropped out.
 func _on_peer_disconnected(peer: int) -> void:
-	if _peer_pid.has(peer):
-		var p: ServerPlayer = players.get(_peer_pid[peer])
-		if p:
-			print("%s left" % p.name)
-			_remove_player(p)
-			_balance_bots()
+	var p: ServerPlayer = players.get(_peer_pid.get(peer, -1))
+	_on_gone(peer, lost_text(transport.silence(peer), p.ping_ms if p else 0), Console.RED)
+
+
+func _on_gone(peer: int, line: String, color: int) -> void:
+	var p: ServerPlayer = players.get(_peer_pid.get(peer, -1))
+	if p:
+		Console.say(p.name + line, color)
+		_remove_player(p)
+		_balance_bots()
+
+
+## What the console says behind the name of a player who dropped out, `silent`
+## seconds after the last sign of them.
+static func lost_text(silent: float, ping: int) -> String:
+	var why := "nothing heard from them for %.1f s" % silent
+	if silent < 1.0:
+		why = "they could still be heard, but no longer answered"
+	return " lost connection (%s; last ping %d ms)" % [why, ping]
 
 
 func _on_hello(peer: int, r: StreamPeerBuffer) -> void:
 	if _peer_pid.has(peer):
 		return
 	var version := r.get_u16()
-	# The build id comes next whatever the protocol. The rest of the message may
-	# not be laid out the way we expect.
+	# The build id and the name come next whatever the protocol. The rest of the
+	# message may not be laid out the way we expect.
 	var build := BuildInfo.tidy(r.get_utf8_string())
-	if version != NetConfig.PROTOCOL_VERSION:
-		_refuse_build(peer, build)
-		return
-	var pname := r.get_utf8_string().strip_edges().left(20)
-	if build != BuildInfo.id():
-		_refuse_build(peer, build)
+	var pname := Console.tidy(r.get_utf8_string()).strip_edges().left(20)
+	if version != NetConfig.PROTOCOL_VERSION or build != BuildInfo.id():
+		_refuse_build(peer, build, pname)
 		return
 	if _human_count() >= max_players:
 		_reject(peer, "Server is full.")
@@ -1195,7 +1212,7 @@ func _on_hello(peer: int, r: StreamPeerBuffer) -> void:
 	transport.send(peer, w.data_array, true)
 	_votes_changed = true
 	spotting.changed = true
-	print("%s joined team %s" % [me.name, NetConfig.TEAM_NAMES[me.team]])
+	Console.say("%s joined team %s" % [me.name, NetConfig.TEAM_NAMES[me.team]], Console.GREEN)
 
 
 func _unique_name(base: String) -> String:
@@ -1250,9 +1267,9 @@ func _award(p: ServerPlayer, reason: int, points: int, about: ServerPlayer, flow
 
 ## Only an identical copy of the game may join: the client predicts with its
 ## own copy of the rules, and a different copy predicts differently.
-func _refuse_build(peer: int, theirs: String) -> void:
+func _refuse_build(peer: int, theirs: String, who: String) -> void:
 	total_refused += 1
-	print("refused a client running %s (this server is %s)" % [theirs, BuildInfo.id()])
+	Console.say(BuildInfo.refusal_note(BuildInfo.id(), theirs, who), Console.YELLOW)
 	_reject(peer, BuildInfo.refusal(BuildInfo.id(), theirs))
 
 
@@ -1273,6 +1290,9 @@ func _on_packet(peer: int, data: PackedByteArray) -> void:
 	var type := r.get_u8()
 	if type == Protocol.C_HELLO:
 		_on_hello(peer, r)
+		return
+	if type == Protocol.C_LEAVE:
+		_on_leave(peer)
 		return
 	if not _peer_pid.has(peer):
 		return

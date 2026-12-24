@@ -61,6 +61,13 @@ static func refusal(ours: String, theirs: String) -> String:
 	return out + "They have the same number but not the same files, so one of them was changed or is only half updated. In its folder \"git status\" lists what was changed."
 
 
+## The same for whoever runs the server.
+static func refusal_note(ours: String, theirs: String, who: String) -> String:
+	var whose: String = {1: "the client is out of date", -1: "this server is out of date"}.get(
+			_newer(ours.get_slice("-", 0), theirs.get_slice("-", 0)), "same number, but one of them was changed or is only half updated")
+	return "WARNING: %s could not join, %s\n  client: %s\n  server: %s" % [who if who != "" else "somebody", whose, text(theirs), text(ours)]
+
+
 ## 1 if version `a` is newer than `b`, -1 if it is older, or 0.
 static func _newer(a: String, b: String) -> int:
 	var x := a.split(".")
