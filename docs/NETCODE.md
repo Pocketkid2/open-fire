@@ -217,7 +217,7 @@ The server remembers who took how much of each player's health and forgets
 it again as that health comes back. When a player dies the killer gets 100
 points, plus whatever the kill earned for distance, a headshot, a melee weapon
 or being the second with one shot (`GameServer.kill_bonuses`), and for defending
-a point or the hill (`defence_bonuses`), and everyone else who still has a share gets an
+a point or the hill (`defends`), and everyone else who still has a share gets an
 assist worth that share (`GameServer._kill`). Whoever spotted the victim gets
 10, unless the kill was theirs or nobody's, as with a fall or the victim's own
 grenade; if several pressed the key, that is the first (`Spotting.spotter_of`). Each award is sent only to the player who earned
@@ -276,7 +276,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.44.0-3fa91c07`: the project version followed by a fingerprint of every
+`0.44.1-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu, and the

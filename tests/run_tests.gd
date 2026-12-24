@@ -2159,24 +2159,22 @@ func _test_objective_points() -> void:
 	check(paid_at.call(a, 2.0).is_empty(), "being in the enemy's pays nothing")
 
 	# --- kills. `killer` and `victim` say how far from the middle they are.
-	var bonus := func(owner: int, killer: float, victim: float, dead := false) -> Array:
+	var bonus := func(owner: int, killer: float, victim: float, dead := false) -> int:
 		hill.owner = owner
 		put.call(a, Vector3(0, 0, killer))
 		put.call(b, Vector3(0, 0, victim))
 		a.state.alive = not dead
 		var had := a.score
 		srv._kill(b, a, WeaponDB.primaries[0], false, 10.0)
-		return [a.score - had - GameServer.KILL_POINTS, srv.defence_bonuses(a, b).map(func(x: Array) -> int: return x[0])]
+		return a.score - had - GameServer.KILL_POINTS
 	var ours := a.team
-	var defend := Protocol.AWARD_DEFEND
-	var stop := Protocol.AWARD_STOP
-	check(bonus.call(ours, 2.0, 19.5) == [50, [defend]], "a kill within 20 m from inside a place your team has pays 50 more")
-	check(bonus.call(ours, 2.0, 20.5) == [0, []], "further away it does not")
-	check(bonus.call(ours, 12.0, 15.0) == [0, []], "nor from outside")
-	check(bonus.call(ours, 40.0, 4.0) == [50, [stop]], "a kill on somebody who is in it to take it pays 50 more from anywhere")
-	check(bonus.call(ours, -2.0, 4.0) == [100, [defend, stop]], "from inside it pays both")
-	check(bonus.call(ours, -2.0, 4.0, true) == [50, [stop]], "whoever is dead by then is not in it any more")
-	check(bonus.call(Objective.NOBODY, -2.0, 4.0) == [0, []] and bonus.call(b.team, -2.0, 4.0) == [0, []], "in a place your team does not have there is nothing to defend")
+	check(bonus.call(ours, 2.0, 19.5) == 50, "a kill within 20 m from inside a place your team has pays 50 more")
+	check(bonus.call(ours, 2.0, 20.5) == 0, "further away it does not")
+	check(bonus.call(ours, 12.0, 15.0) == 0, "nor from outside")
+	check(bonus.call(ours, 2.0, 19.5, true) == 0, "nor for whoever is dead by then")
+	check(bonus.call(ours, 40.0, 4.0) == 50, "a kill on somebody who is in it to take it pays 50 more from anywhere")
+	check(bonus.call(ours, -2.0, 4.0) == 50, "and no more than that from inside")
+	check(bonus.call(Objective.NOBODY, -2.0, 4.0) == 0 and bonus.call(b.team, -2.0, 4.0) == 0, "in a place your team does not have there is nothing to defend")
 	srv.queue_free()
 	await physics_frame
 

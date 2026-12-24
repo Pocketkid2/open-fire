@@ -24,7 +24,6 @@ const BONUS_NAMES := {
 	Protocol.AWARD_COLLATERAL: "Collateral",
 	Protocol.AWARD_TAKEN: "Captured",
 	Protocol.AWARD_DEFEND: "Defending",
-	Protocol.AWARD_STOP: "Attacker stopped",
 }
 ## Awards that say whom they were about.
 const AWARD_NAMES := {

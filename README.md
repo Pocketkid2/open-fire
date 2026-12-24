@@ -170,8 +170,7 @@ not when they fall or blow themselves up. On top of a kill's 100:
 | Headshot | The last hit was to the head | 50 |
 | Melee | Any melee weapon, wherever it lands | 50 |
 | Collateral | Each kill after the first with the same shot | 100 |
-| Defending | A kill from inside a place your team has, within 20 m of its middle | 50 |
-| Attacker stopped | Whoever you killed was in a place your team has | 50 |
+| Defending | From inside a place your team has, a kill within 20 m of its middle. From anywhere, a kill on somebody inside it | 50 |
 
 Taking a point is worth 300 and the hill 500, shared by everyone on your team
 who is inside at that moment, but never less than 50 each. Staying in a place
@@ -318,7 +317,7 @@ Open or forward the UDP port.
 `--help` lists every option.
 
 **Everyone must run the same build as the server.** It prints its build id when
-it starts (`0.44.0-2791a05f`: the version, then a fingerprint of the scripts,
+it starts (`0.44.1-2791a05f`: the version, then a fingerprint of the scripts,
 weapons and maps), and the main menu shows yours. A client with another one is
 turned away with a message that names both and says which is older. To fix it,
 run `git pull` and `godot --headless --path . --import` on both machines, and

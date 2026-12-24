@@ -61,12 +61,11 @@ const HOLD_SLOW := 5.0
 const HOLD_FAST := 2.0
 const HOLD_RAMP := 60.0
 const HOLD_GRACE := 3.0
-## Extra for a kill from inside a place your team has, on somebody no further
-## than DEFEND_RANGE from the middle of it, and for a kill, from anywhere, on
-## somebody who is in one to take it. One kill can earn both.
+## Extra for a kill in defence of a place your team has: from inside it, on
+## somebody no further than DEFEND_RANGE from the middle, or from anywhere, on
+## somebody who is in it to take it. Once a kill, also when it is both.
 const DEFEND_POINTS := 50
 const DEFEND_RANGE := 20.0
-const STOP_POINTS := 50
 ## How far down and up `damage_mult` goes.
 const DAMAGE_LEAST := 0.5
 const DAMAGE_MOST := 2.0
@@ -845,8 +844,8 @@ func _kill(victim: ServerPlayer, killer: ServerPlayer, weapon: int, headshot: bo
 		_award(credited, Protocol.AWARD_KILL, KILL_POINTS, victim, flown)
 		for bonus: Array in kill_bonuses(weapon, headshot, flown, collateral):
 			_award(credited, bonus[0], bonus[1], victim, flown)
-		for bonus: Array in defence_bonuses(credited, victim):
-			_award(credited, bonus[0], bonus[1], victim, flown)
+		if defends(credited, victim):
+			_award(credited, Protocol.AWARD_DEFEND, DEFEND_POINTS, victim, flown)
 		if mode == GameMode.DEATHMATCH:
 			scores[credited.team] += 1
 			_award(credited, Protocol.AWARD_TEAM, 1, victim)
@@ -1051,24 +1050,16 @@ func _step_holding(p: ServerPlayer) -> void:
 		_award(p, Protocol.AWARD_HOLD, HOLD_POINTS, null)
 
 
-## What a kill pays on top for defending what the killer's team has:
-## [reason, points] for each bonus.
-func defence_bonuses(killer: ServerPlayer, victim: ServerPlayer) -> Array:
-	var from_inside := false
-	var on_attacker := false
+## Whether a kill is in defence of something the killer's team has.
+func defends(killer: ServerPlayer, victim: ServerPlayer) -> bool:
 	for o in objectives:
 		if o.owner != killer.team:
 			continue
-		if killer.state.alive and o.has(killer.state.pos) and o.pos.distance_to(victim.state.pos) <= DEFEND_RANGE:
-			from_inside = true
 		if o.has(victim.state.pos):
-			on_attacker = true
-	var out: Array = []
-	if from_inside:
-		out.append([Protocol.AWARD_DEFEND, DEFEND_POINTS])
-	if on_attacker:
-		out.append([Protocol.AWARD_STOP, STOP_POINTS])
-	return out
+			return true
+		if killer.state.alive and o.has(killer.state.pos) and o.pos.distance_to(victim.state.pos) <= DEFEND_RANGE:
+			return true
+	return false
 
 
 ## The people playing. Bots are only there to fill up.
