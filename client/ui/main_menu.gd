@@ -2,7 +2,7 @@ class_name MainMenu
 extends Control
 ## Title screen: play against bots, join a server by address, and all the settings.
 
-signal quick_play(players: int, skill: float)
+signal quick_play(players: int, skill: float, damage: float)
 signal join_server(address: String)
 signal quit_game
 
@@ -41,7 +41,7 @@ func _ready() -> void:
 	col.add_child(UiKit.label("OPEN FIRE", 36))
 	col.add_child(UiKit.label(BuildInfo.text(), 16, UiKit.ACCENT))
 
-	_heading(col, "You", "The name others see, and the side you would like.")
+	_heading(col, "You")
 	_name = LineEdit.new()
 	_name.text = Settings.player_name
 	_name.max_length = 20
@@ -54,7 +54,7 @@ func _ready() -> void:
 	side.item_selected.connect(func(i: int) -> void: Settings.team = i - 1)
 	col.add_child(_pair(_name, side))
 
-	_heading(col, "Play against bots", "A match on this computer.")
+	_heading(col, "Play against bots")
 	var maps := OptionButton.new()
 	maps.fit_to_longest_item = false
 	maps.clip_text = true
@@ -71,6 +71,8 @@ func _ready() -> void:
 			UiKit.slider(2.0, 24.0, 1.0, float(Settings.bots), func(v: float) -> void: Settings.bots = int(v), "%.0f"), 190.0))
 	col.add_child(UiKit.option("Bot skill", "0 is easy, 1 is hard",
 			UiKit.slider(0.0, 1.0, 0.05, Settings.bot_skill, func(v: float) -> void: Settings.bot_skill = v), 190.0))
+	col.add_child(UiKit.option("Damage", "For testing. 1 is normal",
+			UiKit.slider(GameServer.DAMAGE_LEAST, GameServer.DAMAGE_MOST, 0.05, Settings.damage, func(v: float) -> void: Settings.damage = v, "×%.2f"), 190.0))
 	_buttons.append(UiKit.button("Play", _on_quick, 0.0))
 	col.add_child(_buttons[0])
 
@@ -112,12 +114,13 @@ func _panel(anchor: float, x: float, width: float) -> PanelContainer:
 	return panel
 
 
-func _heading(col: VBoxContainer, title: String, about: String) -> void:
+func _heading(col: VBoxContainer, title: String, about := "") -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 4
 	col.add_child(gap)
 	col.add_child(UiKit.label(title, 18))
-	col.add_child(UiKit.note(about))
+	if about != "":
+		col.add_child(UiKit.note(about))
 
 
 ## Two controls side by side, the second one narrow.
@@ -164,7 +167,7 @@ func _commit() -> void:
 
 func _on_quick() -> void:
 	_commit()
-	quick_play.emit(Settings.bots, Settings.bot_skill)
+	quick_play.emit(Settings.bots, Settings.bot_skill, Settings.damage)
 
 
 func _on_join() -> void:

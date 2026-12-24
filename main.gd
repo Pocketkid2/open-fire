@@ -10,6 +10,7 @@ extends Node
 ##     --port=27565           UDP port
 ##     --bots=10              bots top the match up to this many players
 ##     --skill=0.5            bot difficulty, 0 easy .. 1 hard
+##     --damage=1.0           multiply all damage, 0.5 to 2, for testing
 ##     --map=vespers          the first map (any of them otherwise); players vote on the
 ##                            ones after it
 ##     --score-limit=50  --round-time=600
@@ -20,6 +21,7 @@ extends Node
 ##   --connect=host[:port]    join a server straight away
 ##   --quickplay              start a private server with bots and join it
 ##     --map=vespers          (the menu's map picker otherwise)
+##     --damage=1.0           (the menu's slider otherwise)
 ##     --no-day-cycle
 ##     --name=Player
 ##     --team=orange          the side to ask for (orange or blue)
@@ -117,7 +119,8 @@ func _ready() -> void:
 	if CmdArgs.has("connect"):
 		_join(CmdArgs.get_string("connect", "127.0.0.1"))
 	elif CmdArgs.has("quickplay"):
-		_quick_play(CmdArgs.get_int("bots", Settings.bots), CmdArgs.get_float("skill", Settings.bot_skill))
+		_quick_play(CmdArgs.get_int("bots", Settings.bots), CmdArgs.get_float("skill", Settings.bot_skill),
+				CmdArgs.get_float("damage", Settings.damage))
 	else:
 		_show_menu()
 		var menu_shot := CmdArgs.get_string("menu-shot")
@@ -166,6 +169,7 @@ func _start_server() -> void:
 	server.fill = clampi(CmdArgs.get_int("bots", 0), 0, NetConfig.MAX_PLAYERS)
 	server.max_players = clampi(CmdArgs.get_int("max-players", SERVER_MAX_PLAYERS), 1, NetConfig.MAX_PLAYERS)
 	server.bot_skill = clampf(CmdArgs.get_float("skill", SERVER_SKILL), 0.0, 1.0)
+	server.damage_mult = clampf(CmdArgs.get_float("damage", 1.0), GameServer.DAMAGE_LEAST, GameServer.DAMAGE_MOST)
 	server.map_name = CmdArgs.get_string("map")
 	server.score_limit = maxi(CmdArgs.get_int("score-limit", SERVER_SCORE_LIMIT), 1)
 	server.round_seconds = maxi(CmdArgs.get_int("round-time", SERVER_ROUND_TIME), 10)
@@ -231,6 +235,7 @@ static func server_help() -> String:
 		row.call("--help", "", "Print this and quit"),
 		"",
 		"Testing",
+		row.call("--damage=X", "1.0", "Multiply all damage, %.1f to %.1f" % [GameServer.DAMAGE_LEAST, GameServer.DAMAGE_MOST]),
 		row.call("--net-lag=MS", "0", "Delay everything the server sends by this much"),
 		row.call("--net-jitter=MS", "0", "Vary that delay by up to this much"),
 		row.call("--net-loss=X", "0", "Drop this share of what it sends, 0 to 1"),
@@ -285,7 +290,7 @@ func _hide_menu() -> void:
 		_backdrop_cam = null
 
 
-func _quick_play(players: int, skill: float) -> void:
+func _quick_play(players: int, skill: float, damage: float) -> void:
 	_stop_local_server()
 	var port := QUICKPLAY_PORT_BASE + randi() % 300
 	var args := PackedStringArray(["--headless"])
@@ -293,7 +298,8 @@ func _quick_play(players: int, skill: float) -> void:
 		# Running from the project folder rather than an exported build.
 		args.append_array(["--path", ProjectSettings.globalize_path("res://")])
 	args.append_array(["--", "--server", "--port=%d" % port, "--bots=%d" % clampi(players, 1, NetConfig.MAX_PLAYERS),
-			"--skill=%.2f" % skill, "--map=%s" % CmdArgs.get_string("map", Settings.map), "--quit-when-empty"])
+			"--skill=%.2f" % skill, "--damage=%.2f" % damage,
+			"--map=%s" % CmdArgs.get_string("map", Settings.map), "--quit-when-empty"])
 	if CmdArgs.has("no-day-cycle"):
 		args.append("--no-day-cycle")
 	_server_pid = OS.create_instance(args)

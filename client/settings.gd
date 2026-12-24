@@ -32,6 +32,7 @@ static var attachments := {}
 static var team := -1 ## the side to ask for when joining; -1 is whichever needs a player
 static var bots := 10
 static var bot_skill := 0.5
+static var damage := 1.0 ## quick play's GameServer.damage_mult
 static var map := "" ## the map quick play starts on, one of MapDB.ballot(), or "" for any
 static var _loaded := false
 
@@ -73,6 +74,7 @@ static func load_settings() -> void:
 	last_address = cfg.get_value("net", "last_address", last_address)
 	bots = clampi(cfg.get_value("quickplay", "bots", bots), 0, NetConfig.MAX_PLAYERS)
 	bot_skill = clampf(cfg.get_value("quickplay", "bot_skill", bot_skill), 0.0, 1.0)
+	damage = clampf(cfg.get_value("quickplay", "damage", damage), GameServer.DAMAGE_LEAST, GameServer.DAMAGE_MOST)
 	map = str(cfg.get_value("quickplay", "map", map))
 	if not MapDB.ballot().has(map):
 		map = ""
@@ -110,6 +112,7 @@ static func save_settings() -> void:
 	cfg.set_value("net", "last_address", last_address)
 	cfg.set_value("quickplay", "bots", bots)
 	cfg.set_value("quickplay", "bot_skill", bot_skill)
+	cfg.set_value("quickplay", "damage", damage)
 	cfg.set_value("quickplay", "map", map)
 	cfg.save(PATH)
 

@@ -48,6 +48,9 @@ const HEADSHOT_POINTS := 50
 const MELEE_POINTS := 50
 ## For each kill after the first with a single shot.
 const COLLATERAL_POINTS := 100
+## How far down and up `damage_mult` goes.
+const DAMAGE_LEAST := 0.5
+const DAMAGE_MOST := 2.0
 
 # --- configuration, set before the node enters the tree
 var port := NetConfig.DEFAULT_PORT
@@ -55,6 +58,8 @@ var max_players := 16
 ## Bots top the server up to this many players and leave as humans join.
 var fill := 0
 var bot_skill := 0.5
+## Everything that hurts does this many times its damage. For trying things out.
+var damage_mult := 1.0
 var map_name := "" ## the first one, or "" for any of MapDB.ballot()
 var score_limit := 50
 var clock := DayClock.new()
@@ -164,6 +169,8 @@ func _ready() -> void:
 	print("Open Fire server %s: map %s, UDP port %d, %d Hz, bots fill to %d, navmesh %d polygons" % [
 		BuildInfo.id(), map.display_name, port, TICK_RATE, fill, map.nav_polygon_count()])
 	print("Only clients running build %s can join." % BuildInfo.id())
+	if damage_mult != 1.0:
+		print("Damage is multiplied by %.2f." % damage_mult)
 	_balance_bots()
 
 
@@ -481,7 +488,7 @@ func _hit_next(b: Projectile) -> bool:
 			dmg *= def.head_mult
 		elif zone == Hitbox.ZONE_LEGS:
 			dmg *= def.legs_mult
-		_damage(victim, players.get(b.owner), maxi(1, roundi(dmg)), zone, b.weapon, Vector3.INF, b.distance + limit, b.felled)
+		_damage(victim, players.get(b.owner), dmg, zone, b.weapon, Vector3.INF, b.distance + limit, b.felled)
 		if victim.is_bot and bot_mode != "":
 			# Target dummies stop every bullet, so tests count one hit a shot.
 			b.dead = true
@@ -564,7 +571,7 @@ func _cut(p: ServerPlayer, swing: MeleeSwing) -> bool:
 		to_them = Vector3(ahead.x, 0.0, ahead.z)
 	if to_them.normalized().dot(Basis(Vector3.UP, victim.hist_yaw) * Vector3.FORWARD) > 0.5:
 		dmg *= def.back_mult
-	_damage(victim, p, maxi(1, roundi(dmg)), zone, swing.weapon, Vector3.INF, 0.0, [])
+	_damage(victim, p, dmg, zone, swing.weapon, Vector3.INF, 0.0, [])
 	return true
 
 
@@ -719,7 +726,7 @@ func _step_zones() -> void:
 	for z in probe.zones:
 		if z.smoke or z.dud or z.age % Zone.BURN_EVERY != 0:
 			continue
-		var bite := roundi(WeaponDB.get_def(z.weapon).damage_near)
+		var bite := WeaponDB.get_def(z.weapon).damage_near
 		for q: ServerPlayer in players.values():
 			if _minds(q, z.team, z.owner) and z.burns(q.state.pos):
 				_damage(q, players.get(z.owner), bite, Hitbox.ZONE_LEGS, z.weapon, z.pos)
@@ -743,7 +750,7 @@ func _blast(g: Grenade, def: WeaponDef, centre: Vector3) -> void:
 				exposed = true
 				break
 		if exposed:
-			_damage(q, thrower, roundi(dmg), Hitbox.ZONE_TORSO, g.weapon, g.pos)
+			_damage(q, thrower, dmg, Hitbox.ZONE_TORSO, g.weapon, g.pos)
 	# Windows it can reach are blown out.
 	for pane in map.panes:
 		if pane.broken:
@@ -755,10 +762,11 @@ func _blast(g: Grenade, def: WeaponDef, centre: Vector3) -> void:
 
 ## `origin` is where the damage came from when that is not where the attacker
 ## stands. `flown` is how many metres the bullet had flown, 0 for anything else.
-func _damage(victim: ServerPlayer, attacker: ServerPlayer, amount: int, zone: int, weapon: int, origin := Vector3.INF, flown := 0.0, felled: Array = []) -> void:
+func _damage(victim: ServerPlayer, attacker: ServerPlayer, full: float, zone: int, weapon: int, origin := Vector3.INF, flown := 0.0, felled: Array = []) -> void:
 	if not victim.state.alive or tick < victim.protect_until:
 		return
 	total_hits += 1
+	var amount := maxi(1, roundi(full * damage_mult))
 	# Target dummies report hits but never die, so tests measure registration alone.
 	if not (victim.is_bot and bot_mode != ""):
 		if attacker:

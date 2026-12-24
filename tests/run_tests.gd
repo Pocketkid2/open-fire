@@ -2994,6 +2994,32 @@ func _test_server_rules() -> void:
 	hit.call(b, b, 50)
 	check(not b.state.alive and mate.score == 50 and b.score == 0 and a.score == 0, "hurt someone who then kills themselves and the assist is still yours")
 
+	# --- the damage multiplier
+	fresh.call()
+	var usual := srv.damage_mult
+	var wounds: Array = []
+	for times: float in [1.0, 0.5, 1.5, 2.0]:
+		srv.damage_mult = times
+		put.call(b, Vector3(-40, 0, 0), -east)
+		srv._damage(b, a, 30.4, Hitbox.ZONE_TORSO, gun_id)
+		wounds.append(PlayerState.MAX_HEALTH - b.state.health)
+	check(usual == 1.0 and wounds == [30, 15, 46, 61], "damage is normal unless the server multiplies it, rounded once at the end (%s)" % str(wounds))
+	var hurt := func(times: float) -> int:
+		srv.damage_mult = times
+		put.call(b, Vector3(-40, 0, -4.0), east)
+		blast.call(Vector3(-40, 0.07, 0))
+		return PlayerState.MAX_HEALTH - b.state.health
+	put.call(a, Vector3(-46, 0, 30), east)
+	var normal: int = hurt.call(1.0)
+	var halved: int = hurt.call(0.5)
+	check(normal > 20 and absf(halved - normal * 0.5) <= 1.0, "it goes for grenades too (%d, and %d at half)" % [normal, halved])
+	srv.damage_mult = 2.0
+	fresh.call()
+	hit.call(b, mate, 20)
+	hit.call(b, a, 30)
+	check(not b.state.alive and a.score == 100 and mate.score == 40, "at double, 20 and 30 kill, and the assist is worth what was really done (%d)" % mate.score)
+	srv.damage_mult = 1.0
+
 	# --- bonuses
 	var bonus := func(metres: float, headshot := false, weapon := gun_id) -> int:
 		var sum := 0
@@ -3617,6 +3643,10 @@ func _test_options_tabs() -> void:
 			var menu := MainMenu.new()
 			view.add_child(menu)
 			options = menu.options
+			for i in 3:
+				await process_frame
+			var column: float = menu._scroll.get_child(0).get_combined_minimum_size().y
+			check(column > 400.0 and column <= menu._scroll.size.y, "the column with Play and Quit fits as well (%.0f of %.0f)" % [column, menu._scroll.size.y])
 		else:
 			var hud := Hud.new()
 			view.add_child(hud)
