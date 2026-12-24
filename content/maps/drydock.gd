@@ -1,8 +1,9 @@
 extends KitMap
 ## Drydock: a car ferry propped up on blocks in an empty dock.
 ##
-## 150 x 90 m, the same after half a turn. Orange comes from the west, Blue from
-## the east. The ferry has a bow at either end, so it is its own twin, and it lies
+## 174 x 90 m, the same after half a turn. Orange comes from the west, Blue from
+## the east, each out of a customs shed with six doors to the yard before it. The
+## ferry has a bow at either end, so it is its own twin, and it lies
 ## across the whole middle of the map with a way through on every deck:
 ##
 ##   17 m   the walkway of the gantry crane, from quay to quay over everything
@@ -18,7 +19,8 @@ extends KitMap
 ##
 ## The quays: on one side a plate shop, whose upper floor has a gangway to the
 ## passenger deck; on the other a yard with a section of the next ship. A tunnel
-## runs from the floor of the dock to a pump house behind each base.
+## runs from the floor of the dock to a pump house before each base, and a covered
+## passage from there into the customs shed.
 
 const DOCK := -10.0
 const LEDGE := -5.0
@@ -80,12 +82,15 @@ func build() -> void:
 	_plate_shop()
 	_yard()
 	_west_quay()
+	_customs_shed()
 	_boundary()
 
-	for z: float in [-40.0, -34.0, -13.0, -6.0, 6.0, 13.0, 24.0, 31.0]:
-		spawn(-72.0, 0, z)
-	for z: float in [-37.0, -9.0, 9.0, 27.0]:
-		spawn(-69.0, 0, z)
+	# [x, z] and which gap in the wall it faces.
+	for p: Array in [[-85.0, -42.0, -37.0], [-81.2, -42.4, -37.0], [-85.0, -30.6, -37.0], [-81.2, -29.0, -37.0],
+			[-85.0, -22.0, -16.0], [-81.2, -22.6, -16.0], [-85.2, -10.6, -16.0], [-81.2, -9.0, -16.0], [-85.2, -3.0, 1.0], [-81.2, 6.0, 1.0],
+			[-85.0, 11.4, 17.0], [-81.2, 11.8, 17.0], [-85.0, 22.6, 17.0], [-81.2, 25.2, 31.8], [-85.0, 36.8, 31.8], [-81.2, 41.4, 31.8]]:
+		spawn_to(p[0], p[1], -78.2, p[2])
+	lookout(-55.4, 1.7, 15.6, -72.0)
 
 	hotspot(Vector3(0, CRANE, -9)) # on the crane
 	hotspot(Vector3(-24, BRIDGE, 1)) # wheelhouse
@@ -551,8 +556,9 @@ func _west_quay() -> void:
 	crate(-51.4, 0, 33.6, 1.4, 1.4, 15.0)
 	fill(-60.6, -58.0, 0, 1.4, 36.0, 38.0, "rusty")
 	fill(-59.0, -56.0, 0, 1.1, -39.6, -38.4, "steel")
-	# The wall of the customs yard, with five ways out of it.
-	for run: Vector2 in [Vector2(-45, -40.6), Vector2(-35.4, -15.6), Vector2(-10.4, -5.0), Vector2(5.0, 15.0), Vector2(20.0, 28.6), Vector2(33.4, 45)]:
+	# The wall of the customs yard, with five ways out of it. No door of the shed
+	# is behind one of them.
+	for run: Vector2 in [Vector2(-45, -40.6), Vector2(-35.4, -25.5), Vector2(-22.5, -15.6), Vector2(-10.4, -5.0), Vector2(5.0, 15.0), Vector2(20.0, 28.6), Vector2(33.4, 45)]:
 		fill(-67.0, -66.6, 0, 3.6, run.x, run.y, "brick")
 		fill(-67.1, -66.5, 3.6, 3.8, run.x, run.y, "orange")
 	fill(-64.0, -63.4, 0, 2.6, -2.6, 2.6, "trim")
@@ -560,28 +566,69 @@ func _west_quay() -> void:
 	container(-63.6, 0, 31.0, 0.0, "rust")
 	fill(-63.6, -62.2, 0, 1.2, -14.6, -11.6, "oak")
 	crate(-73.4, 0, 19.0, 1.4, 1.4)
-	crate(-73.6, 0, -26.6, 1.3, 1.3)
-	fill(-74.6, -73.0, 0, 2.4, -22.0, -17.0, "steel")
+	crate(-73.6, 0, -27.0, 1.3, 1.3)
+	fill(-74.6, -73.0, 0, 2.4, -20.6, -15.6, "steel")
+
+
+func _customs_shed() -> void:
+	const HIGH := 4.8
+	hall(-87, -75, -45, 45, HIGH,
+			[[-42.8, 2.4, 2.6], [-31.6, 2.6, 2.6], [-24.0, 2.4, 2.7], [-7.7, 2.6, 2.6], [10.0, 2.6, 2.6], [24.3, 2.6, 2.6], [39.0, 2.6, 2.6]],
+			[[-37.0, 2.8, 2.6], [-16.0, 2.8, 2.6], [1.0, 2.8, 2.6], [17.0, 2.8, 2.6], [31.8, 2.8, 2.6]],
+			{wall = "brick", inner = "white", floor = "quay", roof = "steel", trim = "orange"})
+	wall_x(-26.4, -87, -78.35, 0, HIGH, "white", [[-83.8, 2.6, 2.6]], 0.3, "orange")
+	wall_x(8.8, -87, -78.35, 0, HIGH, "white", [[-83.0, 2.6, 2.6]], 0.3, "orange")
+	# The passage to the pump house.
+	for z: float in [-25.35, -22.65]:
+		fill(-75.0, -66.0, 0, 3.0, z - 0.15, z + 0.15, "brick")
+	overhead = true
+	fill(-75.0, -66.0, 3.0, 3.25, -25.7, -22.3, "steel")
+	overhead = false
+	clip(-75.0, -66.0, 3.25, 40.0, -25.5, -22.5)
+	lamp(-70.4, 3.0, -24.0, 2.0, 0.25)
+	# Bonded goods.
+	shelves(-87, -86.2, 0, -39.4, -33.0, 2.3, "oak", "steel")
+	fill(-84.0, -82.4, 0, 1.2, -36.8, -34.4, "oak")
+	crate(-83.4, 1.2, -35.4, 0.9, 0.9, 20.0)
+	fill(-80.2, -78.8, 0, 2.0, -34.6, -33.0, "rusty")
+	# Where the baggage is looked at: long tables, and lockers along the wall.
+	for z: float in [-17.6, -1.0]:
+		fill(-83.8, -82.4, 0, 0.9, z - 2.4, z + 2.4, "steel")
+		box(Vector3(-83.0, 1.15, z + 1.0), Vector3(0.5, 0.5, 0.8), "red", 10.0)
+	shelves(-87, -86.4, 0, -20.0, -12.8, 2.0, "seat", "steel", 0.8)
+	fill(-87, -86.1, 0, 1.05, -0.6, 5.4, "oak")
+	# The waiting room.
+	for z: float in [16.0, 28.6, 31.6]:
+		fill(-84.6, -84.0, 0, 0.45, z - 1.6, z + 1.6, "seat")
+		fill(-84.7, -84.6, 0, 0.95, z - 1.6, z + 1.6, "seat")
+	fill(-87, -86.0, 0, 2.2, 24.4, 27.0, "red")
+	shelves(-87, -86.4, 0, 39.0, 44.2, 2.0, "seat", "steel", 0.8)
+	fill(-81.4, -80.0, 0, 1.1, 36.0, 37.6, "oak")
+	# Things in the way of a long look down the lobby.
+	fill(-78.0, -76.8, 0, 2.2, -29.4, -28.0, "oak")
+	fill(-76.6, -75.5, 0, 2.0, -39.4, -38.0, "steel")
+	fill(-76.6, -75.5, 0, 2.2, -13.6, -12.0, "rusty")
+	fill(-78.0, -76.8, 0, 1.2, -5.0, -3.0, "oak")
+	fill(-76.6, -75.5, 0, 2.2, 5.0, 6.4, "seat")
+	fill(-78.0, -76.8, 0, 2.0, 21.0, 22.4, "steel")
+	fill(-76.6, -75.5, 0, 2.2, 34.4, 35.8, "oak")
 
 
 func _boundary() -> void:
 	fill(-75, 75, -0.6, 4.2, 45, 45.6, "brick")
-	fill(-75.6, -75, -0.6, 4.2, -45.6, 45.6, "brick")
 	fill(-75, 75, 4.2, 4.5, 44.9, 45.7, "trim")
-	fill(-75.7, -74.9, 4.2, 4.5, -45.6, 45.6, "trim")
 	clip(-75, 75, 4.5, 40, 45, 45.6)
-	clip(-75.6, -75, 4.5, 40, -45.6, 45.6)
 	# Sheds, stacks and other cranes behind it.
 	overhead = true
 	for b: Array in [[-70, -44, 50, 62, 11.0, "brick"], [-40, -18, 50, 60, 15.0, "trim"], [-12, 12, 52, 64, 9.0, "brick"], [18, 40, 50, 62, 13.0, "steel"], [46, 72, 50, 60, 17.0, "brick"],
-			[-92, -80, -46, -18, 12.0, "steel"], [-94, -80, -12, 14, 16.0, "brick"], [-90, -80, 20, 46, 10.0, "trim"]]:
+			[-104, -92, -46, -18, 12.0, "steel"], [-106, -92, -12, 14, 16.0, "brick"], [-102, -92, 20, 46, 10.0, "trim"]]:
 		fill(b[0], b[1], -0.6, b[4], b[2], b[3], b[5])
 		fill(b[0] - 0.3, b[1] + 0.3, b[4], b[4] + 0.6, b[2] - 0.3, b[3] + 0.3, "steel")
 	fill(-15.2, -14.0, 0, 26, 51, 52.2, "brick")
 	fill(28.6, 29.8, 13, 30, 55, 56.2, "crane")
 	fill(12.0, 40.0, 30, 31.2, 55, 56.2, "crane")
 	twin = ALONE
-	slab(-96, 96, -66, 66, -0.6, "quay", 0.3, [[-74, 74, -44, 44]])
+	slab(-108, 108, -66, 66, -0.6, "quay", 0.3, [[-86, 86, -44, 44]])
 	twin = TURNED
 	overhead = false
 
@@ -620,4 +667,8 @@ func build_environment() -> void:
 		l.add_lamp(Vector3(-36 * side, 8.6, 29 * side), 17.0, 0.0, 1.5, white)
 		l.add_lamp(Vector3(-66.4 * side, 4.4, 10 * side), 19.0, 0.0, 1.7, white, Vector3(0.3, 0.4, 1.0))
 		l.add_lamp(Vector3(-44.6 * side, 5.6, -36.4 * side), 19.0, 0.0, 1.6, white, Vector3(0.4, 0.4, 0.4))
+		l.add_lamp(Vector3(-70.4 * side, 2.6, -24.0 * side), 9.0, 0.4, 1.0, white)
+		for z: float in [-36.0, -17.0, 0.0, 17.0, 35.0]:
+			l.add_lamp(Vector3(-82.4 * side, 4.0, z * side), 16.0, 0.5, 1.5, white)
+			l.add_lamp(Vector3(-76.6 * side, 4.0, z * side), 12.0, 0.35, 1.2, white)
 	l.add_lamp(Vector3(0, 4.2, 0), 12.0, 0.4, 1.2, white)

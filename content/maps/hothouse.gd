@@ -1,7 +1,7 @@
 extends KitMap
 ## Hothouse: the glasshouses of a botanical garden.
 ##
-## 132 x 82 m, the same after half a turn. Orange comes from the west, Blue from
+## 156 x 82 m, the same after half a turn. Orange comes from the west, Blue from
 ## the east. In the middle stands the palm house, 15 m high, round a tree older
 ## than the garden:
 ##
@@ -11,6 +11,9 @@ extends KitMap
 ##           A ladder on either side of the tree goes on up
 ##   0 m     paths between the beds
 ##  -3.4 m   the boiler room, at the end of a tunnel from each base
+##
+## A team comes in inside its potting house, a long shed along the end of the
+## garden: five doors behind the tall hedges, and stairs down to the tunnel.
 ##
 ## Each side has a desert house, with a hill of rock in it, and a fernery round a
 ## gully 2.4 m deep that a branch of the tunnel comes out in. Outside there are a
@@ -29,6 +32,7 @@ const LOW := 5.0 ## height of the walls of the smaller houses
 const UPSTAIRS := 3.8 ## the terrace of the belvedere
 
 const STAIRS_TUNNEL := [-55.0, -49.4, -1.3, 1.3]
+const STAIRS_BASE := [-75.2, -69.6, -4.35, -1.75]
 const STAIRS_BOILERS := [-8.6, -3.0, -8.7, -6.5]
 const GORGE := [-41.5, -26.5, -21.0, -9.0]
 const POOL := [-40.0, -16.0, -36.5, -28.5]
@@ -63,6 +67,7 @@ func build() -> void:
 		"pot": Color(0.65, 0.32, 0.17),
 		"copper": Color(0.26, 0.5, 0.43),
 		"steel": Color(0.42, 0.44, 0.46),
+		"limewash": Color(0.74, 0.72, 0.66),
 		"orange": Color(0.88, 0.38, 0.1),
 		"blue": Color(0.12, 0.4, 0.72),
 		"lamp": Color(1.0, 0.94, 0.78),
@@ -86,10 +91,12 @@ func build() -> void:
 	_base()
 	_boundary()
 
-	for z: float in [-36.0, -27.0, -18.0, -7.0, 7.0, 16.0, 27.0, 36.0]:
-		spawn(-63.2, 0, z)
-	for z: float in [-31.5, -12.0, 0.0, 31.5]:
-		spawn(-60.6, 0, z)
+	# [x, z] and which gap in the wall it faces.
+	for p: Array in [[-76.4, -39.0, -34.5], [-73.2, -39.6, -34.5], [-73.6, -29.6, -34.5], [-76.2, -27.0, -20.0], [-73.0, -25.2, -20.0], [-76.2, -14.6, -20.0],
+			[-76.4, -8.6, 6.4], [-72.2, -8.4, 6.4], [-76.4, 1.6, 6.4], [-73.0, 10.0, 6.4],
+			[-76.2, 14.6, 20.0], [-73.0, 25.2, 20.0], [-76.2, 27.0, 20.0], [-73.4, 29.8, 34.5], [-76.4, 38.8, 34.5], [-73.0, 39.6, 34.5]]:
+		spawn_to(p[0], p[1], -69.2, p[2])
+	lookout(-57.0, 1.7, 8.0, -80.0)
 
 	hotspot(Vector3(-4, CROWN, 0)) # up in the tree
 	hotspot(Vector3(0, WALK, -13.5)) # the canopy walk
@@ -133,7 +140,7 @@ func _tunnels() -> void:
 	# From the boiler house to the boiler room, z -1.3..1.3.
 	fill(-49.6, -12.0, TUNNEL - 0.4, TUNNEL, -1.7, 1.7, "slate")
 	fill(-55.4, -12.0, TUNNEL - 0.4, -0.4, 1.3, 1.7, "brick")
-	wall_x(-1.5, -55.4, -12.0, TUNNEL - 0.4, -0.4, "brick", [[-34.0, 2.6, 3.4]], 0.4)
+	wall_x(-1.5, -55.4, -12.0, TUNNEL - 0.4, -0.4, "brick", [[-34.0, 2.6, 3.4], [-47.9, 2.4, 3.0]], 0.4)
 	fill(-34.0 - 1.3, -34.0 + 1.3, TUNNEL - 0.4, TUNNEL, -1.7, -1.3, "slate")
 	fill(-55.4, -55.0, TUNNEL - 0.4, -0.4, -1.3, 1.3, "brick")
 	overhead = true
@@ -143,6 +150,21 @@ func _tunnels() -> void:
 	overhead = false
 	flight(Vector3(-49.4, TUNNEL, 0), Vector3(-55.0, 0, 0), 2.6, "slate", "green_iron", [])
 	guard(STAIRS_TUNNEL, 0, "green_iron", ["x0"])
+	# The way from the potting house, beside the one from the boiler house.
+	fill(-70.0, -46.3, TUNNEL - 0.4, TUNNEL, -4.75, -1.7, "slate")
+	fill(-75.6, -46.3, TUNNEL - 0.4, -0.4, -4.75, -4.35, "brick")
+	fill(-75.6, -55.4, TUNNEL - 0.4, -0.4, -1.75, -1.3, "brick")
+	fill(-75.6, -75.2, TUNNEL - 0.4, -0.4, -4.35, -1.75, "brick")
+	fill(-46.7, -46.3, TUNNEL - 0.4, -0.4, -4.35, -1.7, "brick")
+	overhead = true
+	fill(-69.6, -46.7, -0.43, -0.4, -4.35, -1.75, "coping")
+	overhead = false
+	flight(Vector3(-69.6, TUNNEL, -3.05), Vector3(-75.2, 0, -3.05), 2.6, "slate", "green_iron", [])
+	guard(STAIRS_BASE, 0, "green_iron", ["x0"])
+	fill(-64.6, -63.2, TUNNEL, TUNNEL + 1.0, -4.35, -3.5, "wood")
+	fill(-54.4, -53.0, TUNNEL, TUNNEL + 0.9, -2.6, -1.75, "deck")
+	for x: float in [-66.0, -58.0, -50.0]:
+		lamp(x, -0.43, -3.05, 1.6, 0.25)
 	# The branch up to the gully.
 	fill(-35.7, -32.3, TUNNEL - 0.4, TUNNEL, -9.0, -1.7, "slate")
 	incline(Vector3(-34, TUNNEL, -4.4), Vector3(-34, GULLY, -8.9), 2.6, "slate", "iron", [])
@@ -585,7 +607,8 @@ func _belvedere() -> void:
 
 
 func _base() -> void:
-	# Tall hedges between the base and the garden, with six ways through.
+	_potting_house()
+	# Tall hedges between it and the garden, with five ways through.
 	for run: Vector2 in [Vector2(-41, -37.6), Vector2(-32.4, -22.6), Vector2(-17.4, -8.0), Vector2(8.0, 17.4), Vector2(22.6, 32.4), Vector2(37.6, 41)]:
 		fill(-58.9, -57.9, 0, 2.7, run.x, run.y, "hedge")
 	for z: float in [-37.4, -32.6, -22.4, -17.6, 17.6, 22.4, 32.6, 37.4]:
@@ -612,25 +635,66 @@ func _base() -> void:
 	fill(-54.4, -52.6, 0, 1.0, -29.4, -27.4, "pot")
 	tree(-51.6, 0, 37.8, 7.6, 3.6, 25.0)
 	tree(-51.2, 0, -25.0, 7.0, 3.4, 40.0, "leaf_light")
-	crate(-64.2, 0, 21.6, 1.3, 1.3, 10.0)
-	fill(-65.2, -63.8, 0, 1.0, -24.0, -21.0, "wood")
+	crate(-64.6, 0, 21.6, 1.3, 1.3, 10.0)
+	fill(-65.6, -64.2, 0, 1.0, -24.0, -21.0, "wood")
+	fill(-65.8, -64.4, 0, 1.0, -7.4, -5.2, "pot")
+	fill(-62.6, -61.4, 0, 1.6, 7.6, 9.4, "wood")
+
+
+func _potting_house() -> void:
+	# No door is in line with a gap in the hedge or in the wall behind it.
+	hall(-78, -66, -41, 41, 4.4,
+			[[-27.5, 2.6, 2.6], [-12.8, 2.6, 2.6], [0.0, 2.4, 2.6], [12.8, 2.6, 2.6], [27.5, 2.6, 2.6]],
+			[[-34.5, 2.8, 2.6], [-20.0, 2.8, 2.6], [6.4, 2.8, 2.6], [20.0, 2.8, 2.6], [34.5, 2.8, 2.6]],
+			{wall = "brick", inner = "limewash", floor = "tiles", roof = "deck", trim = "orange"}, [STAIRS_BASE])
+	wall_x(-12.0, -78, -69.35, 0, 4.4, "limewash", [[-73.2, 2.4, 2.6]], 0.3, "orange")
+	wall_x(12.0, -78, -69.35, 0, 4.4, "limewash", [[-75.6, 2.4, 2.6]], 0.3, "orange")
+	# Piers along the front, and a coping.
+	for z: float in [-41.0, -34.0, -20.0, -6.4, 6.4, 20.0, 34.0, 41.0]:
+		fill(-66.0, -65.75, 0, 4.4, z - 0.35, z + 0.35, "coping")
+	# Tools and barrows.
+	shelves(-78, -77.4, 0, -36.4, -30.0, 2.0, "wood", "deck")
+	fill(-71.6, -70.2, 0, 1.0, -31.0, -28.6, "wood")
+	fill(-75.0, -73.6, 0, 0.7, -35.4, -33.4, "steel")
+	fill(-78, -76.8, 0, 1.2, -24.0, -17.4, "soil")
+	fill(-74.6, -73.4, 0, 0.9, -22.0, -17.6, "deck")
+	for z: float in [-21.4, -20.2, -18.6]:
+		box(Vector3(-74.0, 1.1, z), Vector3(0.4, 0.4, 0.4), "pot", z * 9.0)
+	# The seed store, over the way down.
+	shelves(-78, -77.5, 0, -7.4, -5.0, 2.2, "deck", "bark", 0.6)
+	shelves(-78, -77.5, 0, 3.4, 8.6, 2.2, "deck", "bark", 0.6)
+	fill(-75.0, -73.8, 0, 0.9, 3.4, 8.0, "wood")
+	# Seedlings.
+	for z: float in [18.4, 32.0]:
+		fill(-78, -76.8, 0, 0.9, z, z + 5.0, "deck")
+		fill(-77.9, -76.9, 0.9, 0.98, z + 0.1, z + 4.9, "soil")
+		for k in 5:
+			box(Vector3(-77.4, 1.12, z + 0.5 + k), Vector3(0.45, 0.3, 0.45), "leaf_light" if k % 2 == 0 else "leaf", k * 25.0)
+	fill(-74.8, -73.6, 0, 0.9, 18.6, 22.4, "deck")
+	for z: float in [19.2, 20.4, 21.8]:
+		box(Vector3(-74.2, 1.1, z), Vector3(0.4, 0.4, 0.4), "pot", z * 9.0)
+	fill(-74.8, -73.4, 0, 1.0, 33.4, 35.8, "wood")
+	# Something in the way of a long look down the lobby.
+	fill(-69.0, -67.8, 0, 2.2, -31.6, -30.2, "deck")
+	fill(-67.6, -66.45, 0, 2.0, -18.0, -16.4, "wood")
+	fill(-69.0, -67.8, 0, 1.2, -8.0, -5.8, "pot")
+	fill(-69.0, -67.8, 0, 2.2, 2.6, 4.0, "deck")
+	fill(-67.6, -66.45, 0, 2.0, 16.2, 17.8, "wood")
+	fill(-69.0, -67.8, 0, 2.2, 30.0, 31.4, "deck")
 
 
 func _boundary() -> void:
 	fill(-66, 66, -0.4, 3.6, 41, 41.5, "brick")
-	fill(-66.5, -66, -0.4, 3.6, -41.5, 41.5, "brick")
 	fill(-66, 66, 3.6, 3.85, 40.9, 41.6, "coping")
-	fill(-66.6, -65.9, 3.6, 3.85, -41.5, 41.5, "coping")
 	clip(-66, 66, 3.85, 40, 41, 41.5)
-	clip(-66.5, -66, 3.85, 40, -41.5, 41.5)
 	# The rest of the garden.
 	overhead = true
 	for t: Array in [[-58, 47, 12, 7.0], [-49, 50, 15, 8.0], [-39, 46.6, 11, 6.4], [-28, 49, 16, 8.4], [-16, 47, 12, 6.6], [-5, 50, 14, 8.0], [7, 47, 11, 6.4],
 			[18, 50, 16, 8.6], [29, 47, 12, 7.0], [41, 49, 14, 7.6], [53, 47, 12, 6.8], [64, 50, 15, 8.0],
-			[-72, -34, 13, 7.4], [-75, -22, 16, 8.4], [-72, -10, 11, 6.6], [-76, 2, 15, 8.0], [-72, 14, 12, 7.0], [-75, 26, 14, 7.8], [-72, 37, 12, 6.8]]:
+			[-84, -34, 13, 7.4], [-87, -22, 16, 8.4], [-84, -10, 11, 6.6], [-88, 2, 15, 8.0], [-84, 14, 12, 7.0], [-87, 26, 14, 7.8], [-84, 37, 12, 6.8]]:
 		tree(t[0], -0.4, t[1], t[2], t[3], fposmod(t[0] * 17.0 + t[1] * 5.0, 90.0), ["leaf", "leaf_light", "leaf_dark"][posmod(int(t[0]), 3)])
 	twin = ALONE
-	slab(-90, 90, -62, 62, -0.4, "grass", 0.3, [[-65, 65, -40, 40]])
+	slab(-102, 102, -62, 62, -0.4, "grass", 0.3, [[-77, 77, -40, 40]])
 	twin = TURNED
 	overhead = false
 
@@ -667,6 +731,10 @@ func build_environment() -> void:
 		l.add_lamp(Vector3(-34 * side, -1.0, 0), 13.0, 0.9, 1.1, white)
 		l.add_lamp(Vector3(-16 * side, -1.0, 0), 13.0, 0.9, 1.1, white)
 		l.add_lamp(Vector3(-52.6 * side, 3.2, 0), 13.0, 0.4, 1.4, white)
+		l.add_lamp(Vector3(-60.0 * side, -1.0, -3.05 * side), 13.0, 0.9, 1.1, white)
+		for z: float in [-31.0, -17.0, 0.0, 17.0, 31.0]:
+			l.add_lamp(Vector3(-73.4 * side, 3.6, z * side), 15.0, 0.5, 1.6, white)
+			l.add_lamp(Vector3(-67.4 * side, 3.6, z * side), 11.0, 0.35, 1.3, white)
 		l.add_lamp(Vector3(-13 * side, 2.8, 31.8 * side), 15.0, 0.0, 1.4, white, Vector3(0.3, 0.3, 0.3))
 		l.add_lamp(Vector3(-7 * side, 3.2, -35.4 * side), 14.0, 0.0, 1.4, white, Vector3(0.3, 0.3, 0.3))
 	l.add_lamp(Vector3(0, -1.0, 4.0), 12.0, 0.8, 1.1, white)

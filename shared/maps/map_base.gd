@@ -17,6 +17,9 @@ var display_name := "Map"
 ## Per end of the map: Array of [Vector3 position, float yaw]. The first is where
 ## Orange comes in as the map is described. See spawns_of().
 var spawns: Array = [[], []]
+## One place per end to look at the map from before coming in, [eye, yaw] like a
+## spawn. Without one it is whichever spawn sees furthest.
+var lookouts: Array = [[], []]
 ## Whether the teams have changed ends. Drawn for every round. Set it before the
 ## map is added to the tree, because an end is painted in its team's colours.
 var swapped := false
@@ -66,6 +69,10 @@ func add_spawn(end: int, pos: Vector3, yaw_deg: float) -> void:
 ## Where a team comes in this round.
 func spawns_of(team: int) -> Array:
 	return spawns[1 - team if swapped else team]
+
+
+func lookout_of(team: int) -> Array:
+	return lookouts[1 - team if swapped else team]
 
 
 # ------------------------------------------------------------------ glass

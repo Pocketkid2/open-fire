@@ -82,6 +82,18 @@ func spawn(x: float, y: float, z: float, yaw_deg := -90.0) -> void:
 	add_spawn(1, _other(Vector3(x, y, z)), yaw_deg + 180.0 if twin == TURNED else -yaw_deg)
 
 
+## The same, facing the place (`to_x`, `to_z`) on the floor: the nearest way out.
+func spawn_to(x: float, z: float, to_x: float, to_z: float, y := 0.0) -> void:
+	spawn(x, y, z, rad_to_deg(atan2(x - to_x, z - to_z)))
+
+
+## Where the west team looks at the map from while it is not in it, and the same
+## for the east team. `y` is the height of the eye.
+func lookout(x: float, y: float, z: float, yaw_deg: float) -> void:
+	lookouts[0] = [Vector3(x, y, z), deg_to_rad(yaw_deg)]
+	lookouts[1] = [_other(Vector3(x, y, z)), deg_to_rad(yaw_deg + 180.0 if twin == TURNED else -yaw_deg)]
+
+
 ## Players cannot go here, bullets can.
 func clip(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float) -> void:
 	var center := Vector3(x0 + x1, y0 + y1, z0 + z1) * 0.5
@@ -192,6 +204,56 @@ func guard(hole: Array, y: float, color: String, open: Array = []) -> void:
 		rail_x(hole[2] - o, hole[0], hole[1], y, color)
 	if not open.has("z1"):
 		rail_x(hole[3] + o, hole[0], hole[1], y, color)
+
+
+# ------------------------------------------------------------------ bases
+
+## How far behind the front of a hall its second wall stands.
+const LOBBY := 3.2
+
+## Where a team comes in: a long building outside the west edge of the map, with
+## its front at `x1`, a lobby behind that and the room to come in at behind the
+## lobby. `doors` are the openings in the front and `gaps` those in the wall
+## between lobby and room, both as for wall_z(). Keep them well apart along Z: it
+## is because no door is in line with a gap that nobody sees in from outside.
+## `paint` says what it is made of: "wall", "inner", "floor", "roof" and "trim".
+func hall(x0: float, x1: float, z0: float, z1: float, high: float, doors: Array, gaps: Array, paint: Dictionary, holes: Array = []) -> void:
+	slab(x0, x1, z0, z1, 0.0, paint.floor, 0.4, holes)
+	fill(x0 - 0.4, x0, -0.4, high, z0 - 0.4, z1 + 0.4, paint.wall)
+	fill(x0, x1, -0.4, high, z0 - 0.4, z0, paint.wall)
+	fill(x0, x1, -0.4, high, z1, z1 + 0.4, paint.wall)
+	wall_z(x1 - 0.2, z0, z1, 0, high, paint.wall, doors, 0.4, paint.trim)
+	wall_z(x1 - LOBBY, z0, z1, 0, high, paint.inner, gaps, 0.3, paint.trim)
+	overhead = true
+	fill(x0 - 0.7, x1 + 0.3, high, high + 0.4, z0 - 0.7, z1 + 0.7, paint.roof)
+	overhead = false
+	clip(x0 - 0.4, x1, high + 0.4, 40.0, z0 - 0.4, z1 + 0.4)
+	var n := maxi(roundi((z1 - z0) / 9.0), 1)
+	for i in n:
+		var z := z0 + (i + 0.5) * (z1 - z0) / n
+		lamp((x0 + x1 - LOBBY) * 0.5, high, z, 0.3, 3.0)
+		lamp(x1 - LOBBY * 0.5, high, z, 0.3, 3.0)
+	# Beams under the roof, and a stripe in the team's colour round the room.
+	overhead = true
+	for i in n - 1:
+		var z := z0 + (i + 1.0) * (z1 - z0) / n
+		fill(x0, x1 - 0.4, high - 0.35, high, z - 0.12, z + 0.12, paint.roof)
+	fill(x0, x0 + 0.03, 1.95, 2.25, z0, z1, paint.trim)
+	fill(x0 + 0.03, x1 - LOBBY - 0.15, 1.95, 2.25, z0, z0 + 0.03, paint.trim)
+	fill(x0 + 0.03, x1 - LOBBY - 0.15, 1.95, 2.25, z1 - 0.03, z1, paint.trim)
+	overhead = false
+
+
+## A row of lockers or shelves against something, `high` metres, with uprights
+## `each` metres apart along Z.
+func shelves(x0: float, x1: float, y: float, z0: float, z1: float, high: float, color: String, frame: String, each := 1.2) -> void:
+	fill(x0, x1, y, y + high, z0, z1, color)
+	var n := maxi(roundi((z1 - z0) / each), 1)
+	overhead = true
+	for i in n + 1:
+		var z := z0 + i * (z1 - z0) / n
+		fill(x0 - 0.03, x1 + 0.03, y, y + high + 0.03, z - 0.04, z + 0.04, frame)
+	overhead = false
 
 
 # ------------------------------------------------------------------ slopes and stairs

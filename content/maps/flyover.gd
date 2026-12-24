@@ -1,8 +1,10 @@
 extends KitMap
 ## Flyover: a city block where two freeways cross, one above the other.
 ##
-## 150 x 100 m, the same after half a turn, so both teams get the same ground.
-## Orange comes from the west, Blue from the east. Four levels cross the middle:
+## 174 x 100 m, the same after half a turn, so both teams get the same ground.
+## Orange comes from the west, Blue from the east, each out of a bus depot in the
+## ground floor of the houses: six doors to the yard behind the noise barrier, and
+## a footbridge to the car park. Four levels cross the middle:
 ##
 ##   12 m   the flyover, west to east: a long ramp up from each base and a short
 ##          flat top over everything, full of stranded cars
@@ -21,6 +23,7 @@ const SUBWAY := -3.4
 ## The floors of the car park.
 const PARK_1 := 3.2
 const PARK_2 := 6.4
+const DEPOT := 5.9 ## height of the depot
 
 
 func build() -> void:
@@ -65,10 +68,12 @@ func build() -> void:
 	_base()
 	_skyline()
 
-	for z: float in [-43.0, -34.0, -25.0, -14.0, 14.0, 25.0, 34.0, 43.0]:
-		spawn(-71.5, 0, z)
-	for z: float in [-29.0, -10.0, 10.0, 21.0]:
-		spawn(-68.5, 0, z)
+	# [x, z] and which gap in the wall it faces.
+	for p: Array in [[-85.0, -43.0, -33.0], [-81.4, -39.6, -33.0], [-83.0, -30.4, -33.0], [-81.0, -27.2, -33.0],
+			[-85.0, -22.4, -17.0], [-81.4, -21.8, -17.0], [-85.2, -13.4, -17.0], [-81.2, -9.6, -17.0], [-85.0, -4.6, 0.0], [-81.4, 4.6, 0.0], [-85.0, 4.2, 0.0],
+			[-85.0, 10.4, 14.2], [-81.4, 9.8, 14.2], [-82.4, 19.4, 14.2], [-84.8, 36.8, 35.4], [-81.4, 41.6, 35.4]]:
+		spawn_to(p[0], p[1], -78.2, p[2])
+	lookout(-57.6, PARK_2 + 1.7, 28.0, -70.0)
 
 	hotspot(Vector3(-6, TOP, 0)) # on top of everything
 	hotspot(Vector3(0, FREEWAY, 0)) # the freeway, under the flyover
@@ -296,7 +301,7 @@ func _car_park() -> void:
 	for y: float in [PARK_1, PARK_2]:
 		rail_x(15.6, -60, -33, y, "parapet", [], 1.0, 0.4)
 		rail_x(41.8, -60, -33, y, "parapet", [], 1.0, 0.4)
-		rail_z(-59.8, 15.8, 41.6, y, "parapet", [], 1.0, 0.4)
+		rail_z(-59.8, 15.8, 41.6, y, "parapet", [[26.0, 2.0]] if y == PARK_1 else [], 1.0, 0.4)
 		rail_z(-33.2, 15.8, 41.6, y, "parapet", [] if y == PARK_1 else [[16.9, 1.9]], 1.0, 0.4)
 	for x: float in [-59.7, -42.0, -33.3]:
 		for z: float in [15.7, 28.6, 41.7]:
@@ -314,8 +319,8 @@ func _car_park() -> void:
 	car(-44.2, 0, 31.4, 2.0, "red")
 	van(-37.0, 0, 37.6, 90.0, "white")
 	car(-52.6, 0, 38.6, 91.0, "teal")
-	car(-56.2, PARK_1, 26.4, 90.0, "white")
-	car(-56.3, PARK_1, 29.4, 88.0, "mustard")
+	car(-52.4, PARK_1, 33.0, 90.0, "white")
+	car(-56.3, PARK_1, 29.8, 88.0, "mustard")
 	car(-48.0, PARK_1, 26.6, 0.0, "navy")
 	car(-39.6, PARK_1, 38.8, 90.0, "cream")
 	car(-44.6, PARK_1, 30.6, 181.0, "red")
@@ -330,7 +335,7 @@ func _car_park() -> void:
 	incline(Vector3(-15.4, FREEWAY, 16.9), Vector3(-33, PARK_2, 16.9), 1.9, "steel", "yellow")
 	fill(-24.6, -24.0, 0, FREEWAY - 0.1, 16.6, 17.2, "steel")
 	# Its name in lights, or at least in yellow.
-	fill(-60.1, -60.0, PARK_2 - 1.6, PARK_2 - 0.4, 26.0, 31.0, "yellow")
+	fill(-60.1, -60.0, PARK_2 - 1.6, PARK_2 - 0.4, 30.0, 35.0, "yellow")
 
 
 func _station() -> void:
@@ -421,26 +426,81 @@ func _streets() -> void:
 
 
 func _base() -> void:
-	# A noise barrier with five ways out: the ramp of the flyover and two gaps on
-	# either side of it, each with something standing in front of it.
-	for run: Vector2 in [Vector2(-50, -40.5), Vector2(-35, -16), Vector2(-11, -5.4), Vector2(5.4, 11), Vector2(16, 30), Vector2(35.5, 50)]:
+	_depot()
+	# A noise barrier with five ways through: the ramp of the flyover and two gaps
+	# on either side of it, each with something standing in front of it. No door
+	# of the depot is behind one of them.
+	for run: Vector2 in [Vector2(-50, -40.5), Vector2(-35, -16), Vector2(-11, -5.4), Vector2(5.4, 11), Vector2(16, 24.8), Vector2(27.2, 30), Vector2(35.5, 50)]:
 		fill(-66, -65.5, 0, 4.4, run.x, run.y, "tower")
 		fill(-66.1, -65.4, 4.4, 4.6, run.x, run.y, "orange")
+	fill(-66, -65.5, 0, PARK_1 - 0.2, 24.8, 27.2, "tower")
 	van(-62.6, 0, -13.2, 2.0, "white")
 	bus(-62.4, 0, 14.6, 4.0, "yellow")
 	fill(-68.6, -67.8, 0, 2.6, -1.8, 1.8, "parapet")
 	crate(-73.6, 0, -19.6, 1.4, 1.4)
-	crate(-73.4, 0, 18.4, 1.2, 1.2, 15.0)
-	container(-73.2, 0, 29.6, 0.0, "orange")
-	container(-73.2, 0, -38.6, 0.0, "orange")
+	crate(-73.4, 0, 14.2, 1.2, 1.2, 15.0)
+	container(-73.0, 0, 32.8, 0.0, "orange")
+	container(-73.0, 0, -36.6, 0.0, "orange")
+
+
+func _depot() -> void:
+	hall(-87, -75, -46, 44, DEPOT,
+			[[-43.4, 2.4, 2.6], [-25.4, 2.6, 2.6], [-8.4, 2.6, 2.6], [8.2, 2.6, 2.6], [20.2, 2.6, 2.6], [26.0, 1.8, 5.6, PARK_1, false], [41.0, 2.4, 2.6]],
+			[[-33.0, 2.8, 2.6], [-17.0, 2.8, 2.6], [0.0, 2.8, 2.6], [14.2, 2.8, 2.6], [26.0, 2.6, DEPOT, PARK_1, false], [35.4, 2.8, 2.6]],
+			{wall = "plaster", inner = "tile", floor = "paving", roof = "pier", trim = "orange"})
+	wall_x(-25.0, -87, -78.35, 0, DEPOT, "tile", [[-84.2, 2.6, 2.6]], 0.3, "orange")
+	wall_x(7.2, -87, -78.35, 0, DEPOT, "tile", [[-80.6, 2.6, 2.6]], 0.3, "orange")
+	# Upstairs, across the lobby and over the street to the car park.
+	flight(Vector3(-79.6, 0, 33.4), Vector3(-79.6, PARK_1, 27.6), 1.9, "steel", "yellow", [1])
+	fill(-81.0, -75.0, PARK_1 - 0.2, PARK_1, 24.4, 27.6, "steel")
+	rail_z(-80.94, 24.4, 27.6, PARK_1, "yellow")
+	rail_x(24.46, -81.0, -78.35, PARK_1, "yellow")
+	for z: float in [24.76, 27.24]:
+		rail_x(z, -78.05, -75.4, PARK_1, "yellow")
+	fill(-75.0, -60.0, PARK_1 - 0.2, PARK_1, 24.9, 27.1, "steel")
+	for z: float in [24.85, 27.15]:
+		fill(-75.0, -59.6, PARK_1 - 0.2, PARK_1 + 2.4, z - 0.1, z + 0.1, "white")
+		fill(-75.0, -59.6, PARK_1 + 1.9, PARK_1 + 2.1, z - 0.12, z + 0.12, "orange")
+	for z: float in [24.6, 27.4]:
+		fill(-69.4, -69.0, 0, PARK_1 - 0.2, z - 0.2, z + 0.2, "steel")
+	overhead = true
+	fill(-75.0, -59.6, PARK_1 + 2.4, PARK_1 + 2.6, 24.65, 27.35, "tower")
+	overhead = false
+	# The workshop.
+	shelves(-87, -86.3, 0, -40.6, -34.6, 2.2, "steel", "dark")
+	fill(-87, -85.8, 0, 0.95, -32.4, -27.6, "wood")
+	for z: float in [-37.4, -36.6]:
+		box(Vector3(-83.0, 0.55, z), Vector3(1.1, 1.1, 0.35), "tyre")
+	fill(-80.6, -79.0, 0, 1.4, -45.8, -44.6, "red")
+	# The mess: tables, a counter.
+	fill(-87, -86.1, 0, 1.05, -12.0, -6.4, "white")
+	fill(-87, -86.4, 1.05, 2.4, -11.6, -9.4, "steel")
+	for z: float in [-19.8, -1.0]:
+		fill(-84.0, -82.8, 0, 0.8, z - 1.4, z + 1.4, "wood")
+	fill(-79.8, -78.8, 0, 1.9, -13.2, -11.8, "red")
+	# Lockers and stores.
+	shelves(-87, -86.4, 0, 12.0, 19.2, 2.0, "navy", "dark", 0.8)
+	fill(-84.4, -84.0, 0, 0.45, 13.0, 17.6, "wood")
+	shelves(-87, -86.3, 0, 24.0, 32.4, 2.2, "wood", "steel")
+	crate(-83.6, 0, 23.2, 1.2, 1.2, 14.0)
+	fill(-84.2, -83.0, 0, 1.0, 28.4, 30.6, "wood")
+	# Things in the way of a long look down the lobby.
+	fill(-78.0, -76.8, 0, 2.2, -39.2, -37.8, "wood")
+	fill(-76.6, -75.5, 0, 2.0, -30.4, -29.0, "steel")
+	fill(-78.0, -76.8, 0, 2.2, -21.6, -20.2, "navy")
+	fill(-76.6, -75.5, 0, 1.2, -4.0, -2.0, "wood")
+	fill(-76.6, -75.5, 0, 2.2, 3.4, 4.8, "steel")
+	fill(-78.0, -76.8, 0, 2.0, 17.0, 18.2, "wood")
+	fill(-76.6, -75.5, 0, 2.2, 31.0, 32.4, "navy")
 
 
 # ------------------------------------------------------------------ round the edge
 
 ## A building with rows of windows, on the edge of the map facing in.
-func _facade(x0: float, x1: float, z0: float, z1: float, high: float, color: String, glass := "glassy") -> void:
-	fill(x0, x1, -0.4, high, z0, z1, color)
-	var y := 1.4
+func _facade(x0: float, x1: float, z0: float, z1: float, high: float, color: String, foot := -0.4) -> void:
+	const glass := "glassy"
+	fill(x0, x1, foot, high, z0, z1, color)
+	var y := foot + 1.8
 	while y + 1.7 < high:
 		fill(x0 - 0.04, x1 + 0.04, y, y + 1.5, z0 - 0.04, z1 + 0.04, glass)
 		y += 3.4
@@ -459,12 +519,14 @@ func _skyline() -> void:
 	_facade(26, 45, 50, 57, 22.0, "tower")
 	_facade(45, 61, 50, 55, 14.0, "brick")
 	_facade(61, 75, 50, 56, 17.0, "plaster")
-	# West side; the east is its twin.
-	_facade(-81, -75, -50, -30, 14.0, "plaster")
-	_facade(-80, -75, -30, -12, 21.0, "tower")
-	_facade(-81, -75, -12, 9, 11.0, "brick")
-	_facade(-80, -75, 9, 31, 18.0, "plaster")
-	_facade(-81, -75, 31, 50, 12.5, "tower")
+	# West side, over the depot; the east is its twin.
+	_facade(-87, -75, -50, -30, 14.0, "plaster", DEPOT + 0.4)
+	_facade(-86, -75, -30, -12, 21.0, "tower", DEPOT + 0.4)
+	_facade(-87, -75, -12, 9, 11.0, "brick", DEPOT + 0.4)
+	_facade(-86, -75, 9, 31, 18.0, "plaster", DEPOT + 0.4)
+	_facade(-87, -75, 31, 50, 12.5, "tower", DEPOT + 0.4)
+	fill(-87, -75, -0.4, DEPOT + 0.4, -50, -46.4, "plaster")
+	fill(-87, -75, -0.4, DEPOT + 0.4, 44.4, 50, "tower")
 	overhead = false
 
 
@@ -503,4 +565,8 @@ func build_environment() -> void:
 		l.add_lamp(Vector3(46.5 * side, 2.5, -28 * side), 15.0, 0.0, 1.3, Color(0.86, 1.0, 0.9), Vector3(2.0, 0.1, 0.3))
 		l.add_lamp(Vector3(46.5 * side, 5.7, -28 * side), 14.0, 0.0, 1.1, Color(0.86, 1.0, 0.9), Vector3(2.0, 0.1, 0.3))
 		l.add_lamp(Vector3(9.2 * side, 11.6, 20.4 * side), 19.0, 0.0, 1.7, street, Vector3(0.3, 0.3, 0.8))
+		for z: float in [-36.0, -16.0, 0.0, 16.0, 35.0]:
+			l.add_lamp(Vector3(-82.4 * side, 5.0, z * side), 17.0, 0.5, 1.4, Color(0.95, 0.97, 1.0))
+			l.add_lamp(Vector3(-76.6 * side, 5.0, z * side), 12.0, 0.35, 1.1, Color(0.95, 0.97, 1.0))
+		l.add_lamp(Vector3(-67.6 * side, 5.4, 26.0 * side), 10.0, 0.4, 1.0, Color(0.95, 0.97, 1.0))
 	l.add_lamp(Vector3(0, 4.6, 0), 15.0, 0.4, 1.7, Color(1.0, 0.86, 0.6), Vector3(0.4, 0.2, 0.4))

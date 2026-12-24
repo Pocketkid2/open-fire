@@ -17,15 +17,15 @@ const MAPS := {
 }
 ## What the map picker shows for each one.
 const TITLES := {
-	"coldstore": "Coldstore · warehouse, 130 × 90 m",
+	"coldstore": "Coldstore · warehouse, 154 × 90 m",
 	"crossdock": "Crossdock · freight yard, 104 × 68 m",
-	"drydock": "Drydock · ferry and gantry crane, 150 × 90 m",
-	"flyover": "Flyover · stacked freeways, 150 × 100 m",
-	"highsteel": "Highsteel · tower and cranes, 100 × 84 m",
-	"hothouse": "Hothouse · glasshouses and gardens, 132 × 82 m",
+	"drydock": "Drydock · ferry and gantry crane, 174 × 90 m",
+	"flyover": "Flyover · stacked freeways, 174 × 100 m",
+	"highsteel": "Highsteel · tower and cranes, 124 × 84 m",
+	"hothouse": "Hothouse · glasshouses and gardens, 156 × 82 m",
 	"range": "Range · open test ground, 90 × 60 m",
 	"ridgeline": "Ridgeline · open country, 280 × 190 m",
-	"terminus": "Terminus · underground station, 130 × 53 m",
+	"terminus": "Terminus · underground station, 154 × 53 m",
 	"vespers": "Vespers · cathedral, 120 × 77 m",
 }
 ## What to expect there, in two short lines, for players who vote on the next one.

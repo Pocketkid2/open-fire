@@ -1,5 +1,5 @@
 extends KitMap
-## Terminus: an underground railway station, 130 x 53 m, all of it indoors.
+## Terminus: an underground railway station, 154 x 53 m, all of it indoors.
 ##
 ## A mirror image of itself in the plane x = 0: Orange comes in through the west
 ## entrance hall, Blue through the east one. North and south are not the same,
@@ -14,9 +14,10 @@ extends KitMap
 ## Three trains stand at the platforms with their doors open, one in the middle
 ## of the north track and two at the ends of the south one: a way across the
 ## track, and a way along it. Two light wells look down from the concourse on to
-## the island. From its entrance hall each team can go in through the gates, up
-## to either gallery, down to the end of the island, or down to the tunnels and
-## the service passages.
+## the island. A team comes in in the staff rooms behind its entrance hall, which
+## have five doors to the hall and stairs of their own down to both service
+## passages. From the hall it goes in through the gates, up to either gallery,
+## down to the end of the island, or down to the tunnels.
 
 const DEEP := -6.0
 const BED := -7.1
@@ -24,6 +25,7 @@ const GALLERY := 4.6
 const ROOF := 10.5
 ## Underside of the concourse floor.
 const VAULT := -0.5
+const STAFF := 4.4 ## height of the staff rooms
 
 
 func build() -> void:
@@ -62,6 +64,7 @@ func build() -> void:
 
 	_floors()
 	_shell()
+	_staff_rooms()
 	_entrance_hall()
 	_gates()
 	_concourse()
@@ -74,10 +77,12 @@ func build() -> void:
 	_passages()
 	_ceiling()
 
-	for z: float in [-23.0, -11.5, -7.5, 0.0, 7.5, 11.5, 21.5]:
-		spawn(-62.4, 0, z)
-	for z: float in [-20.0, -9.5, 0.0, 9.5, 20.0]:
-		spawn(-48.6, 0, z)
+	for s: float in [-1.0, 1.0]:
+		# [x, z] and which gap in the wall it faces.
+		for p: Array in [[-75.8, 5.4, 4.6], [-72.4, 4.9, 4.6], [-75.8, 1.8, 4.6], [-72.0, 1.4, 4.6],
+				[-72.2, 11.0, 15.4], [-70.6, 21.4, 15.4], [-73.2, 24.6, 15.4], [-75.8, 21.8, 15.4]]:
+			spawn_to(p[0], p[1] * s, -68.2, p[2] * s)
+	lookout(-44.0, GALLERY + 1.7, 17.0, -70.0)
 
 	hotspot(Vector3(0, GALLERY, 3)) # the bridge
 	hotspot(Vector3(0, 0, -7)) # under it
@@ -119,7 +124,8 @@ func _shell() -> void:
 		fill(-65, 0, -0.5, ROOF, 26.5 * s, 27.0 * s, "plaster")
 		# The platforms are narrower than the concourse.
 		fill(-65, 0, DEEP - 0.4, VAULT, 23.0 * s, 23.4 * s, "stone")
-	fill(-65.5, -65, BED - 0.4, ROOF, -27, 27, "plaster")
+	wall_z(-65.25, -27, 27, BED - 0.4, -0.4, "plaster", [[-21.3, 3.4, 4.7, 1.5, false], [21.3, 3.4, 4.7, 1.5, false]], 0.5)
+	fill(-65.5, -65, STAFF, ROOF, -27, 27, "plaster")
 	# Between the hall and the concourse: three openings, the middle one tall.
 	wall_z(-46.8, -26.5, 26.5, 0, GALLERY - 0.3, "stone", [[-20.8, 3.0, 2.9], [-8.6, 4.0, 3.4], [0.0, 5.0, 3.8], [8.6, 4.0, 3.4], [20.8, 3.0, 2.9]], 0.6)
 	wall_z(-46.8, -15.0, 15.0, GALLERY - 0.3, ROOF, "stone", [], 0.6)
@@ -127,6 +133,48 @@ func _shell() -> void:
 		wall_z(-46.8, minf(15.0 * s, 26.5 * s), maxf(15.0 * s, 26.5 * s), GALLERY - 0.3, ROOF, "stone", [[20.0 * s, 2.4, 2.9]], 0.6)
 	# The team's colour over the way in, on both sides.
 	fill(-47.14, -46.46, 4.6, 5.6, -7.0, 7.0, "orange")
+
+
+func _staff_rooms() -> void:
+	# Porters in the middle, parcels to the north, lost property to the south.
+	var holes := []
+	for s: float in [-1.0, 1.0]:
+		holes.append([-76.8, -74.2, minf(9.6 * s, 19.6 * s), maxf(9.6 * s, 19.6 * s)])
+	hall(-77, -65, -26.5, 26.5, STAFF,
+			[[-21.6, 2.6, 2.8], [-9.6, 2.8, 2.8], [0.0, 2.8, 2.8], [9.6, 2.8, 2.8], [21.6, 2.6, 2.8]],
+			[[-15.6, 2.8, 2.6], [-4.8, 2.6, 2.6], [4.8, 2.6, 2.6], [15.6, 2.8, 2.6]],
+			{wall = "plaster", inner = "tile", floor = "terrazzo_dark", roof = "plaster", trim = "orange"}, holes)
+	for s: float in [-1.0, 1.0]:
+		wall_x(7.2 * s, -77, -68.35, 0, STAFF, "tile", [[-71.0, 2.4, 2.6]], 0.3, "orange")
+		# Down to the service passage.
+		stairs(Vector3(-75.5, DEEP, 19.6 * s), Vector3(-75.5, 0, 9.6 * s), 2.6, "terrazzo")
+		guard(holes[0 if s < 0.0 else 1], 0, "iron", ["z1" if s < 0.0 else "z0"])
+		fill(-77.2, -65.5, DEEP - 0.4, DEEP, 19.6 * s, 23.0 * s, "terrazzo_dark")
+		fill(-77.2, -76.8, DEEP - 0.4, -0.4, 9.2 * s, 23.4 * s, "stone")
+		fill(-76.8, -65.5, DEEP - 0.4, -0.4, 23.0 * s, 23.4 * s, "stone")
+		fill(-76.8, -74.2, DEEP - 0.4, -0.4, 9.2 * s, 9.6 * s, "stone")
+		fill(-74.2, -73.8, DEEP - 0.4, -0.4, 9.2 * s, 19.6 * s, "stone")
+		fill(-73.8, -65.5, DEEP - 0.4, -0.4, 19.2 * s, 19.6 * s, "stone")
+		lamp(-70.0, -0.4, 21.3 * s, 3.0, 0.25)
+		lamp(-75.5, -0.4, 21.3 * s, 0.3, 2.0)
+		fill(-69.4, -68.0, DEEP, DEEP + 1.1, 19.6 * s, 20.6 * s, "oak")
+		# Lockers and a bench.
+		shelves(-77, -76.4, 0, minf(-0.3 * s, -5.6 * s), maxf(-0.3 * s, -5.6 * s), 2.0, "tile_green", "iron", 0.75)
+		fill(-74.2, -73.8, 0, 0.45, minf(2.6 * s, 5.8 * s), maxf(2.6 * s, 5.8 * s), "oak")
+		# Things in the way of a long look down the lobby.
+		fill(-68.0, -66.9, 0, 2.2, 12.0 * s, 13.4 * s, "oak")
+		fill(-66.5, -65.5, 0, 1.9, 17.6 * s, 19.0 * s, "steel")
+		fill(-66.6, -65.5, 0, 1.2, 3.8 * s, 5.8 * s, "red")
+	fill(-74.6, -73.0, 0, 0.8, -1.0, 1.0, "oak")
+	# Parcels.
+	shelves(-77, -76.3, 0, 23.4, 26.2, 2.2, "oak", "iron", 0.9)
+	fill(-70.4, -68.6, 0, 1.0, 24.8, 26.0, "oak")
+	crate(-69.4, 1.0, 25.4, 0.7, 0.7, 20.0)
+	crate(-72.0, 0, 17.6, 1.1, 1.1, 12.0)
+	# Lost property.
+	shelves(-73.6, -69.6, 0, -26.5, -25.9, 2.2, "oak", "iron", 0.6)
+	fill(-72.6, -71.0, 0, 1.0, -18.8, -17.4, "red")
+	fill(-72.4, -71.2, 1.0, 1.5, -18.6, -17.6, "oak")
 
 
 func _entrance_hall() -> void:
@@ -144,12 +192,9 @@ func _entrance_hall() -> void:
 		guard([-60, -50, minf(14.6 * s, 17.4 * s), maxf(14.6 * s, 17.4 * s)], 0, "iron", ["x1"])
 		for x: float in [-54.6]:
 			column(x, 10.0 * s, 0, ROOF, 1.0, "stone")
-		# The street doors, shut for the day.
-		fill(-65, -64.8, 0, 3.4, 7.0 * s, 11.6 * s, "steel")
-		fill(-65, -64.8, 3.4, 3.9, 6.6 * s, 12.0 * s, "yellow")
-		fill(-64.9, -64.0, 0, 2.2, 13.6 * s, 17.0 * s, "tile_green")
-	fill(-65, -64.8, 0, 3.4, -2.6, 2.6, "steel")
-	fill(-65, -64.8, 3.4, 3.9, -3.0, 3.0, "yellow")
+		fill(-65, -64.8, 3.4, 3.9, 8.0 * s, 11.2 * s, "yellow")
+		fill(-65, -64.1, 0, 2.2, 13.6 * s, 17.0 * s, "tile_green")
+	fill(-65, -64.8, 3.4, 3.9, -1.6, 1.6, "yellow")
 	fill(-56.4, -53.6, 0, 0.4, -0.5, 0.5, "oak")
 	fill(-49.8, -49.0, 0, 2.3, -3.4, -1.0, "tile_green")
 	crate(-61.4, 0, -14.6, 1.1, 1.1, 12.0)
@@ -368,6 +413,7 @@ func _tracks() -> void:
 		fill(-65, -46, -2.2, VAULT, 7.0 * s, 12.0 * s, "stone")
 		overhead = false
 		stairs(Vector3(-62.5, BED, 10.2 * s), Vector3(-62.5, DEEP, 12.2 * s), 4.6, "stone")
+		rail(Vector3(-60.14, BED, 10.2 * s), Vector3(-60.14, DEEP, 12.2 * s), "iron")
 		fill(-49.6, -48.4, BED, BED + 1.2, 10.4 * s, 11.6 * s, "oak")
 		lamp(-55.0, -2.2, 9.5 * s, 3.0, 0.2)
 	# Steps between the bed and the platforms where no train stands. North:
@@ -516,6 +562,9 @@ func build_environment() -> void:
 		l.add_lamp(Vector3(26 * side, -1.8, 16.5), 13.0, 0.9, 1.1, warm)
 		l.add_lamp(Vector3(26 * side, -1.8, -16.5), 13.0, 0.9, 1.1, warm)
 		l.add_lamp(Vector3(55 * side, 7.4, 0), 18.0, 0.4, 1.4, warm)
+		for z: float in [-19.0, 0.0, 19.0]:
+			l.add_lamp(Vector3(72 * side, 3.6, z), 15.0, 0.6, 1.4, warm)
+			l.add_lamp(Vector3(66.6 * side, 3.6, z * 0.8), 11.0, 0.4, 1.2, warm)
 		l.add_lamp(Vector3(28 * side, 8.0, 11), 16.0, 0.0, 1.4, warm)
 		l.add_lamp(Vector3(12 * side, 8.0, -11), 16.0, 0.0, 1.4, warm)
 	l.add_lamp(Vector3(0, 6.6, 0), 14.0, 0.4, 1.4, warm)

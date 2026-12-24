@@ -650,6 +650,7 @@ func bake_navigation() -> void:
 ## engine logs an error. Keep only the mesh that is all one piece with the floor,
 ## or joined to it by ladders.
 func _tidy_navigation(mesh: NavigationMesh) -> void:
+	_weld_navigation(mesh)
 	var verts := mesh.get_vertices()
 	# Polygons do not share vertex indices, so join them by vertex position.
 	var parent := PackedInt32Array()
@@ -689,6 +690,46 @@ func _tidy_navigation(mesh: NavigationMesh) -> void:
 	for poly in polys:
 		if _nav_root(parent, poly[0]) == biggest:
 			mesh.add_polygon(poly)
+
+
+const NAV_WELD := 0.04
+
+## Here and there, on slopes, the bake sets two corners a centimetre or two apart
+## and fills the gap with slivers that lie over each other. The engine cannot join
+## those and says so. Draw such corners together and leave the slivers out.
+func _weld_navigation(mesh: NavigationMesh) -> void:
+	var verts := mesh.get_vertices()
+	var polys: Array[PackedInt32Array] = []
+	var into := {} # corner -> the one it is drawn to, both as positions
+	for p in mesh.get_polygon_count():
+		var poly := mesh.get_polygon(p)
+		polys.append(poly)
+		for j in poly.size():
+			var a := _welded(into, verts[poly[j]])
+			var b := _welded(into, verts[poly[(j + 1) % poly.size()]])
+			if a != b and a.distance_squared_to(b) < NAV_WELD * NAV_WELD:
+				into[b] = a
+	if into.is_empty():
+		return
+	for i in verts.size():
+		verts[i] = _welded(into, verts[i])
+	mesh.clear_polygons()
+	mesh.set_vertices(verts)
+	for poly in polys:
+		var left := PackedInt32Array()
+		var seen := {}
+		for i in poly:
+			if not seen.has(verts[i]):
+				seen[verts[i]] = true
+				left.append(i)
+		if left.size() > 2:
+			mesh.add_polygon(left)
+
+
+func _welded(into: Dictionary, corner: Vector3) -> Vector3:
+	while into.has(corner):
+		corner = into[corner]
+	return corner
 
 
 ## The polygon under or within a metre of `at`, or -1. The baker puts a floor up to

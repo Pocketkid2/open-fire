@@ -490,6 +490,10 @@ func _look_on() -> void:
 	if _lookout_in > 0:
 		return
 	const EYE := Vector3(0.0, 1.6, 0.0)
+	var chosen := map.lookout_of(my_team)
+	if not chosen.is_empty():
+		view.look_on(chosen[0], chosen[1])
+		return
 	var best: Array = []
 	var furthest := -1.0
 	for spot: Array in map.spawns_of(my_team):

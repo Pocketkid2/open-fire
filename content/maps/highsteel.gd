@@ -1,9 +1,11 @@
 extends KitMap
 ## Highsteel: a tower going up in the middle of a building site.
 ##
-## 100 x 84 m on the ground and 20 m from the bottom to the top, the same after
-## half a turn. Orange comes from the site cabins in the west, Blue from those in
-## the east. The tower is a bare frame, 28 x 24 m, with seven levels to fight on:
+## 124 x 84 m on the ground and 20 m from the bottom to the top, the same after
+## half a turn. Orange comes out of the site hall in the west, Blue out of the one
+## in the east: by five doors to a roofed walk behind the fence, over a covered
+## bridge to the offices, or down a tunnel to the pit. The tower is a bare frame,
+## 28 x 24 m, with seven levels to fight on:
 ##
 ##   16 m   the top deck, where both crane jibs arrive
 ##   12 m   half a floor: two of its corners are not there yet
@@ -29,6 +31,8 @@ const LANES := 2.15
 const RUN := 3.0
 ## Where the west crane stands.
 const MAST := Vector3(-9, 0, 32)
+## The hole in the floor of the west hall for the stairs to the tunnel.
+const SHAFT_WAY := [-59.8, -53.6, -5.5, -3.1]
 
 
 func build() -> void:
@@ -75,12 +79,15 @@ func build() -> void:
 	_yard()
 	_works()
 	_cabins()
+	_base()
 	_surroundings()
 
-	for z: float in [-35.0, -27.0, -19.0, -11.0, -3.0, 5.0, 27.0, 35.0]:
-		spawn(-48.0, 0, z)
-	for z: float in [-31.0, -15.0, 1.0, 31.0]:
-		spawn(-45.5, 0, z)
+	# [x, z] and which gap in the wall it faces.
+	for p: Array in [[-57.0, -38.0, -31.4], [-60.0, -35.0, -31.4], [-57.0, -27.0, -31.4], [-60.0, -24.5, -31.4], [-57.4, -20.6, -31.4],
+			[-60.0, -15.0, -13.0], [-60.0, -10.0, -13.0], [-57.0, -8.0, -13.0], [-57.0, -0.8, 7.6], [-60.0, 3.5, 7.6], [-57.6, 14.0, 7.6], [-60.0, 17.5, 7.6],
+			[-60.0, 24.8, 32.4], [-55.6, 26.4, 32.4], [-60.0, 36.5, 32.4], [-56.0, 40.4, 32.4]]:
+		spawn_to(p[0], p[1], -53.2, p[2])
+	lookout(-43.4, 1.7, -9.0, -100.0)
 
 	hotspot(Vector3(-6, TOP, -6)) # top deck
 	hotspot(Vector3(-9, TOP, 20)) # out on the jib
@@ -105,7 +112,7 @@ func _ground() -> void:
 	twin = ALONE
 	slab(-50, 50, -42, 42, 0.0, "dirt", 0.4, [ramp_w, deep_w, ramp_e, deep_e, under])
 	# The road outside, to be seen from up there.
-	slab(-72, 72, -62, 62, -0.1, "street", 0.3, [[-50, 50, -42, 42]])
+	slab(-72, 72, -62, 62, -0.1, "street", 0.3, [[-62, 62, -42, 42]])
 	twin = TURNED
 	# Tracks the lorries have left.
 	fill(-41, -15, 0, 0.03, 9.0, 13.0, "mud")
@@ -117,7 +124,7 @@ func _pit() -> void:
 	incline(Vector3(-28, BASEMENT, -9.5), Vector3(-40, 0, -9.5), 4.76, "dirt", "pile", [1])
 	# Sheet piles hold the sides back.
 	fill(-40, -14, BASEMENT - 0.4, -0.4, -12.4, -12, "pile")
-	fill(-28.4, -28, BASEMENT - 0.4, -0.4, -7, 4.4, "pile")
+	wall_z(-28.2, -7, 4.4, BASEMENT - 0.4, -0.4, "pile", [[-4.3, 2.4, 3.2]], 0.4)
 	fill(-40, -28.4, BASEMENT - 0.4, -0.4, -7, -6.6, "pile")
 	fill(-28, -14, BASEMENT - 0.4, -0.4, 4, 4.4, "pile")
 	fill(-40.4, -40, BASEMENT - 0.4, -0.4, -12.4, -6.6, "pile")
@@ -449,17 +456,29 @@ func _works() -> void:
 
 
 func _cabins() -> void:
-	# The fence between the base and the site, with four ways through.
+	# The fence between the base and the site, with five ways through, and a roof
+	# from there to the hall, so that nobody on the tower looks down on them.
 	for run: Vector2 in [Vector2(-42, -33.6), Vector2(-29.4, -21.4), Vector2(-17.2, -13), Vector2(-6, 7.6), Vector2(24.4, 30), Vector2(34, 42)]:
-		fill(-42.6, -42.3, 0, 2.7, run.x, run.y, "white")
+		fill(-42.6, -42.3, 0, 3.2, run.x, run.y, "white")
 		fill(-42.62, -42.28, 1.9, 2.3, run.x, run.y, "orange")
+	for z: float in [-31.5, -19.3, -9.5, 32.0]:
+		fill(-42.6, -42.3, 2.8, 3.2, z - 3.5, z + 3.5, "crane")
+	overhead = true
+	fill(-50, -42.0, 3.2, 3.4, -42, 11.3, "tower")
+	fill(-50, -42.0, 3.2, 3.4, 23.9, 42, "tower")
+	overhead = false
+	clip(-50, -42.0, 3.4, 40, -42, 11.3)
+	clip(-50, -42.0, 3.4, 40, 23.9, 42)
+	for z: float in [-36.0, -24.0, -12.0, 0.0, 30.0, 38.0]:
+		lamp(-46.3, 3.2, z, 0.3, 2.4)
 	# Site offices, two high, x -46.4..-41.6, z 11.6..23.6. The upper one is
 	# reached from the yard and looks out over it.
 	for level: float in [0.0, 3.1]:
-		wall_z(-46.3, 11.6, 23.6, level, level + 2.8, "white", [[14.2, 1.8, 2.3]] if level == 0.0 else [[14.0, 2.2, 2.2, 0.9], [20.6, 2.2, 2.2, 0.9]], 0.2)
+		wall_z(-46.3, 11.6, 23.6, level, level + 2.8, "white", [[14.2, 1.8, 2.3]] if level == 0.0 else [[14.0, 1.8, 2.3], [20.6, 2.2, 2.2, 0.9]], 0.2)
 		wall_z(-41.7, 11.6, 23.6, level, level + 2.8, "white", [[14.6, 2.4, 2.2, 0.9], [18.2, 1.8, 2.3]] + ([] if level == 0.0 else [[21.4, 2.4, 2.2, 0.9]]), 0.2)
-		wall_x(11.7, -46.2, -41.8, level, level + 2.8, "white", [[-44.0, 2.0, 2.2, 0.9]], 0.2)
-		wall_x(23.5, -46.2, -41.8, level, level + 2.8, "white", [[-44.0, 2.0, 2.2, 0.9]], 0.2)
+		var ends := [[-44.0, 2.0, 2.2, 0.9]] if level == 0.0 else []
+		wall_x(11.7, -46.2, -41.8, level, level + 2.8, "white", ends, 0.2)
+		wall_x(23.5, -46.2, -41.8, level, level + 2.8, "white", ends, 0.2)
 		fill(-45.9, -45.0, level, level + 0.9, 17.2, 20.6, "plank")
 		fill(-43.6, -41.9, level, level + 0.9, 15.9, 16.9, "plank")
 		lamp(-44.0, level + 2.8, 17.6, 0.3, 4.0)
@@ -474,9 +493,9 @@ func _cabins() -> void:
 	flight(Vector3(-40.7, 0, 24.6), Vector3(-40.7, 3.1, 19.6), 1.7, "scaffold", "rail")
 	for z: float in [11.8, 19.4]:
 		fill(-40.0, -39.84, 0, 2.9, z - 0.08, z + 0.08, "scaffold")
-	# Portable lavatories, a skip, somebody's van.
-	for z: float in [-23.6, -22.2, -20.8]:
-		fill(-49.6, -48.4, 0, 2.3, z, z + 1.1, "teal")
+	# Portable lavatories, a skip.
+	for z: float in [-21.6, -20.2, -18.8]:
+		fill(-49.8, -48.6, 0, 2.3, z, z + 1.1, "teal")
 	fill(-45.6, -43.6, 0, 1.4, -9.4, -5.8, "crane")
 	crate(-44.6, 0, 9.4, 1.2, 1.2)
 	fill(-39.4, -38.4, 0, 2.4, -34.4, -30.0, "board")
@@ -484,15 +503,82 @@ func _cabins() -> void:
 	fill(-39.0, -37.8, 0, 2.2, -21.8, -17.0, "net")
 
 
+# ------------------------------------------------------------------ the base
+
+func _base() -> void:
+	# The site hall: stores, changing room, canteen. Out of it on foot to the
+	# fence, upstairs over a covered bridge to the offices, and down a tunnel
+	# to the pit.
+	hall(-62, -50, -42, 42, 5.8,
+			[[-37.4, 2.6, 2.6], [-25.4, 2.6, 2.6], [-1.6, 2.6, 2.6], [14.0, 1.8, 5.4, 3.1, false], [26.6, 2.6, 2.6], [38.2, 2.6, 2.6]],
+			[[-31.4, 2.8, 2.6], [-13.0, 2.8, 2.6], [7.6, 2.8, 2.6], [14.0, 2.6, 5.8, 3.1, false], [32.4, 2.8, 2.6]],
+			{wall = "board", inner = "white", floor = "slab", roof = "tower", trim = "orange"}, [SHAFT_WAY])
+	# Three rooms.
+	wall_x(-18.0, -62, -53.35, 0, 5.8, "white", [[-60.0, 2.6, 2.6]], 0.3, "orange")
+	wall_x(24.0 - 1.0, -62, -53.35, 0, 5.8, "white", [[-59.6, 2.6, 2.6]], 0.3, "orange")
+	# Stores.
+	shelves(-62, -61.3, 0, -41.4, -36.6, 2.0, "plank", "steel")
+	shelves(-62, -61.3, 0, -33.0, -28.2, 2.0, "plank", "steel")
+	fill(-55.6, -54.0, 0, 1.1, -41.6, -39.6, "block")
+	crate(-55.0, 0, -21.6, 1.2, 1.2, 12.0)
+	crate(-55.2, 1.2, -21.5, 0.8, 0.8, 40.0, "board")
+	fill(-59.4, -57.4, 0, 0.85, -31.6, -30.2, "board")
+	# The changing room.
+	shelves(-62, -61.4, 0, -17.6, -7.0, 1.9, "teal", "dark", 0.9)
+	fill(-59.0, -58.6, 0, 0.4, -16.6, -11.6, "plank")
+	shelves(-62, -61.4, 0, -1.6, 7.4, 1.9, "teal", "dark", 0.9)
+	fill(-58.6, -58.2, 0, 0.4, 0.0, 6.0, "plank")
+	fill(-57.0, -55.6, 0, 1.0, 0.8, 3.0, "net")
+	# The canteen.
+	fill(-62, -61.2, 0, 1.05, 25.0, 34.0, "white")
+	fill(-62, -61.4, 1.05, 2.6, 31.6, 33.8, "steel")
+	for z: float in [28.6, 33.2, 37.8]:
+		fill(-58.4, -57.2, 0, 0.85, z, z + 2.4, "plank")
+	fill(-54.4, -53.4, 0, 1.9, 36.6, 38.6, "crane")
+	# Things in the way of a long look down the lobby and the walk outside.
+	fill(-52.9, -51.7, 0, 2.2, -21.2, -19.0, "board")
+	fill(-51.6, -50.4, 0, 2.0, -8.6, -6.4, "steel")
+	fill(-52.9, -51.6, 0, 2.2, 2.4, 4.2, "plank")
+	fill(-51.7, -50.4, 0, 2.2, 21.0, 22.8, "board")
+	fill(-52.9, -51.6, 0, 1.2, 35.0, 36.6, "block")
+	fill(-49.8, -47.4, 0, 2.2, -33.4, -32.0, "plank")
+	fill(-45.2, -43.0, 0, 2.2, -27.2, -25.8, "block")
+	fill(-49.8, -47.6, 0, 2.4, 2.6, 4.4, "net")
+	fill(-49.8, -47.6, 0, 1.2, 30.2, 32.6, "steel")
+	# Down to the tunnel.
+	stairs(Vector3(-53.6, BASEMENT, -4.3), Vector3(-59.8, 0, -4.3), 2.4, "slab")
+	guard(SHAFT_WAY, 0, "rail", ["x0"])
+	fill(-54.4, -28.4, BASEMENT - 0.4, BASEMENT, -5.9, -2.7, "slab")
+	for z: float in [-5.7, -2.9]:
+		fill(-60.2, -28.4, BASEMENT - 0.4, -0.4, z - 0.2, z + 0.2, "pile")
+	fill(-60.2, -59.8, BASEMENT - 0.4, -0.4, -5.5, -3.1, "pile")
+	for x: float in [-50.0, -44.0, -38.0, -32.0]:
+		fill(x - 0.15, x + 0.15, -1.0, -0.7, -5.5, -3.1, "steel")
+		lamp(x + 3.0, -0.4, -4.3, 1.6, 0.25)
+	fill(-46.4, -45.0, BASEMENT, BASEMENT + 1.1, -5.5, -4.5, "wood")
+	fill(-37.0, -35.4, BASEMENT, BASEMENT + 1.0, -3.9, -3.1, "block")
+	# Up to the bridge.
+	flight(Vector3(-54.6, 0, 21.4), Vector3(-54.6, 3.1, 15.6), 1.9, "scaffold", "rail", [1])
+	fill(-56.0, -50.0, 2.9, 3.1, 12.4, 15.6, "scaffold")
+	rail_z(-55.94, 12.4, 15.6, 3.1, "rail")
+	rail_x(12.46, -56.0, -53.35, 3.1, "rail")
+	for z: float in [12.76, 15.24]:
+		rail_x(z, -53.05, -50.4, 3.1, "rail")
+	fill(-50.0, -46.4, 2.9, 3.1, 12.9, 15.1, "scaffold")
+	for z: float in [12.8, 15.2]:
+		fill(-50.0, -46.4, 2.9, 5.7, z - 0.1, z + 0.1, "white")
+	overhead = true
+	fill(-50.0, -46.4, 5.7, 5.9, 12.7, 15.3, "tower")
+	overhead = false
+
+
 # ------------------------------------------------------------------ round the edge
 
 func _surroundings() -> void:
 	# The hoarding, and nothing for anyone who jumps over it from the crane.
 	fill(-50, 50, 0, 3.0, 42, 42.4, "net")
-	fill(-50.4, -50, 0, 3.0, -42.4, 42.4, "net")
 	fill(-50, 50, 2.6, 2.9, 41.96, 42, "white")
 	clip(-50, 50, 3.0, 40.0, 42, 42.4)
-	clip(-50.4, -50, 3.0, 40.0, -42.4, 42.4)
 	# The city across the road.
 	overhead = true
 	for b: Array in [[-66, -46, 54, 64, 17.0, "brick"], [-46, -28, 55, 64, 26.0, "tower"], [-28, -8, 54, 62, 13.0, "cream"], [-8, 14, 56, 66, 32.0, "tower"],
@@ -541,4 +627,7 @@ func build_environment() -> void:
 		l.add_lamp(Vector3(-6 * side, 11.0, -6 * side), 15.0, 0.2, 1.5, white)
 		l.add_lamp(Vector3(-9 * side, 23.0, 30.4 * side), 30.0, 0.0, 2.2, white, Vector3(1.2, 0.4, 0.4))
 		l.add_lamp(Vector3(-44 * side, 2.4, 17.6 * side), 10.0, 0.6, 1.4, white)
-		l.add_lamp(Vector3(-42.4 * side, 4.4, -25.4 * side), 20.0, 0.0, 1.8, white, Vector3(0.4, 0.4, 1.0))
+		l.add_lamp(Vector3(-41.8 * side, 4.4, -25.4 * side), 20.0, 0.0, 1.8, white, Vector3(0.4, 0.4, 1.0))
+		for z: float in [-30.0, -10.0, 10.0, 32.0]:
+			l.add_lamp(Vector3(-57.0 * side, 4.6, z * side), 17.0, 0.5, 1.2, white)
+			l.add_lamp(Vector3(-46.4 * side, 2.4, z * side), 13.0, 0.35, 1.2, white)

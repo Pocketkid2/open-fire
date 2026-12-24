@@ -1,9 +1,10 @@
-extends BlockoutMap
-## Coldstore: a distribution warehouse, 130 x 90 m, all under one roof.
+extends KitMap
+## Coldstore: a distribution warehouse, 154 x 90 m, all under one roof.
 ##
 ## The map is a mirror image of itself in the plane x = 0, so both teams get
-## the same building: Orange starts in the west loading dock (-X), Blue in the
-## east one (+X). North (+Z) and south (-Z) are deliberately different, which
+## the same building: Orange starts in the drivers' rooms behind the west
+## loading dock (-X), Blue behind the east one (+X), with six doors to the dock.
+## North (+Z) and south (-Z) are deliberately different, which
 ## is how players tell where they are:
 ##
 ##   north corridor ── pipes, behind the cold rooms
@@ -37,6 +38,7 @@ const OFFICE_TOP := 7.0
 ## loading dock and the hall.
 const CORRIDOR_Z := 40.0
 const DOCK_X := 49.0
+const DRIVERS := 4.8 ## height of the drivers' rooms
 
 const RACK_BAY := 3.4
 const RACK_LEVELS := [2.5, 4.2, 5.9]
@@ -59,7 +61,9 @@ const PALLET_TRUCK := [
 
 func build() -> void:
 	display_name = "Coldstore"
-	team_colors = {} # orange and blue are what the racks are painted
+	# Orange and blue are what the racks are painted.
+	team_colors = {"west_a": "east_a", "east_a": "west_a", "west_b": "east_b", "east_b": "west_b"}
+	twin_colors = {"west_a": "east_a", "west_b": "east_b"}
 	palette.merge({
 		"floor": Color(0.46, 0.46, 0.45),
 		"ice": Color(0.62, 0.76, 0.84),
@@ -70,12 +74,19 @@ func build() -> void:
 		"yellow": Color(0.86, 0.69, 0.1),
 		"green": Color(0.2, 0.43, 0.27),
 		"belt": Color(0.13, 0.13, 0.14),
+		"west_a": palette["rust"],
+		"west_b": palette["mustard"],
+		"east_a": palette["teal"],
+		"east_b": palette["navy"],
 		"skylight": Color(0.93, 0.97, 1.0),
 		"lamp": Color(1.0, 0.96, 0.84),
 	})
 
 	unlit = ["skylight", "lamp"]
 
+	twin = MIRRORED
+	_drivers_rooms()
+	twin = ALONE
 	_shell()
 	_tunnel()
 	_docks()
@@ -91,11 +102,14 @@ func build() -> void:
 	_overhead_pieces()
 	overhead = false
 
-	# Each team starts in its own dock, spread along the bays.
-	for z: float in [-30.0, -18.0, -7.75, 7.75, 18.0, 30.0]:
-		_spawn_pair(Vector3(-61.0, 0.0, z), -90.0)
-	for z: float in [-36.0, -24.0, -12.0, 12.0, 24.0, 36.0]:
-		_spawn_pair(Vector3(-54.5, 0.0, z), -90.0)
+	twin = MIRRORED
+	for s: float in [-1.0, 1.0]:
+		# [x, z] and which gap in the wall it faces.
+		for p: Array in [[-75.4, 3.6, 0.0], [-72.0, 6.0, 0.0], [-75.4, 10.6, 13.0], [-72.2, 17.4, 13.0],
+				[-75.4, 24.0, 28.0], [-71.0, 23.4, 28.0], [-75.4, 32.4, 28.0], [-72.0, 38.4, 28.0]]:
+			spawn_to(p[0], p[1] * s, -68.2, p[2] * s)
+	lookout(-46.4, 1.7, -8.6, -100.0)
+	twin = ALONE
 
 	hotspot(Vector3(0, DECK_Y, 2))          # catwalk platform
 	hotspot(Vector3(0, TUNNEL_Y, 0))        # tunnel crossing
@@ -155,11 +169,6 @@ func _stair(bottom: Vector3, top: Vector3, width: float, sides: Array) -> void:
 		_mbox(bottom + across * side * (width * 0.5 + 0.5) + run * 0.5 + Vector3(0, 0.6, 0), Vector3(1.0, 1.2, 1.0), "wood")
 
 
-func _spawn_pair(pos: Vector3, yaw_deg: float) -> void:
-	add_spawn(0, pos, yaw_deg)
-	add_spawn(1, Vector3(-pos.x, pos.y, pos.z), -yaw_deg)
-
-
 func _hotspot_pair(pos: Vector3) -> void:
 	hotspot(pos)
 	hotspot(Vector3(-pos.x, pos.y, pos.z))
@@ -170,7 +179,7 @@ func _hotspot_pair(pos: Vector3) -> void:
 ## [centre, width, head] for a doorway or [centre, width, head, sill] for a
 ## window with glass in it, heights measured from the foot of the wall; the wall is closed
 ## above the head (in the `trim` colour, if one is given) and below the sill.
-func _wall(along_x: bool, pos: float, a0: float, a1: float, y0: float, y1: float, color: String,
+func _screen(along_x: bool, pos: float, a0: float, a1: float, y0: float, y1: float, color: String,
 		openings := [], thick := 0.4, mirror := false, trim := "") -> void:
 	var sorted := openings.duplicate()
 	sorted.sort_custom(func(p: Array, q: Array) -> bool: return p[0] < q[0])
@@ -291,7 +300,9 @@ func _shell() -> void:
 	_b(-2.4, 2.4, -0.4, 0, 2.4, 15, "floor")
 	_b(-2.4, 2.4, -0.4, 0, -15, -2.4, "floor")
 	# Outer walls.
-	_m(-66, -65, -0.4, ROOF_Y, -46, 46, "wall")
+	_m(-66, -65, DRIVERS, ROOF_Y, -41, 41, "wall")
+	for s: float in [-1.0, 1.0]:
+		_m(-66, -65, -0.4, ROOF_Y, 41 * s, 46 * s, "wall")
 	_b(-65, 65, -0.4, ROOF_Y, 45, 46, "wall")
 	_b(-65, 65, -0.4, ROOF_Y, -46, -45, "wall")
 	# Roof columns out on the hall floor.
@@ -379,15 +390,47 @@ func _tunnel() -> void:
 	_b(1.65, 1.9, -0.63, -0.42, -15, 15, "teal")
 
 
+## Where the teams come in: mess, lockers and pallet store behind the end wall of
+## the dock. The way out to the dock is by four of its loading doors and a small
+## door at either end.
+func _drivers_rooms() -> void:
+	hall(-77, -65, -41, 41, DRIVERS,
+			[[-38.6, 2.2, 2.6], [-18.0, 3.2, 3.0], [-7.75, 3.2, 3.0], [7.75, 3.2, 3.0], [18.0, 3.2, 3.0], [38.6, 2.2, 2.6]],
+			[[-28.0, 2.8, 2.6], [-13.0, 2.6, 2.6], [0.0, 2.8, 2.6], [13.0, 2.6, 2.6], [28.0, 2.8, 2.6]],
+			{wall = "wall", inner = "cream", floor = "concrete", roof = "dark", trim = "west_a"})
+	for s: float in [-1.0, 1.0]:
+		wall_x(20.5 * s, -77, -68.35, 0, DRIVERS, "cream", [[-73.4, 2.4, 2.6]], 0.3, "west_a")
+		# Lockers with a bench before them.
+		shelves(-77, -76.4, 0, minf(12.4 * s, 18.8 * s), maxf(12.4 * s, 18.8 * s), 2.0, "steel", "dark", 0.8)
+		fill(-74.4, -74.0, 0, 0.45, 12.6 * s, 17.0 * s, "wood")
+		# Things in the way of a long look down the lobby.
+		fill(-68.0, -66.8, 0, 2.2, 20.4 * s, 21.8 * s, "wood")
+		fill(-66.6, -65.4, 0, 1.9, 24.0 * s, 25.6 * s, "white")
+		fill(-68.0, -66.8, 0, 2.0, 32.0 * s, 33.6 * s, "cream")
+		fill(-66.6, -65.4, 0, 2.2, 11.6 * s, 13.0 * s, "steel")
+		fill(-68.0, -67.0, 0, 1.2, 4.6 * s, 6.2 * s, "wood")
+	# The mess: a table, benches, a counter.
+	fill(-77, -76.2, 0, 1.0, -2.6, 2.6, "teal")
+	fill(-73.8, -72.8, 0, 0.8, -2.0, 2.0, "wood")
+	# Pallets to the north, a workbench and parts to the south.
+	fill(-77, -75.4, 0, 1.6, 26.0, 28.8, "wood")
+	fill(-77, -75.4, 0, 2.6, 35.0, 38.0, "cream")
+	fill(-73.8, -72.4, 0, 1.2, 33.2, 34.6, "white")
+	fill(-73.6, -72.2, 0, 1.4, 27.6, 29.0, "wood")
+	shelves(-77, -76.3, 0, -38.4, -34.0, 2.2, "wood", "steel")
+	shelves(-77, -76.3, 0, -30.0, -26.4, 2.2, "wood", "steel")
+	fill(-73.8, -72.6, 0, 0.95, -34.0, -29.4, "green")
+
+
 ## A loading dock at each end: dock doors and bay fins along the end wall, a
 ## dock office in the middle, and a partition with four wide doorways into
-## the hall plus a door into each side corridor. The teams spawn here. The
-## docks differ only in paint: rust for Orange's, teal for Blue's.
+## the hall plus a door into each side corridor. The docks differ only in
+## paint: rust for Orange's, teal for Blue's.
 func _docks() -> void:
-	_wall(false, -DOCK_X, -45, 45, 0, 7.0, "wall",
+	_screen(false, -DOCK_X, -45, 45, 0, 7.0, "wall",
 			[[-42.7, 2.4, 2.6], [-31.0, 5.0, 4.2], [-11.0, 5.0, 4.2], [11.0, 5.0, 4.2], [31.0, 5.0, 4.2], [42.7, 2.4, 2.6]],
 			0.5, true, "yellow")
-	for side: Array in [[-1.0, "rust", "mustard"], [1.0, "teal", "navy"]]:
+	for side: Array in [[-1.0, "west_a", "west_b"], [1.0, "east_a", "east_b"]]:
 		var s: float = side[0]
 		# A band of team colour on both faces of the partition.
 		_b(s * (DOCK_X + 0.25), s * (DOCK_X + 0.3), 5.2, 6.2, -45, 45, side[1])
@@ -395,14 +438,15 @@ func _docks() -> void:
 		var doors := [-30.0, -18.0, -7.75, 7.75, 18.0, 30.0]
 		for i in doors.size():
 			var z: float = doors[i]
-			_b(s * 65, s * 64.85, 0, 4.2, z - 2.0, z + 2.0, side[1 + i % 2])
+			# Shut, or half way up: that is how one gets in here.
+			_b(s * 65, s * 64.85, 0.0 if absf(z) == 30.0 else 3.0, 4.2, z - 2.0, z + 2.0, side[1 + i % 2])
 			_b(s * 65, s * 64.8, 4.2, 4.6, z - 2.3, z + 2.3, "yellow")
 	for z: float in [-36.0, -24.0, -12.0, 12.0, 24.0, 36.0]:
 		_m(-65, -60.5, 0, 3.6, z - 0.2, z + 0.2, "concrete")
 	# Dock office: a door on each side and a window onto the dock.
-	_wall(false, -58, -3.65, 3.65, 0, 3.2, "cream", [[0.0, 3.6, 2.3, 1.0]], 0.3, true)
+	_screen(false, -58, -3.65, 3.65, 0, 3.2, "cream", [[0.0, 3.6, 2.3, 1.0]], 0.3, true)
 	for s: float in [1.0, -1.0]:
-		_wall(true, s * 3.5, -65, -58.15, 0, 3.2, "cream", [[-61.0, 1.8, 2.4]], 0.3, true)
+		_screen(true, s * 3.5, -65, -58.15, 0, 3.2, "cream", [[-61.0, 1.8, 2.4]], 0.3, true)
 	_m(-59.6, -58.7, 0, 0.9, -1.6, 1.6, "wood")
 	# Pallets staged for loading.
 	_m(-53.4, -52.2, 0, 1.5, 1.2, 2.4, "wood")
@@ -427,7 +471,7 @@ func _corridors() -> void:
 		var openings := []
 		for x: float in doors[s]:
 			openings.append([x, 2.0, 2.5])
-		_wall(true, s * (CORRIDOR_Z + 0.2), -DOCK_X + 0.25, DOCK_X - 0.25, 0, 3.6, "cream", openings, 0.4, false, "teal")
+		_screen(true, s * (CORRIDOR_Z + 0.2), -DOCK_X + 0.25, DOCK_X - 0.25, 0, 3.6, "cream", openings, 0.4, false, "teal")
 		# Cages against the outer wall...
 		_b(-1.5, 1.5, 0, 3.0, s * 42.6, s * 45, "steel")
 		_m(-31.5, -28.5, 0, 3.0, s * 42.6, s * 45, "steel")
@@ -445,14 +489,14 @@ func _corridors() -> void:
 func _cold_rooms() -> void:
 	_b(-24, 24, ROOM_H, DECK_Y, 26, CORRIDOR_Z, "concrete")
 	# Outside walls: south face onto the sorting floor, and the two ends.
-	_wall(true, 26.2, -24, 24, 0, ROOM_H, "ice",
+	_screen(true, 26.2, -24, 24, 0, ROOM_H, "ice",
 			[[-19.5, 2.0, 2.5], [-10.0, 2.0, 2.5], [0.0, 3.0, 2.7], [10.0, 2.0, 2.5], [19.5, 2.0, 2.5]], 0.4, false, "orange")
-	_wall(false, -23.8, 26.4, CORRIDOR_Z, 0, ROOM_H, "ice", [[29.5, 2.0, 2.5]], 0.4, true, "orange")
+	_screen(false, -23.8, 26.4, CORRIDOR_Z, 0, ROOM_H, "ice", [[29.5, 2.0, 2.5]], 0.4, true, "orange")
 	# Partitions. From each end: two small rooms, a long room, then the big
 	# freezer in the middle.
-	_wall(false, -15, 26.4, CORRIDOR_Z, 0, ROOM_H, "ice", [[30.0, 1.8, 2.5], [37.0, 1.8, 2.5]], 0.3, true, "orange")
-	_wall(false, -7, 26.4, CORRIDOR_Z, 0, ROOM_H, "ice", [[28.6, 1.8, 2.5], [35.0, 2.0, 2.5]], 0.3, true, "orange")
-	_wall(true, 33, -23.6, -15.15, 0, ROOM_H, "ice", [[-21.0, 1.8, 2.5]], 0.3, true, "orange")
+	_screen(false, -15, 26.4, CORRIDOR_Z, 0, ROOM_H, "ice", [[30.0, 1.8, 2.5], [37.0, 1.8, 2.5]], 0.3, true, "orange")
+	_screen(false, -7, 26.4, CORRIDOR_Z, 0, ROOM_H, "ice", [[28.6, 1.8, 2.5], [35.0, 2.0, 2.5]], 0.3, true, "orange")
+	_screen(true, 33, -23.6, -15.15, 0, ROOM_H, "ice", [[-21.0, 1.8, 2.5]], 0.3, true, "orange")
 	# Front-end rooms: pallets of boxes.
 	_m(-17.6, -16.2, 0, 1.4, 31.0, 32.4, "white")
 	_m(-23.4, -22.2, 0, 1.9, 31.4, 32.6, "cream")
@@ -491,11 +535,11 @@ func _cold_rooms() -> void:
 ## windows look out over the hall floor.
 func _staff_block() -> void:
 	_b(-24, 24, ROOM_H, DECK_Y, -CORRIDOR_Z, -26, "concrete")
-	_wall(true, -26.2, -24, 24, 0, ROOM_H, "cream",
+	_screen(true, -26.2, -24, 24, 0, ROOM_H, "cream",
 			[[-19.5, 6.0, 3.2], [-4.2, 2.0, 2.3, 1.0], [0.0, 3.0, 2.7], [4.2, 2.0, 2.3, 1.0], [19.5, 6.0, 3.2]], 0.4, false, "navy")
-	_wall(false, -23.8, -CORRIDOR_Z, -26.4, 0, ROOM_H, "cream", [[-30.0, 2.0, 2.5]], 0.4, true, "navy")
-	_wall(false, -15, -CORRIDOR_Z, -26.4, 0, ROOM_H, "cream", [[-36.0, 1.8, 2.5]], 0.3, true, "navy")
-	_wall(false, -6, -CORRIDOR_Z, -26.4, 0, ROOM_H, "cream", [[-30.0, 1.8, 2.5]], 0.3, true, "navy")
+	_screen(false, -23.8, -CORRIDOR_Z, -26.4, 0, ROOM_H, "cream", [[-30.0, 2.0, 2.5]], 0.4, true, "navy")
+	_screen(false, -15, -CORRIDOR_Z, -26.4, 0, ROOM_H, "cream", [[-36.0, 1.8, 2.5]], 0.3, true, "navy")
+	_screen(false, -6, -CORRIDOR_Z, -26.4, 0, ROOM_H, "cream", [[-30.0, 1.8, 2.5]], 0.3, true, "navy")
 	# Workshop: bench, tool cabinets, a machine in the middle.
 	_m(-23.6, -22.7, 0, 1.0, -39.4, -33.0, "wood")
 	_m(-16.3, -15.15, 0, 2.0, -33.5, -29.5, "rust")
@@ -513,11 +557,11 @@ func _staff_block() -> void:
 	_stair(Vector3(-32, 0, -38.7), Vector3(-24, DECK_Y, -38.7), 2.6, [-1.0])
 	# Offices on the roof: three rooms in a row, a balcony in front of them
 	# and an open terrace at each end where the stairs arrive.
-	_wall(true, -30, -14.15, 14.15, DECK_Y, OFFICE_TOP, "cream",
+	_screen(true, -30, -14.15, 14.15, DECK_Y, OFFICE_TOP, "cream",
 			[[-11.3, 2.6, 2.3, 1.0], [-7.6, 2.6, 2.3, 1.0], [-3.2, 2.2, 2.3, 1.0], [0.0, 1.8, 2.4],
 			[3.2, 2.2, 2.3, 1.0], [7.6, 2.6, 2.3, 1.0], [11.3, 2.6, 2.3, 1.0]], 0.3, false, "navy")
-	_wall(false, -14, -CORRIDOR_Z, -30.15, DECK_Y, OFFICE_TOP, "cream", [[-35.0, 1.8, 2.4]], 0.3, true, "navy")
-	_wall(false, -5, -CORRIDOR_Z, -30.15, DECK_Y, OFFICE_TOP, "cream", [[-37.0, 1.8, 2.4]], 0.2, true, "navy")
+	_screen(false, -14, -CORRIDOR_Z, -30.15, DECK_Y, OFFICE_TOP, "cream", [[-35.0, 1.8, 2.4]], 0.3, true, "navy")
+	_screen(false, -5, -CORRIDOR_Z, -30.15, DECK_Y, OFFICE_TOP, "cream", [[-37.0, 1.8, 2.4]], 0.2, true, "navy")
 	_m(-11.2, -8.2, DECK_Y, DECK_Y + 0.8, -34.6, -33.4, "wood")
 	_m(-13.6, -13.0, DECK_Y, DECK_Y + 1.6, -39.6, -37.2, "steel")
 	_b(-2.0, 2.0, DECK_Y, DECK_Y + 0.8, -35.2, -34.0, "wood")
@@ -702,5 +746,9 @@ func build_environment() -> void:
 	l.moon_energy = 0.14
 	add_light(l)
 	l.add_glow(_material("skylight"), "base_color", palette["skylight"], Color(0.05, 0.075, 0.15))
+	for side: float in [-1.0, 1.0]:
+		for z: float in [-31.0, -13.0, 13.0, 31.0]:
+			l.add_lamp(Vector3(72.4 * side, 4.0, z), 16.0, 0.5, 1.1, Color(1.0, 0.95, 0.84))
+			l.add_lamp(Vector3(66.6 * side, 4.0, z), 12.0, 0.4, 1.0, Color(1.0, 0.95, 0.84))
 	l.add_fill(Vector3(-52.0, 35.0, 0.0), Color(1.0, 0.96, 0.9), 0.5)
 	l.add_fill(Vector3(-30.0, -150.0, 0.0), Color(0.82, 0.9, 1.0), 0.28)
