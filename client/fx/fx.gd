@@ -11,7 +11,10 @@ const MAX_TRACERS := 96
 const MAX_PUFFS := 24
 const MAX_MARKS := 64
 const MAX_BLASTS := 4
-const BLAST_FLASH := 0.24 ## seconds the fireball lasts
+const BLAST_FLASH := 0.24 ## seconds the flash of one lasts
+const BLAST_BURN := 1.6 ## and its fire, by when the last of it has cooled
+const FLAMES := 26 ## lumps of fire in one
+const FLAMES_REACH := 3.1 ## metres the fastest of them get
 const MAX_SHATTERS := 6 ## windows breaking at once
 const MAX_SHARDS := 180 ## pieces per window
 const SHARD := 0.24 ## metres: about how big a piece of a small window is
@@ -28,7 +31,7 @@ var _marks: Array[MeshInstance3D] = []
 var _mark_i := 0
 var _tracer_mat: StandardMaterial3D
 var _enabled := true
-var _blasts: Array = [] # [fireball, its material, debris, smoke, scorch, age, size, white]
+var _blasts: Array = [] # [flash, its material, debris, smoke, scorch, age, size, white, fire, its material]
 var _blast_i := 0
 var _shatters: Array = [] # [MultiMeshInstance3D, its material, age]
 var _shatter_i := 0
@@ -117,9 +120,16 @@ func _build_blasts() -> void:
 	cloud_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	cloud_mat.vertex_color_use_as_albedo = true
 	cloud.material = cloud_mat
+	# Thin while the fire is out ahead of it, and lit by that.
 	var fade := Gradient.new()
-	fade.set_color(0, Color(0.32, 0.3, 0.28, 0.55))
+	fade.set_color(0, Color(0.6, 0.34, 0.16, 0.1))
 	fade.set_color(1, Color(0.4, 0.39, 0.38, 0.0))
+	fade.add_point(0.3, Color(0.3, 0.27, 0.25, 0.5))
+	var lump := SphereMesh.new()
+	lump.radius = 1.0
+	lump.height = 2.0
+	lump.radial_segments = 8
+	lump.rings = 4
 	var burn := CylinderMesh.new()
 	burn.top_radius = 1.25
 	burn.bottom_radius = 1.25
@@ -168,9 +178,9 @@ func _build_blasts() -> void:
 		smoke.direction = Vector3.UP
 		smoke.spread = 75.0
 		smoke.initial_velocity_min = 0.6
-		smoke.initial_velocity_max = 2.6
-		smoke.damping_min = 1.2
-		smoke.damping_max = 1.2
+		smoke.initial_velocity_max = 4.0
+		smoke.damping_min = 2.0
+		smoke.damping_max = 2.6
 		smoke.gravity = Vector3(0.0, 0.7, 0.0)
 		smoke.scale_amount_min = 1.0
 		smoke.scale_amount_max = 2.3
@@ -183,10 +193,26 @@ func _build_blasts() -> void:
 		scorch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		scorch.visible = false
 		add_child(scorch)
-		_blasts.append([fireball, fire_mat, debris, smoke, scorch, 99.0, 1.0, false])
+		var flames := MultiMesh.new()
+		flames.transform_format = MultiMesh.TRANSFORM_3D
+		flames.use_custom_data = true
+		flames.mesh = lump
+		flames.instance_count = FLAMES
+		for k in FLAMES:
+			flames.set_instance_transform(k, Transform3D.IDENTITY)
+		var burning := ShaderMaterial.new()
+		burning.shader = preload("res://client/fx/fireball.gdshader")
+		var fire := MultiMeshInstance3D.new()
+		fire.multimesh = flames
+		fire.material_override = burning
+		fire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fire.custom_aabb = AABB(Vector3.ONE * -6.0, Vector3.ONE * 12.0)
+		fire.visible = false
+		add_child(fire)
+		_blasts.append([fireball, fire_mat, debris, smoke, scorch, 99.0, 1.0, false, fire, burning])
 
 
-## A grenade going off at `at`: fireball, debris, smoke and a scorch mark on
+## A grenade going off at `at`: a flash, fire, debris, smoke and a scorch mark on
 ## whatever floor is just below. `size` is 1 for the frag grenade's.
 func explosion(at: Vector3, size := 1.0) -> void:
 	_burst(at, size, false)
@@ -225,9 +251,17 @@ func _burst(at: Vector3, size: float, white: bool) -> void:
 		parts.restart()
 		parts.emitting = true
 	var scorch: MeshInstance3D = blast[4]
+	var fire: MultiMeshInstance3D = blast[8]
+	fire.visible = not white
 	if white:
 		scorch.visible = false
 		return
+	fire.global_position = centre
+	blast[9].set_shader_parameter("age", 0.0)
+	blast[9].set_shader_parameter("size", size)
+	for k in FLAMES:
+		var way := _flame_way(centre, k, size)
+		fire.multimesh.set_instance_custom_data(k, Color(way.x, way.y, way.z, _rng.randf()))
 	var floor_hit := client.probe.ray(at + Vector3(0.0, 0.3, 0.0), at + Vector3(0.0, -0.9, 0.0)) if client and client.probe else {}
 	scorch.visible = not floor_hit.is_empty()
 	if scorch.visible:
@@ -237,13 +271,36 @@ func _burst(at: Vector3, size: float, white: bool) -> void:
 		scorch.global_transform = Transform3D(Basis(side, n, side.cross(n)), hit_pos + n * 0.012)
 
 
+## Where lump `k` of a blast's fire gets to from `centre`: evenly to all sides, more
+## up than down, along a floor or a wall that is in the way and never through one.
+func _flame_way(centre: Vector3, k: int, size: float) -> Vector3:
+	var y := 1.0 - 1.45 * (k + 0.5) / FLAMES
+	var turn := k * 2.39996 + _rng.randf_range(-0.35, 0.35)
+	var dir := Vector3(cos(turn) * sqrt(1.0 - y * y), y, sin(turn) * sqrt(1.0 - y * y))
+	var far := FLAMES_REACH * size * sqrt(_rng.randf_range(0.03, 1.0))
+	if client == null or client.probe == null:
+		return dir * far
+	for i in 2:
+		var hit := client.probe.ray(centre, centre + dir * (far + 0.3 * size))
+		if hit.is_empty():
+			return dir * far
+		var room := maxf(centre.distance_to(hit.position) - 0.3 * size, 0.0)
+		if room > far * 0.5 or i == 1:
+			return dir * minf(room, far)
+		dir = (dir.slide(hit.normal) + hit.normal * 0.12).normalized()
+	return dir * far
+
+
 func _step_blasts(delta: float) -> void:
 	for blast: Array in _blasts:
 		var age: float = blast[5]
-		if age > BLAST_FLASH:
+		if age > BLAST_BURN:
 			continue
 		age += delta
 		blast[5] = age
+		blast[9].set_shader_parameter("age", age)
+		if age > BLAST_BURN:
+			blast[8].visible = false
 		var fireball: MeshInstance3D = blast[0]
 		var u := clampf(age / BLAST_FLASH, 0.0, 1.0)
 		fireball.visible = u < 1.0

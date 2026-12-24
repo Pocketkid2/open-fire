@@ -55,6 +55,7 @@ func _run() -> void:
 	_test_melee_kinds()
 	_test_grenades()
 	_test_grenade_kinds()
+	_test_blast_fire()
 	_test_zones()
 	_test_grenade_effects()
 	_test_tracers()
@@ -1579,6 +1580,29 @@ func _thrown(kind: String, from: Vector3, dir: Vector3) -> Grenade:
 	ev.weapon = WeaponDB.find(kind)
 	ev.throw = true
 	return Grenade.thrown(ev, Vector3.ZERO, _probe, 1, 0, 0)
+
+
+## The fire of a blast goes out to all sides, and not through walls.
+func _test_blast_fire() -> void:
+	print("the fire of a blast")
+	var fx := Fx.new()
+	fx.client = GameClient.new()
+	fx.client.probe = _probe
+	# In the open, right beside a wall, and on the ground in a corner.
+	for place: Array in [["in the open", Vector3(-46, 0.32, 0)], ["beside a wall", Vector3(-38.6, 0.32, -14)], ["in a corner", Vector3(-50.6, 0.32, -32.6)]]:
+		var centre: Vector3 = place[1]
+		var through := 0
+		var far := 0.0
+		var sides := {}
+		for k in Fx.FLAMES:
+			var way := fx._flame_way(centre, k, 1.0)
+			through += int(not _probe.ray(centre, centre + way).is_empty())
+			far = maxf(far, way.length())
+			if Vector2(way.x, way.z).length() > 0.3:
+				sides[roundi(Vector2(way.x, way.z).angle() / (PI * 0.5))] = true
+		check(through == 0 and far > 1.5 and far <= Fx.FLAMES_REACH and sides.size() >= 2, "%s it spreads up to %.1f m and stays on this side of everything (%d through)" % [place[0], far, through])
+	fx.client.free()
+	fx.free()
 
 
 func _test_grenade_kinds() -> void:
