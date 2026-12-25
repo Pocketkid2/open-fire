@@ -46,8 +46,6 @@ const FEET := -6.0
 ## How loud somebody else's boots are, and yours: running, and the rest of the time.
 const STEPS_HEARD: Array[float] = [-3.0, -6.5]
 const OWN_STEPS: Array[float] = [-6.0, -9.0]
-## How much of a gun's kick is left lying down.
-const PRONE_KICK := 0.7
 ## Ticks to keep asking for room to lie down in before giving up.
 const NO_ROOM_TICKS := 20
 ## Metres between others' footstep sounds: the same as one turn of the figure's legs,
@@ -410,8 +408,9 @@ func _process(delta: float) -> void:
 		_update_loot()
 		_look_for_ledge()
 
+	input.recoil = state.recoil_in(frac)[0] if state.alive else Vector2.ZERO
 	if view:
-		view.update(delta, Engine.get_physics_interpolation_fraction())
+		view.update(delta, frac)
 		tags.update()
 		marks.update()
 		tracker.update()
@@ -592,6 +591,9 @@ func _physics_process(_delta: float) -> void:
 		stat_pending_max = maxi(stat_pending_max, _pending.size())
 		_after_tick(cmd)
 	else:
+		var now := state.recoil_in(1.0) # it settles, but nothing else moves
+		state.recoil = now[0]
+		state.recoil_vel = now[1]
 		_pending.append(cmd)
 		if _pending.size() > NetConfig.INPUT_REDUNDANCY:
 			_pending.remove_at(0)
@@ -647,7 +649,11 @@ func _reconcile() -> void:
 				was.grenades, _srv.grenades, was.throw_left, _srv.throw_left])
 
 	var before := state.pos
+	var kicked := [state.recoil, state.recoil_vel]
 	state.copy_from(_srv)
+	if phase != Protocol.PHASE_PLAYING and not respawned:
+		state.recoil = kicked[0]
+		state.recoil_vel = kicked[1]
 	for cmd in _pending:
 		PlayerSim.step(state, cmd, probe, DT, my_pid, _scratch)
 		_predicted[cmd.seq] = state.clone()
@@ -715,10 +721,8 @@ func _after_tick(cmd: InputCmd) -> void:
 		# The grenade itself appears when the server says it is in the air.
 		if def.launches():
 			stat_shots += 1
-			var steadied := PRONE_KICK * def.lying_recoil if st.lying() else 1.0
-			input.kick(def, st.aim_t, steadied)
 			if view:
-				view.viewmodel.on_shot(st.aim_t, lerpf(1.0, steadied, 0.5))
+				view.viewmodel.on_shot(st.aim_t, lerpf(1.0, WeaponSim.steadied(st, def), 0.5))
 			sfx.play_shot(def, -3.0, randf_range(0.97, 1.03))
 		elif not _shots[0].dir.is_zero_approx():
 			sfx.play("throw", -6.0, randf_range(0.95, 1.05))
@@ -729,11 +733,9 @@ func _after_tick(cmd: InputCmd) -> void:
 		sfx.play("swing", -6.0, randf_range(0.92, 1.08))
 	elif not _shots.is_empty():
 		stat_shots += 1
-		var held_down := PRONE_KICK * def.lying_recoil if st.lying() else 1.0
-		input.kick(def, st.aim_t, held_down)
 		var muzzle := st.eye_pos()
 		if view:
-			view.viewmodel.on_shot(st.aim_t, lerpf(1.0, held_down, 0.5))
+			view.viewmodel.on_shot(st.aim_t, lerpf(1.0, WeaponSim.steadied(st, def), 0.5))
 			muzzle = view.viewmodel.muzzle_position()
 		for ev: ShotEvent in _shots:
 			fx.tracer(ev, my_pid, my_team, muzzle)

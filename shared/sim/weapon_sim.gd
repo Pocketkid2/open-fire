@@ -13,9 +13,12 @@ const THROW_TIME := 0.42
 const THROW_RELEASE := 0.3
 ## Going over from a gun to the one under it, or back.
 const UNDER_TIME := 0.25
+## How much of a gun's kick is left lying down, and with it held to the eye.
+const LYING_KICK := 0.7
+const AIMED_KICK := 0.8
 
 
-static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Array) -> void:
+static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Array, luck: int) -> void:
 	var pressed := cmd.buttons & ~st.prev_buttons
 	var def := st.def()
 
@@ -58,7 +61,7 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 		st.reload_left = 0.0
 		lands = blade.windup <= 0.0
 	if lands:
-		_fire(st, blade, 0.0, 0.0, pid, shots)
+		_fire(st, blade, 0.0, 0.0, pid, shots, luck)
 
 	var ready := st.equip_left <= 0.0 and not mantling and not st.hands_full()
 
@@ -77,7 +80,7 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 	before = st.cooldown
 	st.cooldown -= dt
 	if def.windup > 0.0 and ready and _passes(before, st.cooldown, def.shot_interval() - def.windup):
-		_fire(st, def, 0.0, 0.0, pid, shots)
+		_fire(st, def, 0.0, 0.0, pid, shots, luck)
 	var trigger := (cmd.buttons & InputCmd.FIRE) != 0 if def.automatic else (pressed & InputCmd.FIRE) != 0
 	if def.is_melee() and (pressed & InputCmd.MELEE) != 0:
 		trigger = true
@@ -101,7 +104,7 @@ static func step(st: PlayerState, cmd: InputCmd, dt: float, pid: int, shots: Arr
 			if st.burst_left == 0:
 				st.cooldown += def.burst_delay
 		if def.windup <= 0.0:
-			_fire(st, def, deg_to_rad(spread_degrees(st, def)), sub_t, pid, shots)
+			_fire(st, def, deg_to_rad(spread_degrees(st, def)), sub_t, pid, shots, luck)
 		st.load_fire = false
 	elif broke_off and (not ready or (st.cooldown <= 0.0 and cmd.buttons & InputCmd.FIRE == 0)):
 		# The hands are busy with something else, or the trigger was let go.
@@ -197,19 +200,34 @@ static func draw(st: PlayerState, slot: int) -> void:
 	st.burst_left = 0
 
 
+## What lying down leaves of the kick of `def`.
+static func steadied(st: PlayerState, def: WeaponDef) -> float:
+	return LYING_KICK * def.lying_recoil if st.lying() else 1.0
+
+
+## Push the view for one shot. The spring peaks at the weapon's recoil angle and
+## then settles; sustained fire stacks up into a climb the player pulls against.
+static func _kick(st: PlayerState, def: WeaponDef, pid: int) -> void:
+	var scale := lerpf(1.0, AIMED_KICK, st.aim_t) * def.recoil_recover * exp(1.0) * steadied(st, def)
+	var side := DetRng.unit(DetRng.hash3(pid, st.shots, 1000 + st.spawn_count)) * 2.0 - 1.0
+	st.recoil_vel += Vector2(deg_to_rad(def.recoil_pitch), deg_to_rad(def.recoil_yaw) * side) * scale
+
+
 ## One shot of `def`, or one swing, along the view: everything that leaves it.
-static func _fire(st: PlayerState, def: WeaponDef, angle: float, sub_t: float, pid: int, shots: Array) -> void:
+static func _fire(st: PlayerState, def: WeaponDef, angle: float, sub_t: float, pid: int, shots: Array, luck: int) -> void:
 	var eye := st.eye_pos()
 	for pellet in def.pellets:
 		var ev := ShotEvent.new()
 		ev.origin = eye
-		ev.dir = DetRng.cone(st.yaw, st.pitch, angle, DetRng.hash3(pid, st.shots, pellet), def.spread_wide, def.spread_tall, def.pellets > 1)
+		ev.dir = DetRng.cone(st.yaw, st.pitch, angle, DetRng.hash3(luck, st.shots, pellet), def.spread_wide, def.spread_tall, def.pellets > 1)
 		ev.weapon = def.id
 		ev.mods = def.mods
 		ev.sub_t = sub_t
 		ev.first = pellet == 0
 		ev.throw = def.launches()
 		shots.append(ev)
+	if not def.is_melee():
+		_kick(st, def, pid)
 	st.shots = (st.shots + 1) & 0xFFFF
 
 

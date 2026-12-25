@@ -126,8 +126,7 @@ static var _lie_tilt := 0.0
 
 
 static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, speed_mult: float) -> void:
-	st.yaw = cmd.yaw
-	st.pitch = clampf(cmd.pitch, -PITCH_LIMIT, PITCH_LIMIT)
+	st.aim(cmd)
 	var pressed := cmd.buttons & ~st.prev_buttons
 
 	if st.mantle_left > 0.0:

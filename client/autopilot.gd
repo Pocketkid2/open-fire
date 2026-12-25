@@ -102,8 +102,9 @@ func drive(input: ClientInput, cmd: InputCmd) -> void:
 	if stationary and target != null:
 		# A perfect marksman, cancelling recoil exactly: any miss is then the
 		# netcode's fault, not the aim's.
-		input.yaw = want_yaw - input.recoil.y
-		input.pitch = want_pitch - input.recoil.x
+		var kick := st.recoil_in(1.0)[0]
+		input.yaw = want_yaw - kick.y
+		input.pitch = want_pitch - kick.x
 	else:
 		var step := deg_to_rad(540.0) * NetConfig.TICK_DT
 		input.yaw = wrapf(input.yaw + clampf(angle_difference(input.yaw, want_yaw) * 0.35, -step, step), -PI, PI)

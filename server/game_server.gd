@@ -109,6 +109,9 @@ var net_loss := 0.0
 var bot_mode := ""
 var bot_team := -1
 var lag_compensation := true
+## Let the shooter's game know where in its cone every bullet goes. On the Range it
+## does, so that its panel can say what each shot really went through.
+var known_spread := false
 
 # --- state
 var transport: NetTransport
@@ -130,6 +133,7 @@ var next_mode := GameMode.DEATHMATCH
 var objectives: Array[Objective] = []
 var picks := PackedInt32Array()
 var rng := RandomNumberGenerator.new()
+var _dice := RandomNumberGenerator.new() ## where bullets go: for nothing else, so that nothing else gives it away
 var spotting := Spotting.new()
 
 var _peer_pid: Dictionary = {} # ENet peer -> pid
@@ -177,6 +181,7 @@ var _stats_time := 0
 
 func _ready() -> void:
 	rng.randomize()
+	_dice.randomize()
 	spotting.server = self
 	if door == null:
 		door = Door.new()
@@ -184,6 +189,7 @@ func _ready() -> void:
 	if map_name != "" and not MapDB.has(map_name):
 		print("There is no map called %s." % map_name)
 	map_name = MapDB.pick(map_name, rng)
+	known_spread = known_spread or map_name == "range"
 	clock.new_round(0, rng)
 	map = MapDB.instantiate(map_name)
 	map.swapped = _draw_ends(map)
@@ -383,8 +389,12 @@ func _sim(p: ServerPlayer, cmd: InputCmd) -> void:
 		lag = clampf(tick - cmd.render_tick, 0.0, p.rewind)
 	p.lag = lag
 	var spot_wait := p.state.spot_wait
-	PlayerSim.step(p.state, cmd, probe, DT, p.pid, _shots)
+	PlayerSim.step(p.state, cmd, probe, DT, p.pid, _shots, -1 if known_spread else _dice.randi())
 	p.last_cmd = cmd
+	if p.is_bot:
+		# How badly bots aim, and the kick with it, is up to BotBrain.
+		p.state.recoil = Vector2.ZERO
+		p.state.recoil_vel = Vector2.ZERO
 	if p.state.alive and not drops.is_empty():
 		if pressed & InputCmd.USE != 0:
 			_swap(p)

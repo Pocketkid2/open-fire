@@ -6,7 +6,9 @@ extends RefCounted
 ## Ticks between one spotting and the next, however often the key is pressed.
 const SPOT_EVERY := 75
 
-static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, pid: int, shots: Array) -> void:
+## `luck` decides where in its cone a bullet goes. The server draws one nobody can
+## know. A client leaves it out, and draws its own tracers where they might go.
+static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, pid: int, shots: Array, luck := -1) -> void:
 	if not st.alive:
 		st.yaw = cmd.yaw
 		st.pitch = clampf(cmd.pitch, -PlayerMotor.PITCH_LIMIT, PlayerMotor.PITCH_LIMIT)
@@ -15,7 +17,7 @@ static func step(st: PlayerState, cmd: InputCmd, probe: MoveProbe, dt: float, pi
 	var def := st.def()
 	var speed_mult := def.move_mult * lerpf(1.0, def.ads_move_mult, st.aim_t)
 	PlayerMotor.step(st, cmd, probe, dt, speed_mult)
-	WeaponSim.step(st, cmd, dt, pid, shots)
+	WeaponSim.step(st, cmd, dt, pid, shots, luck if luck >= 0 else pid)
 	# Whom it marks is the server's business (see Spotting). When it can be done
 	# is counted here, so that the pointing arm never waits for an answer.
 	st.spot_wait = maxi(st.spot_wait - 1, 0)

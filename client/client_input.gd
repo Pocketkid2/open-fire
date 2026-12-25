@@ -12,11 +12,9 @@ const PITCH_LIMIT := PlayerMotor.PITCH_LIMIT
 
 var yaw := 0.0
 var pitch := 0.0
-## Camera kick from firing. Added to the aim that is sent to the server, so
-## bullets always go exactly where the crosshair is pointing.
+## What firing adds to that just now (PlayerState.recoil). It is not sent: the
+## server knows, and adds it as well, so bullets go where the crosshair points.
 var recoil := Vector2.ZERO ## x = pitch up, y = yaw
-var recoil_vel := Vector2.ZERO
-var recoil_omega := 9.0
 
 ## False while a menu is open: keys are ignored, the view holds still.
 var enabled := true
@@ -37,9 +35,6 @@ var slot := 0
 var has_grenade := false
 var _wheel := 0
 var _wheel_msec := 0
-
-var _rng := RandomNumberGenerator.new()
-
 
 static func setup_actions() -> void:
 	var keys := {
@@ -99,26 +94,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			_wheel_msec = now
 
 
-func _process(delta: float) -> void:
-	# Critically damped return to centre.
-	var w := recoil_omega
-	var steps := maxi(1, ceili(delta * 240.0))
-	var h := delta / steps
-	for i in steps:
-		recoil_vel += (-w * w * recoil - 2.0 * w * recoil_vel) * h
-		recoil += recoil_vel * h
-
-
-## Kick the camera for one shot. The spring peaks at the weapon's recoil angle
-## and then settles; sustained fire stacks up into a climb the player pulls against.
-## `steadied` below 1 is for a gun that rests on something.
-func kick(def: WeaponDef, aim_t: float, steadied := 1.0) -> void:
-	recoil_omega = def.recoil_recover
-	var scale := lerpf(1.0, 0.8, aim_t) * recoil_omega * exp(1.0) * steadied
-	recoil_vel.x += deg_to_rad(def.recoil_pitch) * scale
-	recoil_vel.y += deg_to_rad(def.recoil_yaw) * _rng.randf_range(-1.0, 1.0) * scale
-
-
 func view_yaw() -> float:
 	return wrapf(yaw + recoil.y, -PI, PI)
 
@@ -131,7 +106,6 @@ func face(p_yaw: float, p_pitch := 0.0) -> void:
 	yaw = p_yaw
 	pitch = p_pitch
 	recoil = Vector2.ZERO
-	recoil_vel = Vector2.ZERO
 	get_up()
 
 
@@ -226,7 +200,7 @@ func sample(seq: int, render_tick: float) -> InputCmd:
 	else:
 		cmd.buttons = stance(0, 0) # in a menu, stay down
 	_wheel = 0
-	cmd.yaw = view_yaw()
-	cmd.pitch = view_pitch()
+	cmd.yaw = yaw
+	cmd.pitch = pitch
 	cmd.quantize()
 	return cmd

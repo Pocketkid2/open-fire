@@ -80,6 +80,11 @@ var load_dry := false
 var load_fire := false
 var equip_left := 0.0
 var aim_t := 0.0
+## How far the last shots have pushed the view off where the player points it, in
+## radians, up and to the left, and how fast it is moving. It is added to the aim of
+## every command (aim()), so it is not for the client to leave out.
+var recoil := Vector2.ZERO
+var recoil_vel := Vector2.ZERO
 var shots := 0 ## wrapping counter that seeds deterministic spread
 ## Rounds of a burst still to come. They fire by themselves, trigger or no trigger.
 var burst_left := 0
@@ -195,6 +200,39 @@ func eye_pos() -> Vector3:
 	return pos + Vector3(0.0, eye_height(), 0.0)
 
 
+## Steps the recoil takes back to the middle in a tick. Fixed ones, and nothing but
+## sums in them, come out the same on every machine.
+const RECOIL_STEPS := 4
+
+
+## Recoil and its speed `ticks` from now (0 to 1), if no shot is fired. The view
+## moves with this between two ticks.
+func recoil_in(ticks: float) -> Array[Vector2]:
+	var r := recoil
+	var v := recoil_vel
+	if r != Vector2.ZERO or v != Vector2.ZERO:
+		# A critically damped spring.
+		var w := def().recoil_recover
+		var left := ticks * RECOIL_STEPS
+		while left > 0.0:
+			var h := minf(left, 1.0) * NetConfig.TICK_DT / RECOIL_STEPS
+			v += (r * (-w * w) - v * (2.0 * w)) * h
+			r += v * h
+			left -= 1.0
+		if r.length_squared() < 1e-12 and v.length_squared() < 1e-10:
+			return [Vector2.ZERO, Vector2.ZERO]
+	return [r, v]
+
+
+## Take the view from a command, with the recoil on top.
+func aim(cmd: InputCmd) -> void:
+	var now := recoil_in(1.0)
+	recoil = now[0]
+	recoil_vel = now[1]
+	yaw = wrapf(cmd.yaw + recoil.y, -PI, PI) if recoil != Vector2.ZERO else cmd.yaw
+	pitch = clampf(cmd.pitch + recoil.x, -PlayerMotor.PITCH_LIMIT, PlayerMotor.PITCH_LIMIT)
+
+
 ## Which of the probe's hulls this player moves as.
 func hull() -> int:
 	if prone:
@@ -294,6 +332,8 @@ func copy_from(o: PlayerState) -> void:
 	load_fire = o.load_fire
 	equip_left = o.equip_left
 	aim_t = o.aim_t
+	recoil = o.recoil
+	recoil_vel = o.recoil_vel
 	shots = o.shots
 	burst_left = o.burst_left
 	grenades = o.grenades
@@ -394,6 +434,10 @@ func write(w: StreamPeerBuffer) -> void:
 	w.put_u8(mini(load_count, 0x3F) | (0x40 if load_dry else 0) | (0x80 if load_fire else 0))
 	w.put_float(equip_left)
 	w.put_float(aim_t)
+	w.put_float(recoil.x)
+	w.put_float(recoil.y)
+	w.put_float(recoil_vel.x)
+	w.put_float(recoil_vel.y)
 	w.put_u16(shots)
 	w.put_u8(burst_left)
 	w.put_u8(grenades)
@@ -456,6 +500,10 @@ func read(r: StreamPeerBuffer) -> void:
 	load_fire = loading & 0x80 != 0
 	equip_left = r.get_float()
 	aim_t = r.get_float()
+	recoil.x = r.get_float()
+	recoil.y = r.get_float()
+	recoil_vel.x = r.get_float()
+	recoil_vel.y = r.get_float()
 	shots = r.get_u16()
 	burst_left = r.get_u8()
 	grenades = r.get_u8()

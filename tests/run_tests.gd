@@ -77,6 +77,7 @@ func _run() -> void:
 	_test_hibernation()
 	_test_teams()
 	_test_fair_play()
+	_test_recoil()
 	_test_door()
 	_test_kick_and_ban()
 	await _test_players_page()
@@ -151,8 +152,8 @@ func make_state(pos: Vector3, yaw_deg := -90.0) -> PlayerState:
 
 func make_cmd(st: PlayerState, forward := 0, strafe := 0, buttons := 0) -> InputCmd:
 	var c := InputCmd.new()
-	c.yaw = st.yaw
-	c.pitch = st.pitch
+	c.yaw = st.yaw - st.recoil.y # the view without what the last shots did to it
+	c.pitch = st.pitch - st.recoil.x
 	c.move_y = forward
 	c.move_x = strafe
 	c.buttons = buttons
@@ -2534,6 +2535,7 @@ func _test_penetration() -> void:
 	srv.port = 27935
 	srv.map_name = "yard"
 	srv.fill = 0
+	srv.known_spread = true
 	root.add_child(srv)
 	srv.set_physics_process(false)
 	var map := srv.map as KitMap
@@ -3215,6 +3217,7 @@ func _test_server_rules() -> void:
 	srv.port = 27931
 	srv.map_name = "yard"
 	srv.fill = 0
+	srv.known_spread = true
 	root.add_child(srv)
 	srv.set_physics_process(false)
 	var a := srv._add_player("A", true, 0)
@@ -3639,6 +3642,71 @@ func _test_fair_play() -> void:
 	check(p.lag <= NetConfig.INTERP_TICKS + NetConfig.REWIND_SLACK and p.lag > 0.0, "on a good connection nobody shoots further back than %.0f ms, whatever they claim" % (p.lag * DT * 1000.0))
 	check(srv.transport.round_trip(901) == Vector2.ZERO and srv.transport.address(901) == "", "there is nothing to measure for a peer that is not there")
 	srv.free()
+
+
+## The kick of a gun is part of the simulation, so the server adds it whatever a
+## client does, and where in its cone a bullet goes only the server knows.
+func _test_recoil() -> void:
+	print("recoil")
+	var id := WeaponDB.find("Kestrel Carbine")
+	var def := WeaponDB.get_def(id)
+	var fresh := func() -> PlayerState:
+		var st := make_state(Vector3(-44, 0, 2))
+		st.wpn_a = id
+		st.ammo_a = def.mag_size
+		return st
+	var pull := func(st: PlayerState, ticks: int, buttons: int, shots: Array, luck := -1) -> void:
+		for i in ticks:
+			var c := InputCmd.new() # looking straight ahead, whatever the gun does
+			c.yaw = deg_to_rad(-90.0)
+			c.buttons = buttons
+			PlayerSim.step(st, c, _probe, DT, 1, shots, luck)
+	var st: PlayerState = fresh.call()
+	var shots: Array = []
+	pull.call(st, 1, InputCmd.FIRE, shots)
+	check(shots.size() == 1 and st.pitch == 0.0 and st.recoil_vel.x > 0.0, "a shot leaves along the view and then kicks it")
+	var peak := 0.0
+	for i in 60:
+		pull.call(st, 1, 0, shots)
+		peak = maxf(peak, st.pitch)
+	check(near(rad_to_deg(peak), def.recoil_pitch, def.recoil_pitch * 0.08), "it climbs %.2f degrees" % rad_to_deg(peak))
+	pull.call(st, 120, 0, shots)
+	check(st.recoil == Vector2.ZERO and st.recoil_vel == Vector2.ZERO and st.pitch == 0.0 and near(st.yaw, deg_to_rad(-90.0), 0.00001), "and is back where the player points it")
+	shots.clear()
+	pull.call(st, 40, InputCmd.FIRE, shots)
+	check(st.pitch > deg_to_rad(def.recoil_pitch) and shots[-1].dir.y > sin(deg_to_rad(def.recoil_pitch * 0.5)), "a client that sends nothing of it fires a burst that climbs all the same")
+	var next := st.recoil_in(1.0)
+	var whole := true
+	for i in 20:
+		var a := st.recoil_in(i / 20.0)[0].x
+		var b := st.recoil_in((i + 1) / 20.0)[0].x
+		whole = whole and absf(b - a) < 0.002
+	pull.call(st, 1, 0, shots)
+	check(whole and st.recoil == next[0] and st.recoil_vel == next[1], "the view moves smoothly from one tick to where the next begins")
+	var w := StreamPeerBuffer.new()
+	st.write(w)
+	w.seek(0)
+	var copy := PlayerState.new()
+	copy.read(w)
+	check(copy.recoil == st.recoil and copy.recoil_vel == st.recoil_vel, "and the server's say on it arrives")
+
+	# --- spread
+	var a: PlayerState = fresh.call()
+	var b: PlayerState = fresh.call()
+	var guessed: Array = []
+	var real: Array = []
+	var luck := RandomNumberGenerator.new()
+	for i in 120:
+		var way := InputCmd.FIRE if i < 100 else 0
+		pull.call(a, 1, way, guessed)
+		pull.call(b, 1, way, real, luck.randi())
+	var same := 0
+	var furthest := 0.0
+	for i in guessed.size():
+		same += int(guessed[i].dir == real[i].dir)
+		furthest = maxf(furthest, guessed[i].dir.angle_to(real[i].dir))
+	check(guessed.size() == real.size() and guessed.size() > 15 and same == 0, "what a client works out for its tracers is not where the %d bullets go" % real.size())
+	check(a.recoil == b.recoil and a.pitch == b.pitch and a.shots == b.shots and rad_to_deg(furthest) < def.spread_hip * 2.0 + 0.1, "but the same cone, and the same kick")
 
 
 func _test_door() -> void:
@@ -5830,7 +5898,7 @@ func _test_determinism() -> void:
 	var r := snapshot.clone()
 	for i in range(450, script.size()):
 		PlayerSim.step(r, script[i], _probe, DT, 3, [])
-	check(r.pos == a.pos and r.vel == a.vel and r.ammo() == a.ammo(), "rewind and replay lands on the same state")
+	check(r.pos == a.pos and r.vel == a.vel and r.ammo() == a.ammo() and r.recoil == a.recoil and r.yaw == a.yaw and r.pitch == a.pitch, "rewind and replay lands on the same state")
 	check(a.pos.distance_to(Vector3(-44, 0, 2)) > 3.0, "the scripted run actually went somewhere (%.1f m)" % a.pos.distance_to(Vector3(-44, 0, 2)))
 	check(a.pos.y > -1.0 and absf(a.pos.x) < 51.0 and absf(a.pos.z) < 33.0, "and stayed inside the map")
 
