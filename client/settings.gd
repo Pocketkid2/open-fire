@@ -5,6 +5,10 @@ extends RefCounted
 const PATH := "user://settings.cfg"
 
 static var player_name := "Player"
+## Stands for this copy of the game, so that a ban holds after a change of name.
+static var player_id := ""
+## The admin words typed in for servers: address and port -> word.
+static var admin_words := {}
 static var sensitivity := 1.0
 static var fov := 80.0
 static var volume := 0.8
@@ -42,10 +46,17 @@ static func load_settings() -> void:
 	if _loaded:
 		return
 	_loaded = true
+	player_id = Crypto.new().generate_random_bytes(16).hex_encode()
 	var cfg := ConfigFile.new()
 	if cfg.load(PATH) != OK:
 		return
 	player_name = cfg.get_value("player", "name", player_name)
+	var id := Door.tidy_id(str(cfg.get_value("player", "id", "")))
+	if id != "":
+		player_id = id
+	var words: Variant = cfg.get_value("net", "admin_words", {})
+	if words is Dictionary:
+		admin_words = words
 	primary = cfg.get_value("player", "primary", primary)
 	sidearm = cfg.get_value("player", "sidearm", sidearm)
 	melee = str(cfg.get_value("player", "melee", melee))
@@ -91,6 +102,8 @@ static func save_settings() -> void:
 		return
 	var cfg := ConfigFile.new()
 	cfg.set_value("player", "name", player_name)
+	cfg.set_value("player", "id", player_id)
+	cfg.set_value("net", "admin_words", admin_words)
 	cfg.set_value("player", "primary", primary)
 	cfg.set_value("player", "sidearm", sidearm)
 	cfg.set_value("player", "melee", melee)

@@ -119,6 +119,13 @@ var _picks := PackedInt32Array()
 var _looks: Array[ObjectiveLook] = []
 ## Whether we have heard whose they are yet: before that it is no news.
 var _objectives_known := false
+## Whether we may kick and ban here, what the server last said about that, and
+## whom it has banned: [key, name, day] of each.
+var admin := false
+var admin_note := ""
+var bans: Array[PackedStringArray] = []
+var _asked := PackedByteArray()
+var _word_tried := ""
 ## Enemies our side has spotted, by pid, with the time (in msec) at which the
 ## mark wears off, or 0 while somebody has them in view. And whether their side
 ## has spotted us.
@@ -306,6 +313,7 @@ func _on_connected() -> void:
 	w.put_utf8_string(player_name)
 	Protocol.put_loadout(w, loadout)
 	w.put_u8(wish_team)
+	w.put_utf8_string(Settings.player_id)
 	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
 	transport.flush()
 
@@ -603,7 +611,6 @@ func _physics_process(_delta: float) -> void:
 		_ping_timer = 0.5
 		var pw := Protocol.writer(Protocol.C_PING)
 		pw.put_u32(Time.get_ticks_msec() & 0xFFFFFFFF)
-		pw.put_u16(clampi(roundi(ping_ms), 0, 65535))
 		transport.send(NetTransport.SERVER_PEER, pw.data_array, false)
 	transport.flush()
 
@@ -820,7 +827,13 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 		Protocol.S_JOIN:
 			_read_roster_entry(r)
 		Protocol.S_LEAVE:
-			_remove_player(r.get_u8())
+			var gone := r.get_u8()
+			var how := r.get_u8()
+			if hud and how != Protocol.LEFT and players.has(gone):
+				hud.note("%s was %s" % [players[gone].name, "banned" if how == Protocol.BANNED else "kicked"], 4.0)
+			_remove_player(gone)
+		Protocol.S_ADMIN:
+			_on_admin(r)
 		Protocol.S_SHOT:
 			if in_game:
 				_on_shot(r)
@@ -956,6 +969,7 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 	# where its bullets do.
 	for i in Surface.toughness.size():
 		Surface.toughness[i] = r.get_float()
+	_asked = r.get_data(16)[1]
 
 	map = MapDB.instantiate(map_name)
 	map.swapped = ends
@@ -1030,7 +1044,66 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 		_drop_gun(WeaponDB.get_def(drop.held_weapon(), drop.held_mods),
 				Transform3D(Basis(Vector3.UP, randf() * TAU), drop.pos + Vector3(0.0, 0.5, 0.0)), Vector3.ZERO, drop.id)
 	joined.emit()
+	var word := known_word()
+	if word != "":
+		prove(word)
 
+
+# ------------------------------------------------------------------ kicking and banning
+
+## This server's admin word, if we have it: from the last time we typed it in, or
+## because the server runs on this very computer.
+func known_word() -> String:
+	if Door.is_here(address) or IP.get_local_addresses().has(address):
+		return Door.read_word("user://")
+	return str(Settings.admin_words.get(_server_name(), ""))
+
+
+func _server_name() -> String:
+	return "%s:%d" % [address, port]
+
+
+## Show the server that we know its admin word, without saying it.
+func prove(word: String) -> void:
+	_word_tried = word.strip_edges()
+	var w := Protocol.writer(Protocol.C_ADMIN)
+	w.put_u8(Protocol.ADMIN_PROVE)
+	w.put_data(Door.answer(_asked, _word_tried))
+	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
+
+
+## Kick or ban somebody: `how` is Protocol.KICKED or BANNED.
+func throw_out(pid: int, named: String, how: int) -> void:
+	var w := Protocol.writer(Protocol.C_ADMIN)
+	w.put_u8(how)
+	w.put_u8(pid)
+	w.put_utf8_string(named)
+	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
+
+
+func lift_ban(key: String) -> void:
+	var w := Protocol.writer(Protocol.C_ADMIN)
+	w.put_u8(Protocol.ADMIN_LIFT)
+	w.put_utf8_string(key)
+	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
+
+
+func _on_admin(r: StreamPeerBuffer) -> void:
+	var was := admin
+	admin = r.get_u8() == 1
+	admin_note = r.get_utf8_string()
+	bans.clear()
+	for i in r.get_u8():
+		bans.append(PackedStringArray([r.get_utf8_string(), r.get_utf8_string(), r.get_utf8_string()]))
+	if admin and not was and not Door.is_here(address):
+		Settings.admin_words[_server_name()] = _word_tried
+	elif not admin:
+		Settings.admin_words.erase(_server_name())
+	if hud:
+		hud.players_page.refresh_admin()
+
+
+# ------------------------------------------------------------------ the map
 
 ## The sun goes where the server's clock says, ten times a second: each time the
 ## sky has to be drawn again, and the shadows move by no more than you can see.

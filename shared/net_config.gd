@@ -3,7 +3,7 @@ extends RefCounted
 ## Constants shared by client and server. Changing any of these changes the wire
 ## protocol or the simulation, so bump PROTOCOL_VERSION when you do.
 
-const PROTOCOL_VERSION := 30
+const PROTOCOL_VERSION := 31
 
 ## Simulation rate. The engine's physics tick is forced to this at startup.
 const TICK_RATE := 60
@@ -27,6 +27,12 @@ const INTERP_TICKS := 5.0
 
 ## Upper bound on lag compensation, in ticks (30 = 500 ms).
 const MAX_REWIND_TICKS := 30.0
+
+## A player's command says which tick they were looking at. It may be as old as
+## their connection explains, as measured by the server, and INTERP_TICKS, and
+## this many ticks more: snapshots go out only every other tick, and commands
+## may have to wait their turn.
+const REWIND_SLACK := 5.0
 
 ## Ticks of position history the server keeps per player for lag compensation.
 const HISTORY_SIZE := 64

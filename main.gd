@@ -18,6 +18,7 @@ extends Node
 ##                            otherwise); players vote on the ones after it
 ##     --score-limit=50 --point-limit=300 --hill-limit=200 --round-time=600
 ##     --no-day-cycle         every map stays at its own time of day
+##     --per-address=8        most connections from one internet address
 ##     --stats                print a status line every 5 seconds
 ##     --quit-when-empty      shut down after the last human leaves
 ##     --no-hibernate         play on with nobody there (otherwise the match pauses)
@@ -175,6 +176,8 @@ func _start_server() -> void:
 	server.port = CmdArgs.get_int("port", NetConfig.DEFAULT_PORT)
 	server.fill = clampi(CmdArgs.get_int("bots", 0), 0, NetConfig.MAX_PLAYERS)
 	server.max_players = clampi(CmdArgs.get_int("max-players", SERVER_MAX_PLAYERS), 1, NetConfig.MAX_PLAYERS)
+	server.per_address = maxi(CmdArgs.get_int("per-address", server.per_address), 1)
+	server.door = Door.new("user://")
 	server.bot_skill = clampf(CmdArgs.get_float("skill", SERVER_SKILL), 0.0, 1.0)
 	server.damage_mult = clampf(CmdArgs.get_float("damage", 1.0), GameServer.DAMAGE_LEAST, GameServer.DAMAGE_MOST)
 	server.map_name = CmdArgs.get_string("map")
@@ -198,6 +201,8 @@ func _start_server() -> void:
 	for entry in Surface.use(CmdArgs.get_string("toughness")):
 		push_warning("--toughness: '%s' is not <material>:<number>. The materials are %s." % [entry, ", ".join(Surface.NAMES)])
 	add_child(server)
+	if not server.quit_when_empty:
+		print("You can kick and ban on the Players page of the Esc menu, from this computer. From another one it asks for the admin word, which is in %s" % server.door.word_file())
 	if Updates.packaged():
 		var updates := Updates.new()
 		updates.server = server
@@ -246,6 +251,12 @@ static func server_help() -> String:
 		"",
 		"Network",
 		row.call("--port=N", str(NetConfig.DEFAULT_PORT), "UDP port. Open or forward it for players outside your network"),
+		row.call("--per-address=N", "8", "Most people let in from one internet address"),
+		"",
+		"Kick and ban: on the Players page of the Esc menu. From this computer you can at",
+		"once. From another one, type the admin word there. It and the bans are in",
+		"  " + ProjectSettings.globalize_path("user://" + Door.WORD),
+		"  " + ProjectSettings.globalize_path("user://" + Door.BANS),
 		"",
 		"Running",
 		row.call("--stats", "off", "Print tick time and traffic every 5 seconds. Always on"),

@@ -22,6 +22,10 @@ const VOTES_INTERVAL := 6
 ## How long after changing sides a player has to stay there.
 const SWITCH_TICKS := 10 * TICK_RATE
 const MAX_QUEUED_INPUTS := 20
+## Whoever connects has this many seconds to say who they are, and whoever was
+## turned away as many to go.
+const HELLO_SECONDS := 5
+const GOING_SECONDS := 3
 const HEAR_RANGE := 38.0
 const HEAR_RANGE_SUPPRESSED := 12.0
 const MAX_DROPS := 32
@@ -73,6 +77,11 @@ const DAMAGE_MOST := 2.0
 # --- configuration, set before the node enters the tree
 var port := NetConfig.DEFAULT_PORT
 var max_players := 16
+## Connections let in from one internet address, which people in one household,
+## or one school, share. This computer itself has no limit.
+var per_address := 8
+## Who may come in, and who may throw others out.
+var door: Door = null
 ## Bots top the server up to this many players and leave as humans join.
 var fill := 0
 var bot_skill := 0.5
@@ -124,6 +133,12 @@ var rng := RandomNumberGenerator.new()
 var spotting := Spotting.new()
 
 var _peer_pid: Dictionary = {} # ENet peer -> pid
+## Peers that are not in the match, or no longer: by when, in msec, they have to
+## be, or to be gone. Those turned away are not listened to any more.
+var _waiting: Dictionary = {}
+var _refused: Dictionary = {}
+## When the clock on the wall and the ticks last agreed, in microseconds.
+var _tick_zero := 0
 var _shots: Array = []
 var _regen_acc := 0.0
 var _next_drop_id := 1
@@ -145,6 +160,7 @@ var total_hits := 0
 var total_thrown := 0
 var total_dazzled := 0
 var total_refused := 0
+var total_thrown_out := 0
 var total_looted := 0
 var total_swapped := 0
 var total_panes := 0
@@ -162,6 +178,8 @@ var _stats_time := 0
 func _ready() -> void:
 	rng.randomize()
 	spotting.server = self
+	if door == null:
+		door = Door.new()
 	WeaponDB.load_all()
 	if map_name != "" and not MapDB.has(map_name):
 		print("There is no map called %s." % map_name)
@@ -186,12 +204,13 @@ func _ready() -> void:
 		push_error("Server: cannot listen on UDP port %d (%s)" % [port, error_string(err)])
 		get_tree().quit(1)
 		return
-	transport.peer_connected.connect(func(_peer: int) -> void: _wake())
+	transport.peer_connected.connect(_on_peer_connected)
 	transport.peer_disconnected.connect(_on_peer_disconnected)
 	transport.packet.connect(_on_packet)
 
 	phase_end_tick = round_seconds * TICK_RATE
 	_stats_time = Time.get_ticks_msec()
+	_tick_zero = Time.get_ticks_usec()
 	_started = true
 	print("Open Fire server %s: %s on %s, UDP port %d, %d Hz, bots fill to %d, navmesh %d polygons" % [
 		BuildInfo.id(), GameMode.title(mode), map.display_name, port, TICK_RATE, fill, map.nav_polygon_count()])
@@ -206,9 +225,14 @@ func _physics_process(_delta: float) -> void:
 		return
 	var t0 := Time.get_ticks_usec()
 	transport.poll()
+	if tick % TICK_RATE == 0:
+		_clear_the_door()
 	if hibernates and _hibernate():
 		return
 	tick += 1
+	_make_up_time()
+	if tick % 10 == 0:
+		_measure()
 
 	if phase == Protocol.PHASE_PLAYING:
 		for p: ServerPlayer in players.values():
@@ -286,6 +310,7 @@ func _wake() -> void:
 	hibernating = false
 	Engine.max_fps = _awake_fps
 	Engine.physics_ticks_per_second = TICK_RATE
+	_tick_zero = Time.get_ticks_usec() - tick * 1000000 / TICK_RATE
 	_stats_time = Time.get_ticks_msec()
 	_stats_bytes = transport.bytes_out
 	print("Somebody is connecting. The match goes on.")
@@ -301,14 +326,22 @@ func _run_inputs(p: ServerPlayer) -> void:
 	var q := p.inputs
 	if q.is_empty():
 		p.starved_ticks += 1
+		p.owed = minf(p.owed + 1.0, MAX_QUEUED_INPUTS)
 		return
 	# After a long stall, skip ahead rather than fast-forwarding the player.
 	while q.size() > MAX_QUEUED_INPUTS:
 		p.last_seq = q[0].seq
 		q.remove_at(0)
+		p.skipped += 1
 	# Normally one command per tick. If a small backlog builds (the client's
-	# clock runs a touch fast, or packets bunched up), work it off two at a time.
-	var budget := 2 if q.size() > 2 else 1
+	# clock runs a touch fast, or packets bunched up), work it off two at a time,
+	# but only for as many ticks as went by without any command from them:
+	# somebody who just sends more of them moves and fires no faster.
+	p.owed = move_toward(p.owed, ServerPlayer.OWED_FREE, ServerPlayer.CATCH_UP if p.owed < ServerPlayer.OWED_FREE else ServerPlayer.LAPSE)
+	var budget := 1
+	if q.size() > 2 and p.owed >= 1.0:
+		p.owed -= 1.0
+		budget = 2
 	while budget > 0 and not q.is_empty():
 		var cmd: InputCmd = q[0]
 		q.remove_at(0)
@@ -317,13 +350,37 @@ func _run_inputs(p: ServerPlayer) -> void:
 		budget -= 1
 
 
+## Ticks the server itself has lost, because it was held up for longer than the
+## engine catches up with, are owed to everybody: the players' own went on.
+func _make_up_time() -> void:
+	var behind := (Time.get_ticks_usec() - _tick_zero) * TICK_RATE / 1000000 - tick
+	var lost := behind - Engine.max_physics_steps_per_frame
+	if lost <= 0:
+		return
+	_tick_zero += lost * 1000000 / TICK_RATE
+	for p: ServerPlayer in players.values():
+		p.owed = minf(p.owed + lost, MAX_QUEUED_INPUTS)
+
+
+## How long the way to each player and back is, and with that how far in the
+## past they can have been looking. What they say themselves is not asked for.
+func _measure() -> void:
+	for p: ServerPlayer in players.values():
+		if p.is_bot:
+			continue
+		transport.ping(p.peer)
+		var there_and_back := transport.round_trip(p.peer)
+		p.ping_ms = roundi(there_and_back.x)
+		p.rewind = minf((there_and_back.x + there_and_back.y) * TICK_RATE / 1000.0 + NetConfig.INTERP_TICKS + NetConfig.REWIND_SLACK, NetConfig.MAX_REWIND_TICKS)
+
+
 func _sim(p: ServerPlayer, cmd: InputCmd) -> void:
 	_shots.clear()
 	var pressed := cmd.buttons & ~p.state.prev_buttons
 	# How far in the past was this player seeing everyone else?
 	var lag := 0.0
 	if not p.is_bot and lag_compensation:
-		lag = clampf(tick - cmd.render_tick, 0.0, NetConfig.MAX_REWIND_TICKS)
+		lag = clampf(tick - cmd.render_tick, 0.0, p.rewind)
 	p.lag = lag
 	var spot_wait := p.state.spot_wait
 	PlayerSim.step(p.state, cmd, probe, DT, p.pid, _shots)
@@ -1326,7 +1383,7 @@ func _add_player(pname: String, is_bot: bool, peer: int, wish := Protocol.ANY_TE
 	return p
 
 
-func _remove_player(p: ServerPlayer) -> void:
+func _remove_player(p: ServerPlayer, how := Protocol.LEFT) -> void:
 	players.erase(p.pid)
 	if p.peer != 0:
 		_peer_pid.erase(p.peer)
@@ -1337,6 +1394,7 @@ func _remove_player(p: ServerPlayer) -> void:
 		q.hurt_by.erase(p.pid)
 	var w := Protocol.writer(Protocol.S_LEAVE)
 	w.put_u8(p.pid)
+	w.put_u8(how)
 	_broadcast(w.data_array, true)
 
 
@@ -1380,6 +1438,34 @@ func _bot_name() -> String:
 	return "Bot %d" % players.size()
 
 
+func _on_peer_connected(peer: int) -> void:
+	_waiting[peer] = Time.get_ticks_msec() + HELLO_SECONDS * 1000
+	_wake()
+	var from := Door.place(transport.address(peer))
+	if from == "":
+		return
+	var many := 0
+	for other in transport.peers():
+		if Door.place(transport.address(other)) == from:
+			many += 1
+	if many > per_address:
+		total_refused += 1
+		_reject(peer, "Too many players from your internet address.")
+
+
+## Whoever has not said who they are by now, or not left when told to, is gone.
+func _clear_the_door() -> void:
+	for peer: int in _waiting.keys():
+		if Time.get_ticks_msec() > _waiting[peer]:
+			transport.drop(peer)
+			_forget(peer)
+
+
+func _forget(peer: int) -> void:
+	_waiting.erase(peer)
+	_refused.erase(peer)
+
+
 ## They said goodbye.
 func _on_leave(peer: int) -> void:
 	transport.drop(peer)
@@ -1393,6 +1479,7 @@ func _on_peer_disconnected(peer: int) -> void:
 
 
 func _on_gone(peer: int, line: String, color: int) -> void:
+	_forget(peer)
 	var p: ServerPlayer = players.get(_peer_pid.get(peer, -1))
 	if p:
 		Console.say(p.name + line, color)
@@ -1420,15 +1507,22 @@ func _on_hello(peer: int, r: StreamPeerBuffer) -> void:
 	if version != NetConfig.PROTOCOL_VERSION or build != BuildInfo.id():
 		_refuse_build(peer, build, pname)
 		return
-	if _human_count() >= max_players:
-		_reject(peer, "Server is full.")
-		return
 	if pname.is_empty():
 		pname = "Player"
 	var kit := PackedInt32Array()
 	if r.get_available_bytes() >= Protocol.LOADOUT_SIZE:
 		kit = Protocol.get_loadout(r)
 	var wish := r.get_u8() if r.get_available_bytes() >= 1 else Protocol.ANY_TEAM
+	var copy := Door.tidy_id(r.get_utf8_string()) if r.get_available_bytes() >= 4 else ""
+	var from := transport.address(peer)
+	if door.is_banned(from, copy):
+		total_refused += 1
+		Console.say("%s is banned and was turned away" % pname, Console.YELLOW)
+		_reject(peer, "You are banned from this server.")
+		return
+	if _human_count() >= max_players:
+		_reject(peer, "Server is full.")
+		return
 	# Make room: a joining human displaces a bot, from the side they want if
 	# there is one there.
 	if players.size() >= maxi(fill, 1) or players.size() >= NetConfig.MAX_PLAYERS:
@@ -1448,6 +1542,10 @@ func _on_hello(peer: int, r: StreamPeerBuffer) -> void:
 		_switch_team(me, wish)
 		me.next_switch_tick = 0
 	_peer_pid[peer] = me.pid
+	_waiting.erase(peer)
+	me.address = from
+	me.id = copy
+	me.asked = Crypto.new().generate_random_bytes(16)
 	_balance_bots()
 
 	var w := Protocol.writer(Protocol.S_WELCOME)
@@ -1460,6 +1558,7 @@ func _on_hello(peer: int, r: StreamPeerBuffer) -> void:
 	_put_rules(w)
 	for t in Surface.toughness:
 		w.put_float(t)
+	w.put_data(me.asked)
 	w.put_u8(players.size())
 	for p: ServerPlayer in players.values():
 		Protocol.roster_entry(w, p.pid, p.team, p.is_bot, p.name, p.score, p.kills, p.deaths, p.state)
@@ -1538,6 +1637,8 @@ func _refuse_build(peer: int, theirs: String, who: String) -> void:
 
 
 func _reject(peer: int, reason: String, build := "") -> void:
+	_refused[peer] = true
+	_waiting[peer] = Time.get_ticks_msec() + GOING_SECONDS * 1000
 	var w := Protocol.writer(Protocol.S_REJECT)
 	w.put_utf8_string(reason)
 	if build != "":
@@ -1550,7 +1651,7 @@ func _reject(peer: int, reason: String, build := "") -> void:
 # ------------------------------------------------------------------ packets in
 
 func _on_packet(peer: int, data: PackedByteArray) -> void:
-	if data.is_empty():
+	if data.is_empty() or _refused.has(peer):
 		return
 	var r := Protocol.reader(data)
 	var type := r.get_u8()
@@ -1569,9 +1670,8 @@ func _on_packet(peer: int, data: PackedByteArray) -> void:
 		Protocol.C_INPUT:
 			_on_input(p, r, data.size())
 		Protocol.C_PING:
-			if data.size() >= 7:
+			if data.size() >= 5:
 				var stamp := r.get_u32()
-				p.ping_ms = r.get_u16()
 				var w := Protocol.writer(Protocol.S_PONG)
 				w.put_u32(stamp)
 				transport.send(peer, w.data_array, false)
@@ -1591,6 +1691,87 @@ func _on_packet(peer: int, data: PackedByteArray) -> void:
 			if data.size() >= 3:
 				var what := r.get_u8()
 				_on_vote(p, r.get_u8(), what)
+		Protocol.C_ADMIN:
+			if data.size() >= 2:
+				_on_admin(p, r)
+
+
+# ------------------------------------------------------------------ kicking and banning
+
+func _on_admin(p: ServerPlayer, r: StreamPeerBuffer) -> void:
+	var what := r.get_u8()
+	if what == Protocol.ADMIN_PROVE:
+		_on_word(p, r)
+		return
+	if not p.admin:
+		_tell_admin(p, "Only an admin can do that.")
+		return
+	match what:
+		Protocol.ADMIN_KICK, Protocol.ADMIN_BAN:
+			if r.get_available_bytes() < 5:
+				return
+			var q: ServerPlayer = players.get(r.get_u8())
+			# Their number may have gone to somebody else in the meantime.
+			if q == null or q.is_bot or q == p or q.name != r.get_utf8_string():
+				_tell_admin(p, "They are not here any more.")
+				return
+			throw_out(q, what, p.name)
+			_tell_admins("%s was %s." % [q.name, "banned" if what == Protocol.ADMIN_BAN else "kicked"])
+		Protocol.ADMIN_LIFT:
+			if r.get_available_bytes() >= 4 and door.lift(r.get_utf8_string()):
+				Console.say("%s lifted a ban" % p.name, Console.YELLOW)
+				_tell_admins("They can come back.")
+
+
+func _on_word(p: ServerPlayer, r: StreamPeerBuffer) -> void:
+	if p.admin:
+		return
+	var given: PackedByteArray = r.get_data(mini(r.get_available_bytes(), 32))[1]
+	if door.proves(p.asked, given):
+		p.admin = true
+		Console.say("%s is an admin" % p.name, Console.YELLOW)
+		_tell_admin(p, "You can kick and ban.")
+		return
+	p.tries += 1
+	Console.say("%s gave a wrong admin word" % p.name, Console.YELLOW)
+	if p.tries >= Door.TRIES:
+		throw_out(p, Protocol.KICKED, "the server")
+		return
+	_tell_admin(p, "That is not this server's admin word.")
+
+
+## Out of the match, for now or for good.
+func throw_out(p: ServerPlayer, how: int, by: String) -> void:
+	total_thrown_out += 1
+	var banned := how == Protocol.BANNED
+	if banned:
+		# Not the address of an admin's own household.
+		var shared := players.values().any(func(q: ServerPlayer) -> bool: return q.admin and q != p and Door.place(q.address) == Door.place(p.address))
+		door.ban(p.name, "" if shared else p.address, p.id)
+	Console.say("%s was %s by %s" % [p.name, "banned" if banned else "kicked", by], Console.RED)
+	_reject(p.peer, "You were banned from this server." if banned else "You were kicked from this server.")
+	_remove_player(p, how)
+	_balance_bots()
+
+
+func _tell_admins(note: String) -> void:
+	for p: ServerPlayer in players.values():
+		if p.admin:
+			_tell_admin(p, note)
+
+
+func _tell_admin(p: ServerPlayer, note: String) -> void:
+	var w := Protocol.writer(Protocol.S_ADMIN)
+	w.put_u8(1 if p.admin else 0)
+	w.put_utf8_string(note)
+	var many := mini(door.bans.size(), Door.LISTED) if p.admin else 0
+	w.put_u8(many)
+	for i in many:
+		var b := door.bans[door.bans.size() - 1 - i]
+		w.put_utf8_string(b.key())
+		w.put_utf8_string(b.name)
+		w.put_utf8_string(b.day)
+	transport.send(p.peer, w.data_array, true)
 
 
 ## Take a loadout from a client, keeping only what exists and fits. Anything

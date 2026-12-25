@@ -17,6 +17,9 @@ signal packet(peer: int, data: PackedByteArray)
 const SERVER_PEER := 1
 ## A goodbye goes out this often, since nobody stays to send it again.
 const GOODBYES := 3
+## A server lets this many times more connections open than it has room for
+## players, so that some that never say a word do not keep the players out.
+const SPARE := 4
 
 ## Simulated one-way conditions applied to everything this side sends.
 var sim_lag_ms := 0.0
@@ -39,7 +42,7 @@ var _rng := RandomNumberGenerator.new()
 
 func host(port: int, max_clients: int) -> Error:
 	_peer = ENetMultiplayerPeer.new()
-	var err := _peer.create_server(port, max_clients)
+	var err := _peer.create_server(port, max_clients * SPARE)
 	if err != OK:
 		_peer = null
 		return err
@@ -105,6 +108,36 @@ func kick(peer: int) -> void:
 func drop(peer: int) -> void:
 	if _peer and _is_server and _heard.erase(peer):
 		_peer.disconnect_peer(peer, true)
+
+
+## Where a peer connects from: "" once they are gone.
+func address(peer: int) -> String:
+	var link := _peer.get_peer(peer) if _peer and _heard.has(peer) else null
+	return link.get_remote_address() if link else ""
+
+
+## How long a message to a peer and the answer take, in milliseconds, and how
+## much more it may be at times. ENet measures it with its own messages, so it is
+## not for the game at the other end to say. What the simulator adds here counts
+## twice: it is meant to be told to both ends.
+func round_trip(peer: int) -> Vector2:
+	var link := _peer.get_peer(peer) if _peer and _heard.has(peer) else null
+	if link == null:
+		return Vector2.ZERO
+	return Vector2(link.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME) + 2.0 * sim_lag_ms + sim_jitter_ms,
+			2.0 * link.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME_VARIANCE) + sim_jitter_ms)
+
+
+## Measure the way to a peer and back again. ENet only does it by itself while
+## it hears nothing from them.
+func ping(peer: int) -> void:
+	var link := _peer.get_peer(peer) if _peer and _heard.has(peer) else null
+	if link:
+		link.ping()
+
+
+func peers() -> Array:
+	return _heard.keys()
 
 
 ## How many are connected, whether they have joined the match yet or not.

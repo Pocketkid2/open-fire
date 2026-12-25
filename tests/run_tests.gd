@@ -76,6 +76,10 @@ func _run() -> void:
 	await process_frame
 	_test_hibernation()
 	_test_teams()
+	_test_fair_play()
+	_test_door()
+	_test_kick_and_ban()
+	await _test_players_page()
 	_test_spotting()
 	_test_pointing()
 	_test_sidearm_reloads()
@@ -3556,6 +3560,229 @@ func _test_hibernation() -> void:
 	check(Engine.max_fps == fps and Engine.physics_ticks_per_second == NetConfig.TICK_RATE, "closing the server leaves the engine as it was")
 
 
+## Somebody joining `srv` as `peer`, the way their first message would have it.
+func greet(srv: GameServer, peer: int, named := "Guest", id := "") -> ServerPlayer:
+	var w := Protocol.writer(Protocol.C_HELLO)
+	w.put_u16(NetConfig.PROTOCOL_VERSION)
+	w.put_utf8_string(BuildInfo.id())
+	w.put_utf8_string(named)
+	Protocol.put_loadout(w, make_state(Vector3.ZERO).loadout())
+	w.put_u8(Protocol.ANY_TEAM)
+	w.put_utf8_string(id)
+	srv._on_packet(peer, w.data_array)
+	return srv.players.get(srv._peer_pid.get(peer, -1))
+
+
+## What a changed client gets out of sending more than its share, and of lying
+## about what it was looking at.
+func _test_fair_play() -> void:
+	print("fair play")
+	var srv := GameServer.new()
+	srv.port = 27934
+	srv.map_name = "yard"
+	root.add_child(srv)
+	srv.set_physics_process(false)
+	srv._tick_zero = Time.get_ticks_usec() + 1000000000 # this server is never late
+	var p := greet(srv, 901)
+	srv._on_packet(901, PackedByteArray([Protocol.C_SPAWN, Protocol.SPAWN_NOW]))
+	for i in 30:
+		srv._physics_process(DT)
+	var seq := [100]
+	# Send `rate` commands a tick and return how far that got them, in metres.
+	var runs := func(ticks: int, rate: int) -> float:
+		var path := 0.0
+		for t in ticks:
+			var w := Protocol.writer(Protocol.C_INPUT)
+			w.put_u32(seq[0] + rate)
+			w.put_u8(rate)
+			for k in rate:
+				var c := InputCmd.new()
+				c.move_y = 127
+				c.yaw = t * 0.05
+				c.render_tick = 0.0
+				c.write(w)
+			seq[0] += rate
+			if rate > 0:
+				srv._on_packet(901, w.data_array)
+			var was := p.state.pos
+			srv._physics_process(DT)
+			path += p.state.pos.distance_to(was)
+		return path
+	runs.call(300, 1)
+	var fair: float = runs.call(300, 1)
+	check(p.owed <= ServerPlayer.OWED_FREE and p.skipped == 0 and p.inputs.is_empty(), "one command a tick is what everybody sends, and none is lost")
+	var twice: float = runs.call(300, 2)
+	check(twice < fair * 1.05, "sending two gets nobody further (%.1f m, not %.1f)" % [twice, fair])
+	check(p.skipped > 250, "what is too much is thrown away")
+	p.inputs.clear()
+	runs.call(300, 1)
+	# A connection that stalls and then delivers everything at once.
+	var moved: float = runs.call(12, 0)
+	check(moved == 0.0 and p.owed > 14.0, "ticks in which nothing arrived are owed")
+	var many := p.skipped
+	for i in 4:
+		moved += runs.call(1, 3)
+	moved += runs.call(20, 1)
+	check(p.inputs.size() <= 2 and p.skipped == many and near(moved, fair * 32.0 / 300.0, 0.4), "and made up for: a stall costs an honest player nothing (%.2f m in 32 ticks)" % moved)
+	runs.call(12, 0)
+	runs.call(300, 1)
+	check(near(p.owed, ServerPlayer.OWED_FREE, 0.1), "but nobody can save them up")
+	p.owed = 0.0
+	srv._tick_zero = Time.get_ticks_usec() - (srv.tick + 40) * 1000000 / NetConfig.TICK_RATE
+	srv._make_up_time()
+	check(p.owed >= 20.0, "ticks the server itself lost are owed as well")
+
+	# --- shooting at the past
+	srv.tick = 5000
+	srv._measure()
+	runs.call(1, 1)
+	check(p.lag <= NetConfig.INTERP_TICKS + NetConfig.REWIND_SLACK and p.lag > 0.0, "on a good connection nobody shoots further back than %.0f ms, whatever they claim" % (p.lag * DT * 1000.0))
+	check(srv.transport.round_trip(901) == Vector2.ZERO and srv.transport.address(901) == "", "there is nothing to measure for a peer that is not there")
+	srv.free()
+
+
+func _test_door() -> void:
+	print("bans and the admin word")
+	check(Door.place("127.0.0.1") == "" and Door.place("") == "" and Door.place("0:0:0:0:0:0:0:1") == "" and Door.place("::1") == "", "this computer is no place to ban: whoever comes through a tunnel is from there")
+	check(Door.place("203.0.113.7") == "203.0.113.7", "an address is")
+	check(Door.place("2001:DB8:1:2:3:4:5:6") == "2001:db8:1:2" and Door.place("2001:db8::5") == "2001:db8:0:0", "of the long kind the first half, which stays the same")
+	var id := "0123456789abcdef0123456789abcdef"
+	check(Door.tidy_id(id) == id and Door.tidy_id("x") == "" and Door.tidy_id(id.replace("0", "g")) == "", "ids are 32 digits")
+	var folder := "user://test_door_%d" % OS.get_process_id()
+	DirAccess.make_dir_recursive_absolute(folder)
+	var door := Door.new(folder)
+	check(door.word.length() == 14 and Door.new(folder).word == door.word and Door.read_word(folder) == door.word, "the first server makes up a word and keeps it")
+	check(Door.new().word != Door.new().word, "never the same one")
+	var asked := PackedByteArray([1, 2, 3, 4])
+	check(door.proves(asked, Door.answer(asked, " %s " % door.word)), "whoever has it can prove it")
+	check(not door.proves(asked, Door.answer(asked, "guess")) and not door.proves(asked, Door.answer(PackedByteArray([1, 2, 3, 5]), door.word)) and not door.proves(asked, PackedByteArray()), "and with another word, or the answer to another question, nobody")
+	door.ban("Rude One", "203.0.113.7", id)
+	door.ban("At Home", "127.0.0.1", "")
+	check(door.bans.size() == 1 and door.bans[0].key() == id, "a ban has the address and the id of the game")
+	check(door.is_banned("203.0.113.7", "") and door.is_banned("198.51.100.1", id), "either is enough to be known by")
+	check(not door.is_banned("198.51.100.1", "") and not door.is_banned("127.0.0.1", ""), "and nobody else is")
+	var other := Door.new(folder)
+	check(other.is_banned("203.0.113.7", "") and other.bans[0].name == "Rude One" and other.bans[0].day.length() == 10, "the next server knows them too")
+	check(other.lift(id) and not other.is_banned("203.0.113.7", id) and not other.lift(id), "until the ban is lifted")
+	var f := FileAccess.open(folder.path_join(Door.BANS), FileAccess.WRITE)
+	f.store_string("# by hand\n\n198.51.100.9\n- %s 2026-12-24 Some Body\nnonsense\n" % id)
+	f.close()
+	other._read_at = -1
+	check(other.is_banned("198.51.100.9", "") and other.is_banned("", id) and other.bans[1].name == "Some Body", "the file can be written by hand")
+	for left in [Door.BANS, Door.WORD]:
+		DirAccess.remove_absolute(folder.path_join(left))
+	DirAccess.remove_absolute(folder)
+
+
+func _test_kick_and_ban() -> void:
+	print("kick and ban")
+	var srv := GameServer.new()
+	srv.port = 27935
+	srv.map_name = "yard"
+	srv.fill = 4
+	root.add_child(srv)
+	srv.set_physics_process(false)
+	var asks := func(peer: int, what: int, more: Array) -> void:
+		var w := Protocol.writer(Protocol.C_ADMIN)
+		w.put_u8(what)
+		for part: Variant in more:
+			if part is int:
+				w.put_u8(part)
+			elif part is String:
+				w.put_utf8_string(part)
+			else:
+				w.put_data(part)
+		srv._on_packet(peer, w.data_array)
+	var id := "0123456789abcdef0123456789abcdef"
+	var boss := greet(srv, 901, "Boss")
+	var pest := greet(srv, 902, "Pest", id)
+	check(pest.id == id and boss.id == "" and boss.asked.size() == 16 and boss.asked != pest.asked, "everybody is asked something else")
+	asks.call(901, Protocol.ADMIN_KICK, [pest.pid, "Pest"])
+	check(srv.players.has(pest.pid), "a player cannot kick anybody")
+	asks.call(901, Protocol.ADMIN_PROVE, [Door.answer(pest.asked, srv.door.word)])
+	check(not boss.admin and boss.tries == 1, "somebody else's answer proves nothing")
+	asks.call(901, Protocol.ADMIN_PROVE, [Door.answer(boss.asked, srv.door.word)])
+	check(boss.admin and not pest.admin, "the right word makes an admin")
+	asks.call(901, Protocol.ADMIN_KICK, [pest.pid, "Somebody"])
+	asks.call(901, Protocol.ADMIN_KICK, [boss.pid, "Boss"])
+	var bot: ServerPlayer = srv.players.values().filter(func(p: ServerPlayer) -> bool: return p.is_bot)[0]
+	asks.call(901, Protocol.ADMIN_KICK, [bot.pid, bot.name])
+	check(srv.total_thrown_out == 0, "only the player who was meant, no bot and not oneself")
+	asks.call(901, Protocol.ADMIN_KICK, [pest.pid, "Pest"])
+	check(not srv._peer_pid.has(902) and srv.players.size() == 4 and srv.door.bans.is_empty(), "a kick takes them out, and a bot takes the place")
+	greet(srv, 902, "Pest", id)
+	check(not srv._peer_pid.has(902), "nothing more is heard from that connection")
+	pest = greet(srv, 903, "Pest", id)
+	check(pest != null, "but they may come back with another")
+	asks.call(901, Protocol.ADMIN_BAN, [pest.pid, "Pest"])
+	check(not srv._peer_pid.has(903) and srv.door.bans.size() == 1, "a ban takes them out as well")
+	check(greet(srv, 904, "Angel", id) == null and srv._refused.has(904), "and they do not come back, whatever they call themselves")
+	check(greet(srv, 905, "Angel") != null, "somebody else of that name does")
+	asks.call(905, Protocol.ADMIN_LIFT, [id])
+	check(srv.door.bans.size() == 1, "a player cannot lift a ban")
+	asks.call(901, Protocol.ADMIN_LIFT, [id])
+	check(srv.door.bans.is_empty() and greet(srv, 906, "Pest", id) != null, "an admin can")
+	for i in Door.TRIES:
+		asks.call(906, Protocol.ADMIN_PROVE, [Door.answer(PackedByteArray([i]), "guess")])
+	check(not srv._peer_pid.has(906), "%d wrong words and one is out" % Door.TRIES)
+
+	# --- those who never say who they are
+	srv._on_peer_connected(950)
+	srv._clear_the_door()
+	check(srv._waiting.has(950), "somebody who connects has a moment to say who they are")
+	srv._waiting[950] -= GameServer.HELLO_SECONDS * 1000 + 1
+	srv._clear_the_door()
+	check(not srv._waiting.has(950) and srv._waiting.size() == 4, "and is gone if they do not")
+	srv.free()
+
+
+## The page of the menu for it.
+func _test_players_page() -> void:
+	print("players page")
+	var view := SubViewport.new()
+	view.size = Vector2i(1280, 720)
+	root.add_child(view)
+	var client := GameClient.new()
+	client.my_pid = 1
+	for i in 5:
+		var p := ClientPlayer.new()
+		p.pid = i + 1
+		p.name = ["Me", "Pest", "Zed", "Ann", "Botty"][i]
+		p.team = [0, 1, 0, 0, 1][i]
+		p.is_bot = i == 4
+		p.known = true
+		client.players[p.pid] = p
+	var page := PlayersPage.new()
+	page.client = client
+	view.add_child(page)
+	page.size = Vector2(700, 600)
+	page.refresh()
+	var texts := func() -> Array: return page._list.get_children().filter(func(c: Control) -> bool: return c is Label and c.clip_text).map(func(l: Label) -> String: return l.text)
+	var buttons := func() -> Array: return page._list.get_children().filter(func(c: Control) -> bool: return c is Button)
+	check(texts.call() == ["Ann", "Me (you)", "Zed", "Pest"] and page._bots.text == "And 1 bot.", "it lists the people of either side and counts the bots")
+	check(buttons.call().is_empty() and page._ask.visible, "a player gets no buttons, but can type the admin word")
+	var w := StreamPeerBuffer.new()
+	w.put_u8(1)
+	w.put_utf8_string("You can kick and ban.")
+	w.put_u8(1)
+	for part in ["key", "Rude One", "2026-12-24"]:
+		w.put_utf8_string(part)
+	w.seek(0)
+	client._on_admin(w)
+	page.refresh_admin()
+	check(client.admin and buttons.call().size() == 6 and not page._ask.visible, "an admin has two for everybody else")
+	check(page._banned.visible and page._banned.find_children("*", "Button", true, false).size() == 1, "and one for everybody banned")
+	var ban: Button = buttons.call()[5]
+	ban.pressed.emit()
+	check(ban.text == "Sure?", "the first press asks once more")
+	client.transport = NetTransport.new()
+	ban.pressed.emit()
+	client.transport.free()
+	view.queue_free()
+	client.free()
+	await process_frame
+
+
 func _test_teams() -> void:
 	print("teams")
 	var srv := GameServer.new()
@@ -4932,7 +5159,7 @@ func _test_options_tabs() -> void:
 				long.append("%d: %.0f of %.0f" % [page, needs, options._scroll.size.y])
 			if page > 0 and options._pages[page].find_children("*", "Label", true, false).size() < 2:
 				silent.append(str(page))
-		check(options._pages.size() == (5 if title == "title screen" else 6) and long.is_empty(), "%s: all %d pages fit %s" % [title, options._pages.size(), long])
+		check(options._pages.size() == (5 if title == "title screen" else 7) and long.is_empty(), "%s: all %d pages fit %s" % [title, options._pages.size(), long])
 		check(silent.is_empty(), "%s: and say what each choice does %s" % [title, silent])
 		view.queue_free()
 		await process_frame
@@ -7544,6 +7771,11 @@ func _test_transport() -> void:
 		check(link.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE) == ENetPacketPeer.PACKET_THROTTLE_SCALE, "and it is fully open")
 	check(got[0] == sent, "every unreliable packet arrives (%d of %d)" % [got[0], sent])
 	check(host.silence(joined[0]) < 1.0, "the server knows how long ago it heard from somebody")
+	var trip := host.round_trip(joined[0])
+	check(Door.is_here(host.address(joined[0])) and trip.x > 0.0 and trip.x + trip.y < 150.0, "where they are, and how far away (%.0f ms, up to %.0f more)" % [trip.x, trip.y])
+	host.sim_lag_ms = 40.0
+	check(near(host.round_trip(joined[0]).x, trip.x + 80.0, 5.0), "with the lag it makes up itself")
+	host.sim_lag_ms = 0.0
 	# Hanging up on purpose.
 	var lost := [0]
 	var last := [PackedByteArray()]

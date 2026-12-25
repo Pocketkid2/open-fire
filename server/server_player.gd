@@ -3,6 +3,14 @@ extends RefCounted
 ## A player as the server sees it: human or bot.
 
 const H := NetConfig.HISTORY_SIZE
+## So many ticks are owed to anybody: a connection that gets quicker brings some
+## commands early, and no two clocks run the same. CATCH_UP of a tick comes back
+## with every tick.
+const OWED_FREE := 3.0
+const CATCH_UP := 0.02
+## What is owed above that is for commands that were held up and come now. It runs
+## out by this much a tick, so that nobody can save it for a sprint.
+const LAPSE := 0.05
 
 var pid := 0
 var peer := 0 ## ENet peer id; 0 for bots
@@ -16,6 +24,12 @@ var inputs: Array[InputCmd] = []
 var last_seq := -1 ## last command simulated
 var newest_seq := -1 ## last command received
 var last_cmd: InputCmd
+## Ticks they may still make up for, by moving two commands in one: those in
+## which nothing had come from them.
+var owed := OWED_FREE
+var skipped := 0 ## commands thrown away because more came than there were ticks for
+## How far back they may say they were looking, in ticks. See GameServer._measure().
+var rewind := NetConfig.MAX_REWIND_TICKS
 
 var score := 0 ## points this round: everything _award() has given them
 var kills := 0
@@ -23,7 +37,12 @@ var deaths := 0
 ## Who has hurt this player since they were last at full health: pid -> health
 ## taken and not yet healed back. It decides who gets an assist.
 var hurt_by := {}
-var ping_ms := 0
+var ping_ms := 0 ## measured by the server
+var address := ""
+var id := "" ## of their copy of the game
+var admin := false
+var tries := 0 ## at the admin's word that were wrong
+var asked := PackedByteArray() ## what they have to answer with the word: see Door
 ## Loadout for the next spawn. -1 lets the server choose.
 var want_primary := -1
 var want_primary_mods := 0

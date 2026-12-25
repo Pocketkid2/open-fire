@@ -9,7 +9,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.54, first playable.** Three modes on ten maps, with 25 guns
+Status: **0.55, first playable.** Three modes on ten maps, with 25 guns
 and their attachments, six melee weapons, eight kinds of grenade, bots, ledges and
 windows to vault, walls to shoot through, and glass that breaks.
 
@@ -270,6 +270,11 @@ A server is the same download. It gets new versions by itself when nobody is on 
 
 Players join from the main menu with your address. Open or forward the UDP port.
 
+**Kick and ban** on the **Players** page of the Esc menu. If you play on the computer
+the server runs on, the buttons are just there. From another one, type the admin word:
+the server says at the start which file it is in. A ban goes by the internet address
+and by the copy of the game, and the same page takes it back.
+
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--port` | 27565 | UDP port |
@@ -278,6 +283,7 @@ Players join from the main menu with your address. Open or forward the UDP port.
 | `--damage` | 1.0 | Multiplies all damage, 0.5 to 2.0, for testing |
 | `--toughness` | | How hard things are to shoot through, as in `wood:0.2,metal:1`, for testing |
 | `--max-players` | 16 | Up to 32 |
+| `--per-address` | 8 | Most players from one internet address |
 | `--map`, `--mode` | any | The first map and mode; players vote on the next |
 | `--score-limit`, `--point-limit`, `--hill-limit` | 50, 300, 200 | The team score that wins a round of each mode |
 | `--round-time` | 600 | Seconds |

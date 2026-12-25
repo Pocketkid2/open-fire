@@ -78,6 +78,7 @@ var _team_note: Label
 var _team_refused := ""
 var _team_refresh := 0.0
 var map_vote: MapVote
+var players_page: PlayersPage
 var _vote_button: Button
 var _vote_standing: Label
 var _menu_between := false
@@ -411,7 +412,9 @@ func _build_pause() -> void:
 	options = OptionsTabs.new()
 	options.custom_minimum_size = Vector2(MainMenu.OPTIONS_WIDTH - 40.0, 646.0)
 	options.loadout_changed.connect(func(lo: PackedInt32Array) -> void: loadout_chosen.emit(lo))
-	options.extra = {MapVote.TITLE: map_vote}
+	players_page = PlayersPage.new()
+	players_page.client = client
+	options.extra = {MapVote.TITLE: map_vote, PlayersPage.TITLE: players_page}
 	halves.add_child(options)
 
 	var space := Control.new()

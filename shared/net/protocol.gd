@@ -4,7 +4,7 @@ extends RefCounted
 ## are little-endian. See docs/NETCODE.md for the reasoning behind the layout.
 
 # --- client to server
-const C_HELLO := 1 ## u16 protocol, string build id (BuildInfo.id), string name (up to here the same in every version), loadout, u8 team (ANY_TEAM = no preference)
+const C_HELLO := 1 ## u16 protocol, string build id (BuildInfo.id), string name (up to here the same in every version), loadout, u8 team (ANY_TEAM = no preference), string id of this copy of the game (Settings.player_id)
 const C_INPUT := 2 ## u32 newest seq, u8 count, then `count` commands, newest first
 const C_PING := 3 ## u32 client msec
 const C_LOADOUT := 4 ## loadout, used from the next spawn
@@ -12,12 +12,13 @@ const C_TEAM := 5 ## u8 team: asks to change sides
 const C_SPAWN := 7 ## u8 flags: SPAWN_AUTO, SPAWN_NOW
 const C_VOTE := 6 ## what they want next: u8 VOTE_MAP and a u8 place in MapDB.ballot(), or VOTE_MODE and a u8 GameMode (NO_VOTE takes the vote back)
 const C_LEAVE := 8 ## leaving on purpose; who goes without this has lost the connection
+const C_ADMIN := 9 ## u8 what (ADMIN_...), then ADMIN_PROVE: Door.answer(), 32 bytes. ADMIN_KICK, ADMIN_BAN: u8 pid, string name. ADMIN_LIFT: string Door.Ban.key()
 
 # --- server to client
 const S_WELCOME := 16
 const S_REJECT := 17 ## string reason, and if it is for the version: string build id (the same in every version)
 const S_JOIN := 18 ## roster entry
-const S_LEAVE := 19 ## u8 pid
+const S_LEAVE := 19 ## u8 pid, u8 how: LEFT, or thrown out: KICKED or BANNED
 const S_SNAPSHOT := 20
 const S_SHOT := 21 ## u8 pid, u8 weapon, v3 origin, u8 n, n x packed direction
 const S_HIT := 22 ## to the shooter: u8 victim, u8 damage, u8 zone, u8 killed
@@ -41,6 +42,16 @@ const S_SPOTTED := 39 ## who is spotted right now: u8 whether you are, u8 n, n x
 const S_POINT := 40 ## u8 pid: they pressed the key to spot, so their arm goes up
 const S_STUCK := 41 ## u16 grenade, u8 pid it stuck to (255 = it falls off), v3 where on them, or where it falls from
 const S_DAZZLED := 42 ## to whoever a flash blinded: u8 for how long, in fiftieths of a second
+const S_ADMIN := 43 ## the answer to C_ADMIN: u8 whether you are an admin, string what to say about it, u8 n, n x (string key, string name, string day) of the bans, newest first
+
+const LEFT := 0
+const KICKED := 1
+const BANNED := 2
+
+const ADMIN_PROVE := 0
+const ADMIN_KICK := KICKED
+const ADMIN_BAN := BANNED
+const ADMIN_LIFT := 3
 
 ## Why points were given (S_AWARD).
 const AWARD_KILL := 0

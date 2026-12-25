@@ -72,10 +72,14 @@ visible stutter.
 
 ## Server: inputs
 
-Each human has a command queue. The server normally runs one command per tick,
-runs two when the queue is backing up, and skips ahead when a client floods
-it, so nobody can bank time and spend it as a speed burst. A missing command
-is covered by the copies in the next packet.
+Each human has a command queue, and the server runs one command per tick. When
+the queue is backing up it runs two, but only for as many ticks as that player is
+owed (`ServerPlayer.owed`): those in which nothing had come from them, because
+their connection stalled, and those the server itself lost. What is owed lapses
+within seconds. So a stall costs an honest player nothing, and a client that
+sends more commands than there are ticks moves and fires no faster: what is too
+much waits, and is thrown away from the twentieth on. A missing command is
+covered by the copies in the next packet.
 
 ## Server: hit registration
 
@@ -89,7 +93,11 @@ so they lead and hold over by the same numbers. When you
 fire, your command says which tick you were looking at on screen. The server
 keeps about a second of positions for every player. As your bullet flies, the
 server tests each segment of its path against where other players *were* at
-the time you saw them, capped at 500 ms (`GameServer`, `ServerPlayer.history_at`).
+the time you saw them (`GameServer`, `ServerPlayer.history_at`), but not further back
+than your connection explains. The server measures that itself, six times a second and
+with ENet's own messages (`NetTransport.round_trip`), adds the interpolation delay and
+5 ticks of slack, and stops at 500 ms in any case (`GameServer._measure`). Honest
+players at 0 to 350 ms ping were 3 to 5 ticks below that limit.
 
 A bullet's first step starts at the muzzle and covers the part of the tick
 that was left when the trigger broke plus the whole of the next one, so
@@ -262,11 +270,30 @@ Nobody reconnects.
 ## What the server trusts
 
 Only the 17-byte command: move axes, view angles, buttons, the tick the
-player was looking at. Position, speed, fire rate, ammo, spread and damage are
-all computed by the server.
+player was looking at, and that only as far as it can be true. Position, speed, fire
+rate, ammo, spread and damage are all computed by the server.
 
 Known gap: recoil is added to the view angles on the client, so a modified
 client can leave it out. Moving recoil into the shared simulation is planned.
+
+## Who gets in, and who is thrown out
+
+Whoever connects has 5 seconds to say hello. ENet has room for four times as many
+connections as there can be players, and one internet address gets 8 of them
+(`--per-address`), so connections that never say a word do not keep anybody out.
+Nothing more is read from a peer that has been turned away.
+
+An admin can kick and ban (`server/door.gd`). The server makes up a word at its first
+start and keeps it in `admin.txt`, in the folder with the settings. It is never sent:
+the welcome carries 16 random bytes, and the client answers with their HMAC, the word
+being the key. A client on the same computer reads the file, so whoever plays where
+the server runs is an admin at once. The connection coming from the same computer would
+not do as proof, since behind a tunnel everybody's does.
+
+Bans are in `bans.txt` beside it, which may be edited while the server runs. Each has the
+internet address, of an IPv6 one the first half, and the id that every copy of the game
+makes up for itself and sends in its hello. Either is enough. This computer's own
+address and that of an admin's household are never banned, only the id.
 
 ## Same build on both ends
 
@@ -274,7 +301,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.54.0-3fa91c07`: the project version followed by a fingerprint of every
+`0.55.0-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu, and the
@@ -296,7 +323,8 @@ Every packet starts with a type byte (`shared/net/protocol.gd`).
 
 - **Hello** (client to server, once): protocol number, build id, name, chosen
   weapons, attachments and grenade (the attachments of one weapon are 32 bits, four for
-  each of the five slots and the rest unused), the team they would like.
+  each of the five slots and the rest unused), the team they would like, the id of this
+  copy of the game.
 - **Input** (client to server, unreliable, 60/s): newest command number, a
   count, then that many 17-byte commands.
 - **Snapshot** (server to client, unreliable, 30/s): tick, last command
