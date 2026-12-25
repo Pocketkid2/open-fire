@@ -964,7 +964,7 @@ func _farm() -> void:
 	strip_light(-77.6, loft - 0.2, -98, false)
 
 	# The farmhouse.
-	var hole := _stairs_in(-35.6, -70.2, -40.8, -70.2, y, -1)
+	var hole := _stairs_in(-35.6, -70.2, -40.8, -70.2, y, 1)
 	_house(-44, -31, -80, -69, g, "pale", "teal", {
 		"w": [door(-77.4), win(-73.0, 1.8)], "e": [door(-72.0), win(-77.0, 2.0)], "s": [win(-40.6, 2.2), win(-34.6, 1.8)], "n": [win(-42.4, 1.2)]}, {
 		"w": [win(-76.6, 1.8), win(-71.4, 1.4)], "e": [win(-77.0, 1.8), win(-71.8, 1.4)], "s": [win(-40.6, 1.8), win(-34.4, 1.8)], "n": [win(-33.4, 1.6)]}, hole, true)

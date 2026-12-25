@@ -981,7 +981,7 @@ func _garage() -> void:
 			rail_z(-59.49, SZ - 1.68, SZ, y, "yellow")
 		rail_x(SZ - 0.06, -63.7, -61.7, C, "yellow"))
 	for z: float in [SZ - 1.6, SZ + 4.5]:
-		post(-59.5, 0, z, C, 0.16, "steel")
+		post(-59.5, 0, z, C, 0.2, "steel")
 
 	# On the ground: a booth, a cage of netting, those who park here already.
 	slab(-76.8, -74.2, 58.4, 62.0, A + 0.12, "dark", 0.2)

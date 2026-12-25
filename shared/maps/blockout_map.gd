@@ -97,6 +97,8 @@ var flights: Array = []
 var flight_colors := {}
 ## The same for every slope wide enough to walk on, stairs or not, and its width.
 var slopes: Array = []
+## And every rail beside one: [bottom, top], where the slope is below its middle.
+var railings: Array = []
 
 var _dress := {} # [material, skin] -> what Surface.dress() takes
 var _unit_box: BoxMesh

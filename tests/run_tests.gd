@@ -7439,8 +7439,10 @@ func _test_maps() -> void:
 			_check_doorways(map_name, map)
 		if blocks:
 			_check_beside_stairs(map_name, blocks)
+			_check_railings(map_name, blocks)
 			_check_faces(map_name, blocks)
 			_check_merging(map_name, blocks)
+			_check_flicker(map_name, blocks)
 			await _check_stairs(map_name, blocks, world)
 		await _check_ladders(map_name, map, world)
 		await _check_windows(map_name, map, world)
@@ -7702,6 +7704,44 @@ func _check_beside_stairs(map_name: String, map: BlockoutMap) -> void:
 		print("          ", line)
 
 
+## Stairs with a rail down one side have it on the side one could fall off, not in
+## the wall on the other, where its ends would stick out.
+func _check_railings(map_name: String, map: BlockoutMap) -> void:
+	const PLACES := 9
+	var space := map.get_world_3d().direct_space_state
+	var railed := func(at: Vector3) -> bool:
+		return map.railings.any(func(r: Array) -> bool:
+			return [at, map.counterpart(at)].any(func(p: Vector3) -> bool: return Geometry3D.get_closest_point_to_segment(p, r[0], r[1]).distance_to(p) < 0.25))
+	var wrong: Array[String] = []
+	var one_sided := 0
+	for slope: Array in map.slopes:
+		var way := Vector3(slope[1].x - slope[0].x, 0.0, slope[1].z - slope[0].z).normalized()
+		if slope[1].y - slope[0].y < 1.0:
+			continue
+		var has := [0, 0]
+		var falls := [0, 0]
+		for side in 2:
+			var out := Vector3.UP.cross(way) * (1.0 if side == 0 else -1.0)
+			for i in PLACES:
+				var at: Vector3 = slope[0].lerp(slope[1], 0.1 + 0.8 * i / (PLACES - 1.0)) + out * slope[2] * 0.5
+				if railed.call(at + out * 0.06):
+					has[side] += 1
+					continue
+				var beyond := at + out * 0.5 + Vector3.UP * 0.5
+				var shut := [0.3, 0.6, 0.9].any(func(h: float) -> bool:
+					return not space.intersect_ray(PhysicsRayQueryParameters3D.create(at - out * 0.1 + Vector3.UP * h, at + out * 0.6 + Vector3.UP * h, MoveProbe.WORLD_MASK)).is_empty())
+				if not shut and space.intersect_ray(PhysicsRayQueryParameters3D.create(beyond, beyond + Vector3.DOWN * 1.5, MoveProbe.WORLD_MASK)).is_empty():
+					falls[side] += 1
+		for side in 2:
+			if has[side] > PLACES / 2 and has[1 - side] == 0:
+				one_sided += 1
+				if falls[1 - side] > 2:
+					wrong.append("%s to %s" % [slope[0], slope[1]])
+	check(wrong.is_empty(), "%s: %d stairs have a rail down one side only, and it is the open one (%d have not)" % [map_name, one_sided, wrong.size()])
+	for line in wrong:
+		print("          ", line)
+
+
 ## No two blocks of different colours are drawn with a face in the same place,
 ## where they would flicker, and what is left out could not be seen.
 func _check_faces(map_name: String, map: BlockoutMap) -> void:
@@ -7750,6 +7790,89 @@ func _check_faces(map_name: String, map: BlockoutMap) -> void:
 	check(missed.is_empty(), "%s: the %d faces it leaves out are all right behind another block (%d places are not)" % [map_name, left_out, missed.size()])
 	for line in missed.slice(0, 8):
 		print("          ", line)
+
+
+## Of all there is to see, terrain, markings and small parts included: nothing lies in
+## the very same place as something of another colour and looks the same way, where it
+## would flicker. What nobody can get to see does not count, nor do specks. In metres.
+const FLICKERS := 0.001
+const SPECK := 0.01
+
+func _check_flicker(map_name: String, map: BlockoutMap) -> void:
+	# About where each triangle is and which way it looks -> [box, corners, colour, normal].
+	var planes := {}
+	for mi: MeshInstance3D in map.find_children("*", "MeshInstance3D", true, false):
+		var arrays := mi.mesh.surface_get_arrays(0)
+		var verts: PackedVector3Array = mi.global_transform * (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+		var colors := PackedColorArray() if arrays[Mesh.ARRAY_COLOR] == null else arrays[Mesh.ARRAY_COLOR] as PackedColorArray
+		var order := PackedInt32Array(range(verts.size())) if arrays[Mesh.ARRAY_INDEX] == null else arrays[Mesh.ARRAY_INDEX] as PackedInt32Array
+		var own := mi.material_override.get_instance_id() if mi.material_override != null else 0
+		for i in range(0, order.size(), 3):
+			var a := verts[order[i]]
+			var b := verts[order[i + 1]]
+			var c := verts[order[i + 2]]
+			var n := (c - a).cross(b - a)
+			if n.length() < SPECK:
+				continue
+			n = n.normalized()
+			var tri := [AABB(a, Vector3.ZERO).expand(b).expand(c), [a, b, c], colors[order[i]].to_rgba32() if not colors.is_empty() else own, n]
+			# In two layers, so that two that are next to each other meet in one of them.
+			for half in 2:
+				var key := [Vector3i((n * 200.0).round()), floori(n.dot(a) / 0.05 + half * 0.5), half]
+				if not planes.has(key):
+					planes[key] = []
+				planes[key].append(tri)
+	var space := map.get_world_3d().direct_space_state
+	var point := PhysicsPointQueryParameters3D.new()
+	point.collision_mask = MoveProbe.WORLD_MASK | ONLY_SEEN
+	var found := {}
+	for tris: Array in planes.values():
+		if tris.size() < 2:
+			continue
+		var n: Vector3 = tris[0][3]
+		var along := 2 if absf(n.x) > 0.7 else 0
+		tris.sort_custom(func(a: Array, b: Array) -> bool: return a[0].position[along] < b[0].position[along])
+		for i in tris.size():
+			var a: Array = tris[i]
+			var end: float = (a[0] as AABB).end[along]
+			for j in range(i + 1, tris.size()):
+				var b: Array = tris[j]
+				if b[0].position[along] >= end:
+					break
+				if a[2] == b[2] or not (a[0] as AABB).grow(FLICKERS).intersects(b[0]):
+					continue
+				# From a corner of the one, because a plane is not exact that far out.
+				n = a[3]
+				var from: Vector3 = a[1][0]
+				var u := n.cross(Vector3.RIGHT if absf(n.x) < 0.7 else Vector3.UP).normalized()
+				var v := n.cross(u)
+				var flat: Array[PackedVector2Array] = []
+				for tri: Array in [a, b]:
+					flat.append(PackedVector2Array((tri[1] as Array).map(func(p: Vector3) -> Vector2: return Vector2((p - from).dot(u), (p - from).dot(v)))))
+				for both in Geometry2D.intersect_polygons(flat[0], flat[1]):
+					var area := 0.0
+					var mid := Vector2.ZERO
+					for k in both.size():
+						area += both[k].cross(both[(k + 1) % both.size()]) * 0.5
+						mid += both[k] / both.size()
+					var at := from + u * mid.x + v * mid.y
+					if absf(area) < SPECK or absf((b[3] as Vector3).dot(at - b[1][0])) > FLICKERS:
+						continue
+					at += n * 0.02
+					point.position = at
+					if not space.intersect_point(point, 1).is_empty() or not space.intersect_ray(PhysicsRayQueryParameters3D.create(at, at + n * 0.1, point.collision_mask)).is_empty():
+						continue
+					# Nor has anybody ever seen the underside of what lies on the ground.
+					if n.y < -0.9:
+						var under := space.intersect_ray(PhysicsRayQueryParameters3D.create(at, at + n * 40.0, MoveProbe.WORLD_MASK))
+						if under.is_empty() or at.distance_to(under.position) < 0.5:
+							continue
+					found[at.snappedf(0.05)] = absf(area)
+	var places := found.keys()
+	places.sort_custom(func(a: Vector3, b: Vector3) -> bool: return found[a] > found[b])
+	check(places.is_empty(), "%s: nothing one can see flickers into something else (%d places)" % [map_name, places.size()])
+	for at: Vector3 in places.slice(0, 12):
+		print("           %.2f m2 at %s" % [found[at], at])
 
 
 ## Put together into a few meshes, the map is made of the same triangles in the

@@ -38,6 +38,8 @@ const DOCK_TRACK := 18.9
 const SHED_TRACKS := [90.0, 101.0]
 ## Where the west subway is.
 const SUBWAY := -36.0
+## The room a team starts in: x0, x1, z0, z1. It has a floor, so there is no ground there.
+const BASE := [-160.0, -144.0, -30.0, 30.0]
 
 
 func build() -> void:
@@ -127,6 +129,7 @@ func _color(p: Vector3, _up: Vector3) -> String:
 
 func _ground() -> void:
 	var holes := [
+		BASE,
 		[SUBWAY - 1.5, SUBWAY + 1.5, 67.2, 72.2],
 		[SUBWAY - 1.5, SUBWAY + 1.5, -29.2, -24.2],
 		[-45.2, -40.2, 26.8, 29.2],
@@ -245,7 +248,7 @@ func _wagon(kind: String, x: float, z: float, color := "red") -> void:
 				var out := []
 				for end: float in [-1.0, 1.0]:
 					for s: float in [-1.36, 1.36]:
-						out.append([at(end * 1.36, 2.4, s), Vector3(0.12, 2.56, 0.1)])
+						out.append([at(end * 1.35, 2.4, s), Vector3(0.12, 2.56, 0.1)])
 						out.append([at(end * 3.3, 2.4, s), Vector3(0.1, 2.2, 0.08)])
 				return out)
 		"open":
@@ -257,7 +260,7 @@ func _wagon(kind: String, x: float, z: float, color := "red") -> void:
 				var out := []
 				for i in 7:
 					for s: float in [-1.31, 1.31]:
-						out.append([at((i / 6.0 - 0.5) * 9.88, 1.65, s), Vector3(0.12, 1.14, 0.07)])
+						out.append([at((i / 6.0 - 0.5) * 9.86, 1.65, s), Vector3(0.12, 1.14, 0.07)])
 				return out)
 		"tank":
 			_tank_on(here, color)
@@ -290,7 +293,7 @@ func _box(x: float, y: float, z: float, yaw_deg: float, color: String, open := f
 # ------------------------------------------------------------------ the bases
 
 func _base() -> void:
-	hall(-160, -144, -30, 30, 5.0,
+	hall(BASE[0], BASE[1], BASE[2], BASE[3], 5.0,
 			[door(-21, 3.0, 2.8), door(1, 3.4, 2.8), door(20, 3.0, 2.8)],
 			[door(-10, 3.0, 2.8), door(11, 3.0, 2.8)],
 			{"wall": "cement", "inner": "concrete", "floor": "slate", "roof": "steel", "trim": "orange"})
@@ -362,7 +365,7 @@ func _sorting() -> void:
 		rail_z(-96.06, 5.0, 16.8, y + 4.2, "safety", [[15.6, 2.4]])
 		rail_z(-107.06, -4.0, 5.0, y + 4.2, "safety")
 		rail_x(-3.94, -113.8, -107.0, y + 4.2, "safety"))
-	flight(Vector3(-89.8, y, 15.74), Vector3(-96.0, y + 4.2, 15.74), 2.1, "steel", "safety", [1])
+	flight(Vector3(-89.8, y, 15.74), Vector3(-96.0, y + 4.2, 15.74), 2.1, "steel", "safety", [-1])
 	# Offices under it, of sheet metal.
 	partition_x(5.6, -113.8, -98.0, y, y + 4.0, "orange", [door(-110.6), win(-107.0, 3.0, 2.3, 1.0), door(-100.2)])
 	partition_z(-98.0, 5.6, 16.8, y, y + 4.0, "orange", [win(9.6, 3.0, 2.3, 1.0), door(13.8)])
@@ -848,8 +851,8 @@ func _shed() -> void:
 		rail_z(-22.34, 84.4, 86.5, HIGH, "safety")
 		rail_x(104.84, -14.4, -12.2, HIGH, "safety")
 		rail_z(-12.26, 104.9, 107.0, HIGH, "safety"))
-	flight(Vector3(-12.0, y, 85.45), Vector3(-20.2, HIGH, 85.45), 2.1, "steel", "safety", [-1])
-	flight(Vector3(-22.6, y, 105.95), Vector3(-14.4, HIGH, 105.95), 2.1, "steel", "safety", [1, -1])
+	flight(Vector3(-12.0, y, 85.45), Vector3(-20.2, HIGH, 85.45), 2.1, "steel", "safety")
+	flight(Vector3(-22.6, y, 105.95), Vector3(-14.4, HIGH, 105.95), 2.1, "steel", "safety", [1])
 	for x in [-27.0, -9.6]:
 		post(x, y, 84.2, HIGH - y - 0.2, 0.24, "dark")
 	post(-1.1, y, 95.6, HIGH - y - 0.2, 0.24, "dark")
@@ -1162,7 +1165,7 @@ func _containers() -> void:
 	barrier(-44.4, 0, -34.4, 86, 3.4)
 	barrier(-66.0, 0, -36.4, 10, 3.4)
 	barrier(-65.6, 0, -82.0, 0, 3.4)
-	light_up(Vector3(-23.4, 12.2, -46.6), 28.0, 0.0, 3.4, Color(1.0, 0.86, 0.66), Vector3(0.5, 0.2, 0.5))
+	light_up(Vector3(-23.4, 12.16, -46.6), 28.0, 0.0, 3.4, Color(1.0, 0.86, 0.66), Vector3(0.5, 0.2, 0.5))
 	light_up(Vector3(-23.0, 13.6, -73.0), 28.0, 0.0, 3.4, Color(1.0, 0.86, 0.66), Vector3(0.5, 0.2, 0.5))
 	light_up(Vector3(-44.6, 11.0, -82.6), 26.0, 0.0, 3.2, Color(1.0, 0.86, 0.66), Vector3(0.5, 0.2, 0.5))
 
@@ -1222,7 +1225,7 @@ func _customs() -> void:
 	rack(-24.7, y, -113.6, 5.0, 90, 2.8, 0.9, "safety", 3)
 	pallet(-28.4, y, -114.0, 0, 1.3)
 	crates(-3.2, y, -119.2, 8, false)
-	flight(Vector3(-32.4, y, -109.4), Vector3(-32.4, HIGH, -117.2), 2.4, "steel", "steel", [1])
+	flight(Vector3(-32.4, y, -109.4), Vector3(-32.4, HIGH, -117.2), 2.4, "steel", "steel", [-1])
 
 	# Upstairs: offices round the open middle.
 	hollow(TIN, func() -> void:

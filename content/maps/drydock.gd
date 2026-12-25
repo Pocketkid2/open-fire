@@ -32,6 +32,8 @@ const TIDE := -0.9
 ## Half the length and half the width of the dock.
 const LONG := 76.0
 const WIDE := 23.0
+## The room a team starts in: x0, x1, z0, z1. It has a floor, so there is no ground there.
+const BASE := [-160.0, -144.0, -30.0, 30.0]
 ## Half the width of the ship.
 const BEAM := 11.0
 const PLATES := 5.2 ## the upper floor of the plate shop
@@ -136,6 +138,7 @@ func _ground() -> void:
 		[-128.0, -121.0, 92.0, 100.0, func(_x: float, z: float) -> float: return lerpf(0.0, BED, clampf((z - 92.0) / 8.0, 0.0, 1.0))],
 	]
 	var holes := [
+		BASE,
 		[-LONG - Terrain.LEAN, -LONG, -15.4, -11.6],
 		[-101.2, -98.8, -35.5, -29.5],
 	]
@@ -243,7 +246,7 @@ func _scaffold(x0: float, x1: float, y: float, z0: float, z1: float, levels: Arr
 # ------------------------------------------------------------------ the bases
 
 func _base() -> void:
-	hall(-160, -144, -30, 30, 5.0,
+	hall(BASE[0], BASE[1], BASE[2], BASE[3], 5.0,
 			[door(-22, 3.0, 2.8), door(0, 3.4, 2.8), door(21, 3.0, 2.8)],
 			[door(-11, 3.0, 2.8), door(10.5, 3.0, 2.8)],
 			{"wall": "pale", "inner": "cement", "floor": "slate", "roof": "navy", "trim": "orange"})

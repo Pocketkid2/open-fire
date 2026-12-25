@@ -454,7 +454,7 @@ func _village() -> void:
 	storey(-85, -72, 76, 88, y + 3.5, 2.9, "concrete", {
 		"w": [win(80, 1.8)], "e": [win(78.6, 1.8), win(85, 1.8)], "s": [win(-81.4, 2.2), win(-75.6, 2.2)], "n": [win(-76, 1.8)]}, 0.35)
 	lid(-85, -72, 76, 88, y + 6.4, "steel", 0.25, 0.25)
-	flight(Vector3(-77.6, y, 86.65), Vector3(-82.8, y + 3.5, 86.65), 1.9, "steel", "steel", [1])
+	flight(Vector3(-77.6, y, 86.675), Vector3(-82.8, y + 3.5, 86.675), 1.95, "steel", "steel", [-1])
 	rail_x(85.54, -82.8, -78.0, y + 3.5, "plank")
 	rail_z(-77.94, 85.5, 87.65, y + 3.5, "plank")
 	partition_x(81.6, -84.65, -72.35, y + 3.5, y + 6.4, "yellow", [door(-77.0)])

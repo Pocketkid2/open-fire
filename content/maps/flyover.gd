@@ -711,9 +711,9 @@ func _car_park() -> void:
 	parapet(x0, x1, z0, z1, IN, "concrete", {"w": [[48, 6.0]], "e": [[21, 3.6], [50, 5.0]], "s": [[-96, 7.0]], "n": [[-90, 6.0]]}, 1.0, 0.4)
 	parapet(x0, x1, z0, z1, PARK1, "concrete", {"e": [[20.5, 1.8]]}, 1.0, 0.4)
 	parapet(x0, x1, z0, z1, PARK2, "concrete", {"e": [[20.5, 1.8]], "s": [[-92.6, 2.4]]}, 1.0, 0.4)
-	incline(Vector3(-109, IN, 24), Vector3(-109, PARK1, 40), 5.2, "cement", "yellow", [1])
+	incline(Vector3(-109, IN, 24), Vector3(-109, PARK1, 40), 5.2, "cement", "yellow")
 	guard(up1, PARK1, "yellow", ["x0", "z1"])
-	incline(Vector3(-83, PARK1, 46), Vector3(-83, PARK2, 30), 5.2, "cement", "yellow", [1])
+	incline(Vector3(-83, PARK1, 46), Vector3(-83, PARK2, 30), 5.2, "cement", "yellow")
 	guard(up2, PARK2, "yellow", ["x1", "z0"])
 	for x: float in [-111.6, -104, -96, -88, -80.4]:
 		for z: float in [18.4, 24.0, 36.0, 48.0, 53.6]:
@@ -1132,7 +1132,7 @@ func _park() -> void:
 	# Paths, from corner to corner and round the pond.
 	for p: Array in [[-49, 81.5, 3.0, 26, 45], [-27, 103.5, 3.0, 30, 45], [-27, 82, 3.0, 26, -45], [-49, 105.5, 3.0, 24, -45], [-38, 100.6, 14, 3.0, 0], [-38, 86.4, 14, 3.0, 0], [-45.4, 93.4, 3.0, 12, 0], [-30.6, 93.4, 3.0, 12, 0]]:
 		marking(Vector3(p[0], y, p[1]), p[2], p[3], "gravel", p[4])
-	marking(Vector3(-38, y, 93.4), 9.0, 8.0, "water")
+	marking(Vector3(-38, y + 0.02, 93.4), 9.0, 8.0, "water")
 	for r: Array in [[-42.6, 90.0, 1.6, 0.9], [-42.8, 97.0, 2.2, 1.3], [-33.6, 97.6, 1.7, 1.0], [-33.2, 89.6, 2.4, 1.5], [-38.4, 98.0, 1.5, 0.85]]:
 		rock(r[0], y, r[1], r[2], r[3], r[0] * 9.0)
 	# Somebody on a plinth, in the middle of it.
@@ -1142,7 +1142,7 @@ func _park() -> void:
 		lathe(at(-38, y + 1.9, 93.4), [Vector2(0.42, 0.0), Vector2(0.3, 1.1), Vector2(0.44, 1.7), Vector2(0.2, 1.95)], 8, "olive")
 		lathe(at(-38, y + 3.85, 93.4), [Vector2(0.16, 0.0), Vector2(0.2, 0.2), Vector2(0.1, 0.42)], 8, "olive"))
 	# The playground: a tower with a slide, swings, a climbing frame.
-	marking(Vector3(-50, y, 94), 11, 12, "sand")
+	marking(Vector3(-50, y + 0.02, 94), 11, 12, "sand")
 	_playground(-50, y, 94)
 	# A cafe of glass.
 	slab(-33, -22, 74, 82, IN + 0.04, "tiles", 0.4)
@@ -1407,7 +1407,7 @@ func _flats() -> void:
 	storey(-36, -20, -90, -74, UP1, 2.8, "pale", {
 		"w": [win(-86, 1.8), win(-78, 1.8)], "e": [win(-76, 1.8)], "s": [win(-32, 2.0), win(-26, 2.0)], "n": [win(-32, 2.0), win(-25, 2.0)]}, 0.35)
 	gable(-36, -20, -90, -74, UP1 + 2.8, 3.0, true, "red", "pale")
-	flight(Vector3(-21.35, IN, -86.0), Vector3(-21.35, UP1, -80.4), 2.0, "steel", "plank", [1])
+	flight(Vector3(-21.35, IN, -86.0), Vector3(-21.35, UP1, -80.4), 2.0, "steel", "plank", [-1])
 	rail_z(-22.41, -86.1, -80.4, UP1, "plank")
 	rail_x(-86.06, -22.35, -20.35, UP1, "plank")
 	counter(-31.0, IN, -84.0, 5.0, 0, "timber", 1.1)

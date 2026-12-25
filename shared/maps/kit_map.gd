@@ -450,6 +450,7 @@ func shelves(x0: float, x1: float, y: float, z0: float, z1: float, high: float, 
 ## A slope needs one on every side where its foot can be reached from beside it,
 ## because the navmesh lets bots step on there and the player motor does not.
 func rail(bottom: Vector3, top: Vector3, color: String, above := RAIL_HIGH, below := 0.35, thick := RAIL_WIDE) -> void:
+	railings.append([bottom, top])
 	var parts := balustrade(bottom, top, thick, above, below)
 	ramp(parts[0][0], parts[0][1], thick, color, parts[0][2])
 	box(parts[1][0], parts[1][1], color)

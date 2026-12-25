@@ -556,7 +556,7 @@ func _catwalks() -> void:
 	for p: Vector2 in [Vector2(-57, -28), Vector2(-44, -28), Vector2(-26, -28), Vector2(-17, -16), Vector2(-17, -5)]:
 		hollow(TIN, func() -> void: fill(p.x - 0.1, p.x + 0.1, FLOOR, y - 0.18, p.y - 0.1, p.y + 0.1, "steel"))
 	# The dispatcher's box over the south docks, and the stairs up to it.
-	flight(Vector3(-22.9, FLOOR, -30.12), Vector3(-16.4, y, -30.12), 1.9, "steel", "yellow", [-1])
+	flight(Vector3(-22.9, FLOOR, -30.12), Vector3(-16.4, y, -30.12), 1.9, "steel", "yellow")
 	hollow(PARTITION, func() -> void: fill(-16.4, 0, y - 0.18, y, -35.6, -29, "steel"))
 	rail_z(-16.34, -35.6, -31.1, y, "yellow")
 	rail_x(-35.54, -16.28, -9, y, "yellow")
@@ -734,7 +734,7 @@ func _tunnel() -> void:
 		fill(-9.4, -1.9, BED, -0.06, near - way * 0.3, near, "concrete")
 		fill(-9.4, 0, BED, -0.06, far, far + way * 0.3, "concrete")
 		var z := near + way * 1.2
-		flight(Vector3(-2.6, BED, z), Vector3(-9.2, 0, z), 2.4, "steel", "steel", [])
+		flight(Vector3(-2.6, BED, z), Vector3(-9.2, 0, z), 2.42, "steel", "steel", [])
 		guard([-9.2, -3.7, minf(near, far), maxf(near, far)], 0.0, "yellow", ["x0"])
 		once(func() -> void: fill(-0.35, 0.35, BED, VAULT - 0.05, far - way * 0.6, far, "concrete"))
 		for off in [12.0, 30.0]:

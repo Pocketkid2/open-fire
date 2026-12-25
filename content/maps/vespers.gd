@@ -243,7 +243,7 @@ func crates(x: float, y: float, z: float, yaw := 0.0, tall := true) -> void:
 			continue
 		var here := at(c[0].x, c[0].y, c[0].z, c[3])
 		parts.append([here * at(0, c[2] * 0.5, 0), Vector3(c[1], c[2], c[1]), c[4], BOARD])
-		parts.append([here * at(0, c[2] - 0.05, 0), Vector3(c[1] + 0.03, 0.1, c[1] + 0.03), "timber", LOOKS])
+		parts.append([here * at(0, c[2] - 0.04, 0), Vector3(c[1] + 0.03, 0.1, c[1] + 0.03), "timber", LOOKS])
 	_piece(at(x, y, z, yaw), parts)
 
 
@@ -605,7 +605,7 @@ func _gatehouse() -> void:
 		# Towers at the corners to the road, for looks and for cover.
 		lathe(at(x0 - 0.2, 0, s * 4.6), [Vector2(1.7, -0.6), Vector2(1.5, WALL + 4.6)], 8, "concrete")
 	slab(x0, x1, -9, 9, WALL, "concrete", 0.3, [[-116.9, -109.9, 6.0, 8.2]])
-	flight(Vector3(-109.9, 0.0, 7.2), Vector3(-116.9, WALL, 7.2), 2.0, "steel", "steel", [1])
+	flight(Vector3(-109.9, 0.0, 7.2), Vector3(-116.9, WALL, 7.2), 2.0, "steel", "steel", [-1])
 	rail_x(5.94, -116.9, -109.9, WALL, "plank")
 	rail_z(-109.84, 5.9, 8.2, WALL, "plank")
 	storey(x0, x1, -9, 9, WALL, 3.4, "concrete", {
@@ -1085,8 +1085,8 @@ func _cathedral() -> void:
 	# The floor of the galleries, with room for the stairs up.
 	slab(-16.5, -8.6, 7.0, NORTH - 1.0, GALLERY, "cement", 0.4, [[-16.5, -14.38, 44.4, 52.2]])
 	slab(-16.5, -8.6, -45.25, -7.0, GALLERY, "cement", 0.4, [[-16.5, -14.38, -43.6, -35.8]])
-	flight(Vector3(-15.5, FLOOR, 44.4), Vector3(-15.5, GALLERY, 52.2), 2.0, "dark", "dark", [-1])
-	flight(Vector3(-15.5, FLOOR, -35.8), Vector3(-15.5, GALLERY, -43.6), 2.0, "dark", "dark", [1])
+	flight(Vector3(-15.5, FLOOR, 44.4), Vector3(-15.5, GALLERY, 52.2), 2.0, "dark", "dark", [1])
+	flight(Vector3(-15.5, FLOOR, -35.8), Vector3(-15.5, GALLERY, -43.6), 2.0, "dark", "dark", [-1])
 	for h: Array in [[44.4, 52.2, 44.36], [-43.6, -35.8, -35.76]]:
 		_rail(Vector3(-14.33, GALLERY, h[0]), Vector3(-14.33, GALLERY, h[1]))
 		_rail(Vector3(-16.5, GALLERY, h[2]), Vector3(-14.3, GALLERY, h[2]))
@@ -1238,7 +1238,7 @@ func _apse() -> void:
 	# The columns between it and the altar, and the wall with windows they carry.
 	for p: Vector2 in [Vector2(-8.0, -41.4), Vector2(-3.4, -46.0)]:
 		column(p.x, p.y, FLOOR, EAVES + 0.3, 1.1, "pale")
-	for top: float in [GALLERY, EAVES + 0.3]:
+	for top: float in [GALLERY - 0.01, EAVES + 0.3]: # the floor up there goes over them
 		fill(-8.6, -7.4, top - 0.8, top, -41.4, APSE, "pale")
 		block(at(-5.7, top - 0.4, -43.7, 45), Vector3(6.5, 0.8, 1.2), "pale")
 		once(func() -> void: fill(-3.4, 3.4, top - 0.8, top, -46.6, -45.4, "pale"))
@@ -1433,7 +1433,7 @@ func _crossing() -> void:
 	once(func() -> void:
 		for s: float in [-1.0, 1.0]:
 			fill(-8.4, 8.4, VAULT + 0.3, BELFRY, minf(s * 9.2, s * 8.4), maxf(s * 9.2, s * 8.4), "concrete")
-		slab(-8.4, 8.4, -8.4, 8.4, BELFRY, "copper", 0.4, [[-6.72, -5.5, -8.4, -7.1], [5.5, 6.72, -8.4, -7.1], [-1.4, 1.4, -1.4, 1.4]]))
+		slab(-8.4, 8.4, -8.4, 8.4, BELFRY, "copper", 0.4, [[-6.74, -5.5, -8.4, -7.1], [5.5, 6.74, -8.4, -7.1], [-1.4, 1.4, -1.4, 1.4]]))
 	ladder(Vector3(-6.74, WALK, -7.8), BELFRY, Vector3.RIGHT, "dark", 0.05)
 	# The room for the bells, open to the four winds.
 	once(func() -> void:

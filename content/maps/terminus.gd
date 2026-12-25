@@ -499,8 +499,8 @@ func _concourse() -> void:
 	# The end of it, with the stairs down to each platform.
 	rail_z(-43.94, -WIDE, WIDE, CONCOURSE, "steel", [[0, 4.4], [17.7, 2.6], [-17.7, 2.6]])
 	flight(Vector3(-50, PLATFORM, 0), Vector3(-44, CONCOURSE, 0), 4.0, "steel", "steel")
-	flight(Vector3(-50, PLATFORM, 17.7), Vector3(-44, CONCOURSE, 17.7), 2.6, "steel", "steel", [1])
-	flight(Vector3(-50, PLATFORM, -17.7), Vector3(-44, CONCOURSE, -17.7), 2.6, "steel", "steel", [-1])
+	flight(Vector3(-50, PLATFORM, 17.7), Vector3(-44, CONCOURSE, 17.7), 2.62, "steel", "steel", [1])
+	flight(Vector3(-50, PLATFORM, -17.7), Vector3(-44, CONCOURSE, -17.7), 2.62, "steel", "steel", [-1])
 	# Two moving stairs that have stopped, up to the hall.
 	for s: float in [-1.0, 1.0]:
 		flight(Vector3(-33.4, CONCOURSE, 2.35 * s), Vector3(-40, 0, 2.35 * s), 2.4, "dark", "steel")
@@ -1601,10 +1601,10 @@ func _car_park() -> void:
 	wall_x(83.2, -124.2, -111.8, 0, 3.1, "concrete", [door(-115.0, 2.0)], 0.3)
 	wall_x(83.2, -137.7, -124.9, DECKS[1], DECKS[1] + 3.1, "concrete", [door(-133.0, 2.0)], 0.3)
 	# The slopes from deck to deck.
-	incline(Vector3(-129.4, 0, 68.95), Vector3(-112, DECKS[1], 68.95), 5.3, "cement", "yellow", [-1], 0.3)
+	incline(Vector3(-129.4, 0, 68.95), Vector3(-112, DECKS[1], 68.95), 5.3, "cement", "yellow", [1, -1], 0.3)
 	rail_z(-126.06, 66.3, 71.6, DECKS[1], "yellow")
 	rail_x(71.66, -126.0, -112.0, DECKS[1], "yellow")
-	incline(Vector3(-107.6, DECKS[1], 97.05), Vector3(-125, DECKS[2], 97.05), 5.3, "cement", "yellow", [-1], 0.3)
+	incline(Vector3(-107.6, DECKS[1], 97.05), Vector3(-125, DECKS[2], 97.05), 5.3, "cement", "yellow", [1, -1], 0.3)
 	rail_z(-110.94, 94.4, 99.7, DECKS[2], "yellow")
 	rail_x(94.34, -125.0, -111.0, DECKS[2], "yellow")
 	# The stairs on the outside.
