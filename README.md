@@ -257,15 +257,12 @@ If somebody you blinded is killed by a team mate meanwhile, you get an assist.
 
 A server is the same download. It gets new versions by itself when nobody is on it.
 
-- **Windows**: double-click **Host a server**.
+- **Windows** and **Mac**: double-click **Host a server**, next to the game. On a Mac,
+  start the game once first, and allow this the same way.
 - **Linux**, also without a screen:
   ```sh
   curl -L https://github.com/Pocketkid2/open-fire/releases/latest/download/OpenFire-linux.tar.gz | tar xz
   OpenFire/host-a-server.sh --map=vespers --max-players=24
-  ```
-- **Mac**, in the Terminal:
-  ```sh
-  "/Applications/Open Fire.app/Contents/MacOS/Open Fire" --headless -- --server --bots=16
   ```
 
 Players join from the main menu with your address. Open or forward the UDP port.
@@ -279,7 +276,7 @@ who shoots like a program; watch them before you decide.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--port` | 27565 | UDP port |
-| `--bots` | 0 (16 in the scripts) | Bots fill the match up to this many players and make room as people join |
+| `--bots` | 32 | Bots fill the match up to this many players and make room as people join |
 | `--skill` | 0.5 | Bot difficulty, 0 to 1. Better bots also carry more kinds of gun |
 | `--damage` | 1.0 | Multiplies all damage, 0.5 to 2.0, for testing |
 | `--toughness` | | How hard things are to shoot through, as in `wood:0.2,metal:1`, for testing |

@@ -8,7 +8,7 @@ extends Node
 ##   --server                 run a dedicated server (use with --headless)
 ##     --help                 with --server: list the server's options and quit
 ##     --port=27565           UDP port
-##     --bots=10              bots top the match up to this many players
+##     --bots=32              bots top the match up to this many players
 ##     --skill=0.5            bot difficulty, 0 easy .. 1 hard
 ##     --damage=1.0           multiply all damage, 0.5 to 2, for testing
 ##     --toughness=wood:0.2   how hard things are to shoot through (see Surface)
@@ -63,6 +63,7 @@ const BACKDROP_MAP := MapDB.YARD
 ## What a dedicated server uses when an option is left out.
 const SERVER_MAX_PLAYERS := 16
 const SERVER_SKILL := 0.5
+const SERVER_BOTS := 32
 const SERVER_ROUND_TIME := 600
 
 var _client: GameClient
@@ -181,7 +182,7 @@ func _start_server() -> void:
 	var server := GameServer.new()
 	server.name = "Server"
 	server.port = CmdArgs.get_int("port", NetConfig.DEFAULT_PORT)
-	server.fill = clampi(CmdArgs.get_int("bots", 0), 0, NetConfig.MAX_PLAYERS)
+	server.fill = clampi(CmdArgs.get_int("bots", SERVER_BOTS), 0, NetConfig.MAX_PLAYERS)
 	server.max_players = clampi(CmdArgs.get_int("max-players", SERVER_MAX_PLAYERS), 1, NetConfig.MAX_PLAYERS)
 	server.per_address = maxi(CmdArgs.get_int("per-address", server.per_address), 1)
 	server.door = Door.new("user://")
@@ -245,8 +246,8 @@ static func server_help() -> String:
 		row.call("", "", "Never %s unless you ask for it. One of:" % " or ".join(MapDB.BY_NAME_ONLY)),
 		"\n".join(maps),
 		row.call("--mode=NAME", "any", "The first mode: %s. Voted on as well" % ", ".join(GameMode.NAMES)),
-		row.call("--bots=N", "0", "Bots fill the match up to N players and leave as people"),
-		row.call("", "", "join, 0 to %d. tools/server.sh uses 10 unless you set it" % most),
+		row.call("--bots=N", str(SERVER_BOTS), "Bots fill the match up to N players and leave as people"),
+		row.call("", "", "join, 0 to %d" % most),
 		row.call("--skill=X", str(SERVER_SKILL), "Bot difficulty, 0 (easy) to 1 (hard)"),
 		row.call("--max-players=N", str(SERVER_MAX_PLAYERS), "Most people let in, 1 to %d" % most),
 		row.call("--score-limit=N", str(GameMode.LIMITS[0]), "A deathmatch ends when a team has this many eliminations"),

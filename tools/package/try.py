@@ -77,6 +77,10 @@ def unpack():
 
 
 GAME = unpack()
+HOST = {
+    "mac": [str(work / "Host a server.command")],
+    "windows": [str(GAME), "--headless", "--", "--server"],  # the .bat waits for a key at the end
+}.get(SYSTEM, [str(work / "OpenFire" / "host-a-server.sh")])
 
 
 def run(*options, wait=60, where=env):
@@ -157,8 +161,7 @@ try:
     check("CLIENT_STATS" in said, "and plays a match against bots", said)
 
     # A server, with nothing new yet.
-    server = subprocess.Popen([str(GAME), "--headless", "--", "--server", "--port=%d" % PORT, "--bots=4", "--map=yard",
-                               "--password=swordfish"],
+    server = subprocess.Popen([*HOST, "--port=%d" % PORT, "--bots=4", "--map=yard", "--password=swordfish"],
                               env=env, stdout=open(work / "server.txt", "wb"), stderr=subprocess.STDOUT)
     servers.append(server)
     check(until(lambda: not port_free()), "a server starts")

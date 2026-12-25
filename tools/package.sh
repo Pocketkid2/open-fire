@@ -66,6 +66,7 @@ made "$OUT/linux-arm64/OpenFire/OpenFire"
 rm -f "$OUT"/OpenFire-*
 run --export-release macOS "$OUT/OpenFire-mac.zip"
 made "$OUT/OpenFire-mac.zip"
+(cd tools/package && zip -q -9 "$OUT/OpenFire-mac.zip" "Host a server.command")
 cp "tools/package/Host a server.bat" "$OUT/windows/OpenFire/"
 (cd "$OUT/windows/OpenFire" && zip -q -9 ../../OpenFire-windows.zip *)
 for system in linux linux-arm64; do

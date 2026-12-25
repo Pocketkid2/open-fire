@@ -314,8 +314,8 @@ func _hibernate() -> bool:
 	return true
 
 
-## The match goes on where it stopped.
-func _wake() -> void:
+## The match goes on where it stopped, or the server ends.
+func _wake(leaving := false) -> void:
 	if not hibernating:
 		return
 	hibernating = false
@@ -324,11 +324,12 @@ func _wake() -> void:
 	_tick_zero = Time.get_ticks_usec() - tick * 1000000 / TICK_RATE
 	_stats_time = Time.get_ticks_msec()
 	_stats_bytes = transport.bytes_out
-	print("Somebody is connecting. The match goes on.")
+	if not leaving:
+		print("Somebody is connecting. The match goes on.")
 
 
 func _exit_tree() -> void:
-	_wake()
+	_wake(true)
 
 
 # ------------------------------------------------------------------ players
