@@ -22,8 +22,8 @@ const KEEP := 60
 const SHOT_KEEP := 90
 ## Metres at which feet are heard, running and walking. Standing still, crouching
 ## and lying down make no noise.
-const RUN_HEARD := 50.0
-const WALK_HEARD := 30.0
+const RUN_HEARD := 60.0
+const WALK_HEARD := 40.0
 ## How fast somebody can be away from where they were, in m/s, and how far at most
 ## that is worth looking from.
 const PACE := 7.0

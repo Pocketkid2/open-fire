@@ -25,8 +25,8 @@ const FAR := 15.0
 const CLOSE := deg_to_rad(5.0)
 const FAR_LEAST := 40
 const FAR_SHARE := 0.75
-const HEADS_LEAST := 25
-const HEADS_SHARE := 0.6
+const HEADS_LEAST := 30
+const HEADS_SHARE := 0.7
 ## A flick is a turn by this much within so many ticks before the shot.
 const TURN := deg_to_rad(25.0)
 const TURN_TICKS := 6

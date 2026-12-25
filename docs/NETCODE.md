@@ -42,10 +42,18 @@ the top is and at what speed it is entered and left. That plan is part of
 time left (`PlayerMotor._vault_plan`), so a client that is corrected halfway
 over a wall carries on from the same place as the server.
 
-Random spread comes from an integer hash of the player, the command number and
-the pellet (`DetRng`), so the client draws the same tracer the server fires.
-Single bullets land anywhere in the cone with equal chance. Shells with several
-pellets favour the middle, because an even spread of ten leaves it bare.
+Recoil is part of that state too. A command says where the hand points the gun, and
+the simulation puts the kick on top (`PlayerState.aim`), so a client cannot leave it
+out. It is a spring worked out in fixed steps, and the camera asks the same spring
+where it is between two ticks (`recoil_in`).
+
+Where in its cone a bullet goes is the one thing the two do not agree on. The server
+draws it with a random number it tells nobody, or a client could work out beforehand
+which way to aim so that it hits all the same. So your own tracers are a guess, and
+differ from the real bullet by as much as the spread. On the Range, where the panel
+shows each hole, both use the same hash of the player and the shot (`DetRng`). Single
+bullets land anywhere in the cone with equal chance. Shells with several pellets
+favour the middle, because an even spread of ten leaves it bare.
 
 ## Client: prediction and reconciliation
 
@@ -69,6 +77,10 @@ Other players are buffered and drawn 5 ticks behind the newest snapshot,
 interpolating between the two snapshots either side of that time
 (`ClientPlayer.sample`). The delay rides out late or lost snapshots without
 visible stutter.
+
+An enemy can be missing from a snapshot, see "Whom a client is told about". They are
+drawn up to that moment and then taken away. When they are back, they are drawn from
+where they must have come from, by the speed they have.
 
 ## Server: inputs
 
@@ -143,6 +155,28 @@ perfectly and fires; every shot should land):
 
 (`tools/test.sh` on an Apple M4, 15 seconds per row. Ping here includes the
 simulated lag both ways plus tick and snapshot timing.)
+
+### Whom a client is told about
+
+A changed client can draw all it is sent, so an enemy who can be neither seen nor heard
+is left out of the snapshot altogether (`server/sight.gd`). Ten times a second the server
+looks for each enemy from the player's eye, and from a dozen spots that eye could be at by
+the time the answer has got there: further along its way, a few steps to any side, higher
+up. The longer the ping, the further those are. It is a ray to a random part of the enemy
+from each. Whoever is found is sent for another second. Also sent are enemies who fired
+within the last second and a half, whose feet can be heard (60 m running, 40 m walking),
+who are marked, and whoever killed the player, whose view they see. Nobody's health is
+sent but that killer's.
+
+It is better to tell too much than too late, so if the looking takes more than 800 rays
+a tick, players wait longer for their turn and it looks from further away, and whoever
+has waited half a second is told everything.
+
+In matches of 32 bots on four large maps, with 60 ms ping, 55 to 80% of the enemies were
+kept back at any time. An enemy with more than a sliver in view was missing for 0.2 to
+0.6% of the time they were in view, nearly always for less than 70 ms and beyond 100 m.
+It cost 1 ms a tick for 8 people and 2 ms for 32, on an Apple M4. That what a ray
+cannot reach is not in the picture either was checked with 30,000 pictures on all maps.
 
 ### Melee and grenades
 
@@ -271,10 +305,14 @@ Nobody reconnects.
 
 Only the 17-byte command: move axes, view angles, buttons, the tick the
 player was looking at, and that only as far as it can be true. Position, speed, fire
-rate, ammo, spread and damage are all computed by the server.
+rate, ammo, recoil, spread and damage are all computed by the server.
 
-Known gap: recoil is added to the view angles on the client, so a modified
-client can leave it out. Moving recoil into the shared simulation is planned.
+What it cannot rule out is a program that moves the mouse. That leaves traces, though,
+which the server collects (`server/aim_record.gd`): hitting with nearly every shot from
+over 15 m, hitting hardly anything but heads, turning onto people in an instant and
+hitting at once, and undoing the kick of the gun to the hair, tick by tick. The limits
+are well above what the best bots do. Admins are told (`S_AIM`), and can look through that
+player's eyes with everybody's place marked. Nobody is thrown out by a program.
 
 ## Who gets in, and who is thrown out
 
@@ -283,7 +321,7 @@ connections as there can be players, and one internet address gets 8 of them
 (`--per-address`), so connections that never say a word do not keep anybody out.
 Nothing more is read from a peer that has been turned away.
 
-An admin can kick and ban (`server/door.gd`). The server makes up a word at its first
+An admin can watch, kick and ban (`server/door.gd`). The server makes up a word at its first
 start and keeps it in `admin.txt`, in the folder with the settings. It is never sent:
 the welcome carries 16 random bytes, and the client answers with their HMAC, the word
 being the key. A client on the same computer reads the file, so whoever plays where
@@ -301,7 +339,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.55.0-3fa91c07`: the project version followed by a fingerprint of every
+`0.56.0-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu, and the
@@ -329,12 +367,12 @@ Every packet starts with a type byte (`shared/net/protocol.gd`).
   count, then that many 17-byte commands.
 - **Snapshot** (server to client, unreliable, 30/s): tick, last command
   processed, round phase, scores, time left, 2 bytes for each point or the hill,
-  your own full state (155 bytes), then 30 bytes for each other player.
+  your own full state (171 bytes), then 31 bytes for each other player you are told of.
 - **Events** (reliable): shots, hits, hurt, deaths (with the ammunition left
   behind), ammunition taken, grenades thrown, sticking
   and going off, being blinded, points awarded,
   windows breaking, who is spotted, loadouts, joins, leaves, team changes, scores, round
-  changes.
+  changes; for admins, how people shoot.
 - **Goodbye** (client to server, three copies): sent by whoever leaves on
   purpose. Someone whose connection goes without it has dropped out, and the
   server's console says so, with how long it had heard nothing. Both ends give
@@ -344,9 +382,9 @@ The time of day is never sent as it goes by. A client is told when it joins, and
 again with each round, at what hour the clock started, and works the rest out
 from the tick (`shared/day_clock.gd`).
 
-Snapshots are sent whole. With 8 players a client receives about 10 KB/s;
-with 32 it is about 29 KB/s. Delta compression against the last acknowledged
-snapshot and sending only players near you are the next steps here.
+Snapshots are sent whole. With 8 players a client receives about 8 KB/s;
+with 32 it is 20 to 32 KB/s, depending on how many enemies are about. Delta compression
+against the last acknowledged snapshot is the next step here.
 
 ENet has a congestion throttle of its own that discards a share of unreliable
 packets whenever its round-trip measurements look unsteady. Those are only

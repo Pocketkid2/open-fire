@@ -3799,7 +3799,7 @@ func _test_sight() -> void:
 	b.state.vel = Vector3(8, 0, 0)
 	b.state.sprinting = true
 	check(wait.call(Sight.EVERY), "running they are heard")
-	b.state.pos.z = -40.0
+	b.state.pos.z = -50.0
 	check(not wait.call(after), "though not from everywhere")
 	b.state.pos.z = -10.0
 	b.state.vel = Vector3(2, 0, 0)
