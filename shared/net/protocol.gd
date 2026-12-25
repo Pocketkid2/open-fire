@@ -4,7 +4,7 @@ extends RefCounted
 ## are little-endian. See docs/NETCODE.md for the reasoning behind the layout.
 
 # --- client to server
-const C_HELLO := 1 ## u16 protocol, string build id (BuildInfo.id), string name (up to here the same in every version), loadout, u8 team (ANY_TEAM = no preference), string id of this copy of the game (Settings.player_id)
+const C_HELLO := 1 ## u16 protocol, string build id (BuildInfo.id), string name (up to here the same in every version), loadout, u8 team (ANY_TEAM = no preference), string id of this copy of the game (Settings.player_id), and after S_PASSWORD: Door.answer(), 32 bytes
 const C_INPUT := 2 ## u32 newest seq, u8 count, then `count` commands, newest first
 const C_PING := 3 ## u32 client msec
 const C_LOADOUT := 4 ## loadout, used from the next spawn
@@ -44,6 +44,8 @@ const S_STUCK := 41 ## u16 grenade, u8 pid it stuck to (255 = it falls off), v3 
 const S_DAZZLED := 42 ## to whoever a flash blinded: u8 for how long, in fiftieths of a second
 const S_AIM := 44 ## to admins: how people shoot. u8 n, n x (u8 pid, u32 shots, u8 how many in a hundred of the last ones hit, u8 and of those in the head, u8 AimRecord signs)
 const S_ADMIN := 43 ## the answer to C_ADMIN: u8 whether you are an admin, string what to say about it, u8 n, n x (string key, string name, string day) of the bans, newest first
+
+const S_PASSWORD := 45 ## the answer to C_HELLO if the server has a password: 16 bytes to say hello again with, u8 1 if what came with the last one was wrong
 
 const LEFT := 0
 const KICKED := 1

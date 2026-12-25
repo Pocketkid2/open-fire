@@ -23,6 +23,8 @@ signal closed(reason: String)
 
 ## The version of the server, once it has turned us away for having another.
 var server_build := ""
+## Set if we are turned away for not knowing the server's password.
+var wants_password := false
 
 const DT := NetConfig.TICK_DT
 const TICK_RATE := NetConfig.TICK_RATE
@@ -67,6 +69,8 @@ const LOSS_SNAPSHOTS := 150
 var address := "127.0.0.1"
 var port := NetConfig.DEFAULT_PORT
 var player_name := "Player"
+## What was typed in to be let in, "" for nothing.
+var password := ""
 ## Weapons and attachments asked for: [primary, mods, sidearm, mods]. A weapon
 ## of 255 lets the server choose.
 var loadout := PackedInt32Array([255, 0, 255, 0, 255, 255])
@@ -125,6 +129,8 @@ var admin_note := ""
 var bans: Array[PackedStringArray] = []
 var _asked := PackedByteArray()
 var _word_tried := ""
+var _keys: Array[String] = [] # passwords that are left to try
+var _key := "" # the one we said hello with
 ## Enemies our side has spotted, by pid, with the time (in msec) at which the
 ## mark wears off, or 0 while somebody has them in view. And whether their side
 ## has spotted us.
@@ -306,6 +312,13 @@ func _note(what: String) -> void:
 
 
 func _on_connected() -> void:
+	for known: String in [password, str(Settings.passwords.get(_server_name(), "")), known_word()]:
+		if known != "" and not _keys.has(known):
+			_keys.append(known)
+	_say_hello()
+
+
+func _say_hello(proof := PackedByteArray()) -> void:
 	var w := Protocol.writer(Protocol.C_HELLO)
 	w.put_u16(NetConfig.PROTOCOL_VERSION)
 	w.put_utf8_string(BuildInfo.id())
@@ -313,8 +326,25 @@ func _on_connected() -> void:
 	Protocol.put_loadout(w, loadout)
 	w.put_u8(wish_team)
 	w.put_utf8_string(Settings.player_id)
+	w.put_data(proof)
 	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
 	transport.flush()
+
+
+## The server wants a password: say hello again with one we know. It is never sent
+## itself, only what proves that we have it.
+func _on_password(r: StreamPeerBuffer) -> void:
+	if in_game or _closed:
+		return
+	var to_answer: PackedByteArray = r.get_data(16)[1]
+	if r.get_u8() == 1 and Settings.passwords.get(_server_name(), "") == _key:
+		Settings.passwords.erase(_server_name())
+	if _keys.is_empty():
+		wants_password = true
+		_fail("This server needs a password." if password == "" else "That is not this server's password.")
+		return
+	_key = _keys.pop_front()
+	_say_hello(Door.answer(to_answer, _key))
 
 
 # ------------------------------------------------------------------ frame
@@ -820,6 +850,8 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 	match r.get_u8():
 		Protocol.S_WELCOME:
 			_on_welcome(r)
+		Protocol.S_PASSWORD:
+			_on_password(r)
 		Protocol.S_REJECT:
 			var why := r.get_utf8_string()
 			if r.get_available_bytes() > 4:
@@ -1053,6 +1085,9 @@ func _on_welcome(r: StreamPeerBuffer) -> void:
 	var word := known_word()
 	if word != "":
 		prove(word)
+	if _key != "" and _key != word and Settings.passwords.get(_server_name(), "") != _key:
+		Settings.passwords[_server_name()] = _key
+		Settings.save_settings()
 
 
 # ------------------------------------------------------------------ kicking and banning

@@ -19,10 +19,12 @@ extends Node
 ##     --score-limit=50 --point-limit=300 --hill-limit=200 --round-time=600
 ##     --no-day-cycle         every map stays at its own time of day
 ##     --per-address=8        most connections from one internet address
+##     --password=WORD        let in only those who know it
 ##     --stats                print a status line every 5 seconds
 ##     --quit-when-empty      shut down after the last human leaves
 ##     --no-hibernate         play on with nobody there (otherwise the match pauses)
 ##   --connect=host[:port]    join a server straight away
+##     --password=WORD        what it asks for, if it does
 ##   --quickplay              start a private server with bots and join it
 ##     --map=vespers --mode=hill
 ##                            (the menu's pickers otherwise)
@@ -88,6 +90,11 @@ func _ready() -> void:
 		if CmdArgs.has("help"):
 			print(server_help())
 			get_tree().quit()
+			return
+		if CmdArgs.has("password") and CmdArgs.get_string("password").strip_edges() == "":
+			# Better none than one that everybody can join, against somebody's wish.
+			printerr("Which password? Write it like this: --password=WORD. Without the option anybody can join.")
+			get_tree().quit(1)
 			return
 		_start_server()
 		return
@@ -178,6 +185,7 @@ func _start_server() -> void:
 	server.max_players = clampi(CmdArgs.get_int("max-players", SERVER_MAX_PLAYERS), 1, NetConfig.MAX_PLAYERS)
 	server.per_address = maxi(CmdArgs.get_int("per-address", server.per_address), 1)
 	server.door = Door.new("user://")
+	server.door.password = CmdArgs.get_string("password").strip_edges()
 	server.bot_skill = clampf(CmdArgs.get_float("skill", SERVER_SKILL), 0.0, 1.0)
 	server.damage_mult = clampf(CmdArgs.get_float("damage", 1.0), GameServer.DAMAGE_LEAST, GameServer.DAMAGE_MOST)
 	server.map_name = CmdArgs.get_string("map")
@@ -252,6 +260,8 @@ static func server_help() -> String:
 		"Network",
 		row.call("--port=N", str(NetConfig.DEFAULT_PORT), "UDP port. Open or forward it for players outside your network"),
 		row.call("--per-address=N", "8", "Most people let in from one internet address"),
+		row.call("--password=WORD", "none", "Let in only those who know it. The game asks for it once, and"),
+		row.call("", "", "not at all on this computer. Without it anybody can join"),
 		"",
 		"Kick and ban: on the Players page of the Esc menu. From this computer you can at",
 		"once. From another one, type the admin word there. It and the bans are in",
@@ -291,7 +301,8 @@ static func server_help() -> String:
 
 # ------------------------------------------------------------------ menu
 
-func _show_menu(message := "") -> void:
+## `asks` is the address of a server that wants a password.
+func _show_menu(message := "", asks := "") -> void:
 	_drop_client()
 	_stop_local_server()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -316,6 +327,8 @@ func _show_menu(message := "") -> void:
 		_menu.join_server.connect(_join)
 		_menu.quit_game.connect(_quit)
 	_menu.set_status(message)
+	if asks != "":
+		_menu.ask_password(asks)
 
 
 func _hide_menu() -> void:
@@ -354,17 +367,17 @@ func _quick_play(players: int, skill: float, damage: float) -> void:
 	_connect_to("127.0.0.1", port, "Starting a match…")
 
 
-func _join(address: String) -> void:
+func _join(address: String, password := "") -> void:
 	var host := address
 	var port := NetConfig.DEFAULT_PORT
 	var colon := address.rfind(":")
 	if colon > 0 and address.substr(colon + 1).is_valid_int():
 		host = address.substr(0, colon)
 		port = int(address.substr(colon + 1))
-	_connect_to(host, port, "Connecting to %s…" % address)
+	_connect_to(host, port, "Connecting to %s…" % address, password)
 
 
-func _connect_to(host: String, port: int, message: String) -> void:
+func _connect_to(host: String, port: int, message: String, password := "") -> void:
 	_drop_client()
 	if _menu:
 		_menu.set_status(message, true)
@@ -373,6 +386,7 @@ func _connect_to(host: String, port: int, message: String) -> void:
 	_client.name = "Client"
 	_client.address = host
 	_client.port = port
+	_client.password = (password if password.strip_edges() != "" else CmdArgs.get_string("password")).strip_edges()
 	_client.player_name = CmdArgs.get_string("name", Settings.player_name)
 	_client.use_autopilot = CmdArgs.has("autopilot")
 	_client.autopilot_mode = CmdArgs.get_string("autopilot")
@@ -451,7 +465,7 @@ func _on_client_gone(reason: String) -> void:
 			print("CLIENT_ERROR ", reason)
 			_quit(1)
 			return
-	_show_menu.call_deferred(reason)
+	_show_menu.call_deferred(reason, "%s:%d" % [_client.address, _client.port] if _client and _client.wants_password else "")
 
 
 ## Start again with version `build`, which the server we were joining has.

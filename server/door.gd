@@ -1,9 +1,9 @@
 class_name Door
 extends RefCounted
-## Who may come in, and who may throw others out: the bans, and the word that
-## makes a player an admin.
+## Who may come in, and who may throw others out: the bans, the word that makes a
+## player an admin, and a password, for a server that is not for everybody.
 ##
-## Both are files that can be read and changed by hand, beside the settings of
+## The first two are files that can be read and changed by hand, beside the settings of
 ## whoever runs the server. A player who runs the game on that same computer has
 ## the word already; anybody else types it in once. It is never sent: the player
 ## answers a number the server made up with a hash of the two (answer()).
@@ -15,6 +15,10 @@ const BANS_HEAD := "# One ban a line: internet address, id of the copy of the ga
 const LETTERS := "abcdefghjkmnpqrstuvwxyz23456789"
 ## Wrong words from one connection before it is closed.
 const TRIES := 5
+## Wrong passwords from one internet address before it has to wait, and for how many
+## seconds. A short password could be found by trying otherwise.
+const GUESSES := 10
+const WAIT := 60
 ## The most that are sent to an admin, newest first.
 const LISTED := 100
 
@@ -32,6 +36,9 @@ class Ban:
 
 var bans: Array[Ban] = []
 var word := ""
+## What one has to know to be let in, "" for nothing: then anybody may join.
+var password := ""
+var _guesses := {} # where from -> [how many wrong ones, since when in msec]
 
 var _folder := ""
 var _read_at := -1
@@ -83,6 +90,31 @@ static func answer(asked: PackedByteArray, the_word: String) -> PackedByteArray:
 
 func proves(asked: PackedByteArray, given: PackedByteArray) -> bool:
 	return Crypto.new().constant_time_compare(answer(asked, word), given)
+
+
+## Whether `given`, the answer to `asked`, opens the door. An admin need not know
+## the password as well, so on the server's own computer nobody has to type it.
+func opens(asked: PackedByteArray, given: PackedByteArray) -> bool:
+	return password == "" or proves(asked, given) or Crypto.new().constant_time_compare(answer(asked, password), given)
+
+
+## Somebody at `address` gave a wrong password. Behind a tunnel everybody seems to be
+## on this computer, and one of them must not lock the others out.
+func guessed(address: String) -> void:
+	var from := place(address)
+	if from == "":
+		return
+	for other: String in _guesses.keys():
+		if Time.get_ticks_msec() - int(_guesses[other][1]) > WAIT * 1000:
+			_guesses.erase(other)
+	if not _guesses.has(from):
+		_guesses[from] = [0, Time.get_ticks_msec()]
+	_guesses[from][0] += 1
+
+
+func must_wait(address: String) -> bool:
+	var so_far: Array = _guesses.get(place(address), [0, 0])
+	return so_far[0] >= GUESSES and Time.get_ticks_msec() - int(so_far[1]) <= WAIT * 1000
 
 
 ## An internet address as bans go by it. The far half of an IPv6 address

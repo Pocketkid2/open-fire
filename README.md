@@ -9,7 +9,7 @@ Open Fire is an original game: its maps, weapons, characters and interface
 are its own, and its recorded sounds come from freely licensed libraries
 (`CREDITS.md`). The art is built in code from simple shapes.
 
-Status: **0.56, first playable.** Three modes on ten maps, with 25 guns
+Status: **0.57, first playable.** Three modes on ten maps, with 25 guns
 and their attachments, six melee weapons, eight kinds of grenade, bots, ledges and
 windows to vault, walls to shoot through, and glass that breaks.
 
@@ -285,6 +285,7 @@ who shoots like a program; watch them before you decide.
 | `--toughness` | | How hard things are to shoot through, as in `wood:0.2,metal:1`, for testing |
 | `--max-players` | 16 | Up to 32 |
 | `--per-address` | 8 | Most players from one internet address |
+| `--password` | none | As in `--password=swordfish`: only those who know it get in. The game asks for it once and remembers it. Without this anybody can join |
 | `--map`, `--mode` | any | The first map and mode; players vote on the next |
 | `--score-limit`, `--point-limit`, `--hill-limit` | 50, 300, 200 | The team score that wins a round of each mode |
 | `--round-time` | 600 | Seconds |

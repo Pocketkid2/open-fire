@@ -82,6 +82,7 @@ func _run() -> void:
 	_test_door()
 	_test_aim_record()
 	_test_kick_and_ban()
+	_test_password()
 	await _test_players_page()
 	_test_spotting()
 	_test_pointing()
@@ -3566,7 +3567,7 @@ func _test_hibernation() -> void:
 
 
 ## Somebody joining `srv` as `peer`, the way their first message would have it.
-func greet(srv: GameServer, peer: int, named := "Guest", id := "") -> ServerPlayer:
+func greet(srv: GameServer, peer: int, named := "Guest", id := "", proof := PackedByteArray()) -> ServerPlayer:
 	var w := Protocol.writer(Protocol.C_HELLO)
 	w.put_u16(NetConfig.PROTOCOL_VERSION)
 	w.put_utf8_string(BuildInfo.id())
@@ -3574,6 +3575,7 @@ func greet(srv: GameServer, peer: int, named := "Guest", id := "") -> ServerPlay
 	Protocol.put_loadout(w, make_state(Vector3.ZERO).loadout())
 	w.put_u8(Protocol.ANY_TEAM)
 	w.put_utf8_string(id)
+	w.put_data(proof)
 	srv._on_packet(peer, w.data_array)
 	return srv.players.get(srv._peer_pid.get(peer, -1))
 
@@ -3739,6 +3741,18 @@ func _test_door() -> void:
 	f.close()
 	other._read_at = -1
 	check(other.is_banned("198.51.100.9", "") and other.is_banned("", id) and other.bans[1].name == "Some Body", "the file can be written by hand")
+	check(door.opens(asked, PackedByteArray()), "without a password the door is open")
+	door.password = "swordfish"
+	check(door.opens(asked, Door.answer(asked, "swordfish")) and door.opens(asked, Door.answer(asked, door.word)), "with one it opens to who knows it, or the admin word")
+	check(not door.opens(asked, PackedByteArray()) and not door.opens(asked, Door.answer(asked, "Swordfish")) and not door.opens(PackedByteArray([9]), Door.answer(asked, "swordfish")), "and to nobody else")
+	for i in Door.GUESSES:
+		if i == Door.GUESSES - 1:
+			check(not door.must_wait("203.0.113.7"), "one may be wrong a few times")
+		door.guessed("203.0.113.7")
+		door.guessed("127.0.0.1")
+	check(door.must_wait("203.0.113.7") and not door.must_wait("203.0.113.8") and not door.must_wait("127.0.0.1"), "then that address has to wait, and no other, nor all those behind a tunnel")
+	door._guesses["203.0.113.7"][1] -= Door.WAIT * 1000 + 1
+	check(not door.must_wait("203.0.113.7"), "for a minute")
 	for left in [Door.BANS, Door.WORD]:
 		DirAccess.remove_absolute(folder.path_join(left))
 	DirAccess.remove_absolute(folder)
@@ -4023,6 +4037,46 @@ func _test_kick_and_ban() -> void:
 	srv._clear_the_door()
 	check(not srv._waiting.has(950) and srv._waiting.size() == 4, "and is gone if they do not")
 	srv.free()
+
+
+## A server may have a password. One that has none asks nobody for anything.
+func _test_password() -> void:
+	print("a server's password")
+	var srv := GameServer.new()
+	srv.port = 27935
+	srv.map_name = "yard"
+	srv.fill = 4
+	root.add_child(srv)
+	srv.set_physics_process(false)
+	var id := "0123456789abcdef0123456789abcdef"
+	var says := func(peer: int, word: String) -> ServerPlayer:
+		return greet(srv, peer, "Guest", id, Door.answer(srv._asked[peer][0], word))
+	check(greet(srv, 901) != null and srv._asked.is_empty(), "without one everybody is let in at once")
+	srv.door.password = "swordfish"
+	check(greet(srv, 902) == null and srv._asked.has(902) and not srv._refused.has(902), "with one they are asked for it")
+	check(srv.players.size() == 4, "and are not in the match before they have it")
+	var first: PackedByteArray = srv._asked[902][0]
+	check(first.size() == 16 and says.call(902, "sardine") == null and srv._asked[902][0] != first, "a wrong one is not enough, and the next answer has to be another")
+	check(greet(srv, 902, "Guest", id, Door.answer(first, "swordfish")) == null, "nor is the right one for what was asked before")
+	var guest: ServerPlayer = says.call(902, "swordfish")
+	check(guest != null and guest.id == id and not guest.admin and srv._asked.is_empty(), "the right one is, and makes nobody an admin")
+	greet(srv, 903)
+	check(says.call(903, srv.door.word) != null, "the admin word does as well")
+	check(greet(srv, 904, "Guest", id, Door.answer(first, "swordfish")) == null, "nobody gets in with an answer before the question")
+	for i in Door.TRIES:
+		if srv._asked.has(904):
+			says.call(904, "guess %d" % i)
+	check(srv._refused.has(904) and says_nothing(srv, 904), "after %d wrong ones that connection is over" % Door.TRIES)
+	greet(srv, 905)
+	srv._on_peer_disconnected(905)
+	check(srv._asked.size() == 1 and srv._asked.has(904), "who gives up is forgotten")
+	srv.door.ban("Guest", "", id)
+	check(greet(srv, 906, "Guest", id) == null and srv._refused.has(906), "a ban holds with a password too")
+	srv.free()
+
+
+func says_nothing(srv: GameServer, peer: int) -> bool:
+	return greet(srv, peer) == null and not srv._peer_pid.has(peer)
 
 
 ## The page of the menu for it.
@@ -5441,6 +5495,14 @@ func _test_options_tabs() -> void:
 				await process_frame
 			var column: float = menu._scroll.get_child(0).get_combined_minimum_size().y
 			check(column > 400.0 and column <= menu._scroll.size.y, "the column with Play and Quit fits as well (%.0f of %.0f)" % [column, menu._scroll.size.y])
+			check(not menu._password.visible, "nobody is asked for a password")
+			menu.ask_password("example.org:27570")
+			for i in 3:
+				await process_frame
+			column = menu._scroll.get_child(0).get_combined_minimum_size().y
+			check(menu._password.visible and menu._address.text == "example.org:27570" and column <= menu._scroll.size.y, "until a server wants one, and it still fits (%.0f of %.0f)" % [column, menu._scroll.size.y])
+			menu._address.text_changed.emit("")
+			check(not menu._password.visible and menu._password.text == "", "with another address the field is gone")
 		else:
 			var hud := Hud.new()
 			view.add_child(hud)

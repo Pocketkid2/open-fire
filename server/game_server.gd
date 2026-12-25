@@ -142,6 +142,7 @@ var _peer_pid: Dictionary = {} # ENet peer -> pid
 ## be, or to be gone. Those turned away are not listened to any more.
 var _waiting: Dictionary = {}
 var _refused: Dictionary = {}
+var _asked: Dictionary = {} ## those asked for the password -> [what has to be answered, how often]
 ## When the clock on the wall and the ticks last agreed, in microseconds.
 var _tick_zero := 0
 var _shots: Array = []
@@ -222,7 +223,7 @@ func _ready() -> void:
 	_started = true
 	print("Open Fire server %s: %s on %s, UDP port %d, %d Hz, bots fill to %d, navmesh %d polygons" % [
 		BuildInfo.id(), GameMode.title(mode), map.display_name, port, TICK_RATE, fill, map.nav_polygon_count()])
-	print("Only clients running build %s can join." % BuildInfo.id())
+	print("Only clients running build %s can join%s." % [BuildInfo.id(), "" if door.password == "" else ", and only with the password"])
 	if damage_mult != 1.0:
 		print("Damage is multiplied by %.2f." % damage_mult)
 	_balance_bots()
@@ -1515,6 +1516,7 @@ func _clear_the_door() -> void:
 func _forget(peer: int) -> void:
 	_waiting.erase(peer)
 	_refused.erase(peer)
+	_asked.erase(peer)
 
 
 ## They said goodbye.
@@ -1570,6 +1572,8 @@ func _on_hello(peer: int, r: StreamPeerBuffer) -> void:
 		total_refused += 1
 		Console.say("%s is banned and was turned away" % pname, Console.YELLOW)
 		_reject(peer, "You are banned from this server.")
+		return
+	if not _knows_password(peer, pname, r.get_data(32)[1] if r.get_available_bytes() >= 32 else PackedByteArray()):
 		return
 	if _human_count() >= max_players:
 		_reject(peer, "Server is full.")
@@ -1627,6 +1631,32 @@ func _on_hello(peer: int, r: StreamPeerBuffer) -> void:
 	_votes_changed = true
 	spotting.changed = true
 	Console.say("%s joined team %s" % [me.name, NetConfig.TEAM_NAMES[me.team]], Console.GREEN)
+
+
+## Ask whoever says hello for the password, if there is one, until they have it.
+func _knows_password(peer: int, who: String, given: PackedByteArray) -> bool:
+	if door.password == "":
+		return true
+	var from := transport.address(peer)
+	var so_far: Array = _asked.get(peer, [PackedByteArray(), 0])
+	var wrong := false
+	if so_far[1] > 0 and not given.is_empty() and not door.must_wait(from):
+		if door.opens(so_far[0], given):
+			_asked.erase(peer)
+			return true
+		wrong = true
+		door.guessed(from)
+		Console.say("%s gave a wrong password" % who, Console.YELLOW)
+	if door.must_wait(from) or so_far[1] >= Door.TRIES:
+		total_refused += 1
+		_reject(peer, "Too many wrong passwords. Try again in a minute.")
+		return false
+	_asked[peer] = [Crypto.new().generate_random_bytes(16), so_far[1] + 1]
+	var w := Protocol.writer(Protocol.S_PASSWORD)
+	w.put_data(_asked[peer][0])
+	w.put_u8(1 if wrong else 0)
+	transport.send(peer, w.data_array, true)
+	return false
 
 
 func _unique_name(base: String) -> String:

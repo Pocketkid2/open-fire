@@ -79,9 +79,9 @@ def unpack():
 GAME = unpack()
 
 
-def run(*options, wait=60):
+def run(*options, wait=60, where=env):
     """Runs the game without a window to its end, and returns what it said."""
-    done = subprocess.run([str(GAME), "--headless", "--", *options], env=env, stdout=subprocess.PIPE,
+    done = subprocess.run([str(GAME), "--headless", "--", *options], env=where, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, timeout=wait)
     return done.stdout.decode(errors="replace")
 
@@ -142,8 +142,8 @@ def check(ok, what, more=""):
         print(more)
 
 
-def play(*options):
-    return run("--connect=127.0.0.1:%d" % PORT, "--autopilot", "--duration=10", *options)
+def play(*options, where=env):
+    return run("--connect=127.0.0.1:%d" % PORT, "--autopilot", "--duration=10", *options, where=where)
 
 
 print("%s: %s, and %s to update to" % (SYSTEM, OWN["id"], NEXT["id"]), flush=True)
@@ -157,12 +157,13 @@ try:
     check("CLIENT_STATS" in said, "and plays a match against bots", said)
 
     # A server, with nothing new yet.
-    server = subprocess.Popen([str(GAME), "--headless", "--", "--server", "--port=%d" % PORT, "--bots=4", "--map=yard"],
+    server = subprocess.Popen([str(GAME), "--headless", "--", "--server", "--port=%d" % PORT, "--bots=4", "--map=yard",
+                               "--password=swordfish"],
                               env=env, stdout=open(work / "server.txt", "wb"), stderr=subprocess.STDOUT)
     servers.append(server)
     check(until(lambda: not port_free()), "a server starts")
     said = play()
-    check("CLIENT_STATS" in said, "and people can join it", said)
+    check("CLIENT_STATS" in said, "and people on this computer can join it", said)
 
     release(NEXT, new_pack[:len(new_pack) // 2])
     server_updates = "/download/v%s/game.pck" % NEXT["id"]
@@ -181,6 +182,14 @@ try:
     said = play("--build=" + OWN["id"])
     check("Starting again with that" in said, "somebody with an older version is told so", said)
     check(until(lambda: "CLIENT_STATS" in said or logs().count("CLIENT_STATS") > before), "and joins with the one the server has", logs())
+
+    # Somebody else, who has only just got the game.
+    friend = dict(env, HOME=str(work / "friend"), APPDATA=str(work / "friend"), LOCALAPPDATA=str(work / "friend"))
+    (work / "friend").mkdir()
+    said = play(where=friend)
+    check("needs a password" in said, "the new version still asks for the password", said)
+    said = play("--password=swordfish", where=friend)
+    check("CLIENT_STATS" in said, "and lets in who knows it", said)
 
     said = version()
     check(said == NEXT["id"], "a start after that runs the new version (%s)" % said)

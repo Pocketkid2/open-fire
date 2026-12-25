@@ -3,7 +3,7 @@ extends Control
 ## Title screen: play against bots, join a server by address, and all the settings.
 
 signal quick_play(players: int, skill: float, damage: float)
-signal join_server(address: String)
+signal join_server(address: String, password: String)
 signal quit_game
 
 const OPTIONS_WIDTH := 800.0
@@ -15,6 +15,8 @@ var _status: Label
 var _scroll: ScrollContainer
 var _name: LineEdit
 var _address: LineEdit
+var _password: LineEdit
+var _about_address: Label
 var _buttons: Array[Button] = []
 
 
@@ -31,7 +33,7 @@ func _ready() -> void:
 
 	# On the left, a match to play.
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 7)
+	col.add_theme_constant_override("separation", 6)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -99,13 +101,25 @@ func _ready() -> void:
 	_buttons.append(UiKit.button("Play", _on_quick, 0.0))
 	col.add_child(_buttons[0])
 
-	_heading(col, "Join a server", "Its address, with :port if it is not on %d." % NetConfig.DEFAULT_PORT)
+	_about_address = _heading(col, "Join a server", "Its address, with :port if it is not on %d." % NetConfig.DEFAULT_PORT)
 	_address = LineEdit.new()
 	_address.text = Settings.last_address
 	_address.placeholder_text = "host or host:port"
 	_address.text_submitted.connect(func(_t: String) -> void: _on_join())
 	_buttons.append(UiKit.button("Join", _on_join, 0.0))
 	col.add_child(_pair(_address, _buttons[1]))
+	# Only there for a server that has asked for it.
+	_password = LineEdit.new()
+	_password.placeholder_text = "Password"
+	_password.secret = true
+	_password.visible = false
+	_password.text_submitted.connect(func(_t: String) -> void: _on_join())
+	_slim(_password)
+	col.add_child(_password)
+	_address.text_changed.connect(func(_t: String) -> void:
+		_password.visible = false
+		_password.clear()
+		_about_address.visible = true)
 
 	_status = UiKit.label("", 15, UiKit.ACCENT)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -137,13 +151,17 @@ func _panel(anchor: float, x: float, width: float) -> PanelContainer:
 	return panel
 
 
-func _heading(col: VBoxContainer, title: String, about := "") -> void:
+## Returns the line below it, if there is one.
+func _heading(col: VBoxContainer, title: String, about := "") -> Label:
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 4
 	col.add_child(gap)
 	col.add_child(UiKit.label(title, 18))
-	if about != "":
-		col.add_child(UiKit.note(about))
+	if about == "":
+		return null
+	var line := UiKit.note(about)
+	col.add_child(line)
+	return line
 
 
 ## Two controls side by side, the second one narrow.
@@ -182,6 +200,17 @@ func set_status(text: String, busy := false) -> void:
 	_scroll.scroll_vertical = int(_scroll.get_v_scroll_bar().max_value) if text != "" else 0
 
 
+## The server at `address` wants a password.
+func ask_password(address: String) -> void:
+	if _address.text.strip_edges() != address and _address.text.strip_edges() + ":%d" % NetConfig.DEFAULT_PORT != address:
+		_address.text = address
+	# In place of the line about addresses: there is no room for both.
+	_password.visible = true
+	_about_address.visible = false
+	_password.select_all()
+	_password.grab_focus()
+
+
 func _commit() -> void:
 	if Settings.player_name.is_empty():
 		Settings.player_name = "Player"
@@ -200,4 +229,4 @@ func _on_join() -> void:
 		return
 	Settings.last_address = a
 	_commit()
-	join_server.emit(a)
+	join_server.emit(a, _password.text)

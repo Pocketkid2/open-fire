@@ -321,6 +321,14 @@ connections as there can be players, and one internet address gets 8 of them
 (`--per-address`), so connections that never say a word do not keep anybody out.
 Nothing more is read from a peer that has been turned away.
 
+A server can have a password (`--password`); most have none. It answers the hello with
+16 random bytes (`S_PASSWORD`), and the client says hello again with their HMAC, the
+password being the key, so the password itself is never sent. The client tries what was
+typed in, then what it remembers for that server, then the admin word, which opens the
+door as well. After ten wrong ones an internet address has to wait a minute. Somebody
+who can listen in on the connection could still try words against what they heard, so
+take a long one if that matters.
+
 An admin can watch, kick and ban (`server/door.gd`). The server makes up a word at its first
 start and keeps it in `admin.txt`, in the folder with the settings. It is never sent:
 the welcome carries 16 random bytes, and the client answers with their HMAC, the word
@@ -339,7 +347,7 @@ Prediction only works if the client and the server run the same rules, so a
 server admits only clients running exactly its own build. The first message a
 client sends carries the protocol number (`NetConfig.PROTOCOL_VERSION`, for
 the layout of the messages) and its build id (`BuildInfo.id()`), for example
-`0.56.1-3fa91c07`: the project version followed by a fingerprint of every
+`0.57.0-3fa91c07`: the project version followed by a fingerprint of every
 script, scene, shader, weapon, attachment and map file the game is made of.
 If either differs from the server's, the server answers with a message naming
 both builds and drops the connection; the client shows it on the menu, and the
@@ -359,10 +367,10 @@ from the project's releases under the build id, and joins (`shared/updates.gd`,
 
 Every packet starts with a type byte (`shared/net/protocol.gd`).
 
-- **Hello** (client to server, once): protocol number, build id, name, chosen
+- **Hello** (client to server, once, or until the password is right): protocol number, build id, name, chosen
   weapons, attachments and grenade (the attachments of one weapon are 32 bits, four for
   each of the five slots and the rest unused), the team they would like, the id of this
-  copy of the game.
+  copy of the game, 32 bytes to prove the password if it was asked for.
 - **Input** (client to server, unreliable, 60/s): newest command number, a
   count, then that many 17-byte commands.
 - **Snapshot** (server to client, unreliable, 30/s): tick, last command

@@ -9,6 +9,8 @@ static var player_name := "Player"
 static var player_id := ""
 ## The admin words typed in for servers: address and port -> word.
 static var admin_words := {}
+## The passwords that let us in, likewise.
+static var passwords := {}
 static var sensitivity := 1.0
 static var fov := 80.0
 static var volume := 0.8
@@ -57,6 +59,9 @@ static func load_settings() -> void:
 	var words: Variant = cfg.get_value("net", "admin_words", {})
 	if words is Dictionary:
 		admin_words = words
+	words = cfg.get_value("net", "passwords", {})
+	if words is Dictionary:
+		passwords = words
 	primary = cfg.get_value("player", "primary", primary)
 	sidearm = cfg.get_value("player", "sidearm", sidearm)
 	melee = str(cfg.get_value("player", "melee", melee))
@@ -104,6 +109,7 @@ static func save_settings() -> void:
 	cfg.set_value("player", "name", player_name)
 	cfg.set_value("player", "id", player_id)
 	cfg.set_value("net", "admin_words", admin_words)
+	cfg.set_value("net", "passwords", passwords)
 	cfg.set_value("player", "primary", primary)
 	cfg.set_value("player", "sidearm", sidearm)
 	cfg.set_value("player", "melee", melee)
