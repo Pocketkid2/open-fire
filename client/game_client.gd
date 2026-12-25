@@ -1412,6 +1412,7 @@ func _on_snapshot(r: StreamPeerBuffer) -> void:
 	_srv_fresh = true
 
 	var n := r.get_u8()
+	var there := {}
 	for i in n:
 		var pid := r.get_u8()
 		var flags := r.get_u16()
@@ -1430,9 +1431,13 @@ func _on_snapshot(r: StreamPeerBuffer) -> void:
 		var p := _player(pid)
 		if p.model == null and pid != my_pid:
 			_make_model(p)
-		p.health = health
+		p.health = health if health != Protocol.NOT_SAID else -1
 		p.weapon = weapon
 		p.push(tick, pos, Vector3(vx, vy, vz), yaw, pitch, flags, crouch, tilt, aim, spawn)
+		there[pid] = true
+	for p: ClientPlayer in players.values():
+		if not there.has(p.pid):
+			p.miss(tick)
 
 
 func _on_shot(r: StreamPeerBuffer) -> void:
@@ -1510,7 +1515,10 @@ func _on_death(r: StreamPeerBuffer) -> void:
 		# Thrown away from the blast, not from whoever threw the grenade.
 		from = _blast_pos + Vector3(0.0, -0.4, 0.0)
 	elif killer != null and killer_id != victim_id:
-		from = state.pos if killer_id == my_pid else killer.pos
+		if killer_id == my_pid:
+			from = state.pos
+		elif killer.has_data:
+			from = killer.pos
 	if victim_id != my_pid:
 		if victim.model != null and victim.model.visible and victim.model.posed():
 			# The body falls when the figure on screen catches up with the news.
@@ -1548,7 +1556,7 @@ func _on_death(r: StreamPeerBuffer) -> void:
 			var look := state.pos + Vector3(0.0, 0.0, -1.0)
 			if killer_id == my_pid:
 				look = state.pos
-			elif killer:
+			elif killer and killer.has_data:
 				look = killer.pos
 			view.on_death(look)
 

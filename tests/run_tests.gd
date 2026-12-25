@@ -78,6 +78,7 @@ func _run() -> void:
 	_test_teams()
 	_test_fair_play()
 	_test_recoil()
+	await _test_sight()
 	_test_door()
 	_test_kick_and_ban()
 	await _test_players_page()
@@ -3740,6 +3741,150 @@ func _test_door() -> void:
 	for left in [Door.BANS, Door.WORD]:
 		DirAccess.remove_absolute(folder.path_join(left))
 	DirAccess.remove_absolute(folder)
+
+
+## Whom each player is told about: not of enemies they can neither see nor hear,
+## and always in time of those they can.
+func _test_sight() -> void:
+	print("who is told of whom")
+	var srv := GameServer.new()
+	srv.port = 27935
+	srv.map_name = "yard"
+	srv.fill = 0
+	root.add_child(srv)
+	srv.set_physics_process(false)
+	srv._tick_zero = Time.get_ticks_usec() + 1000000000
+	# High above the yard, nothing but a floor and one wall, 30 m wide and 8 high.
+	const UP := 200.0
+	for box: Array in [[Vector3(0, UP - 0.5, 0), Vector3(200, 1, 200)], [Vector3(0, UP + 4, 0), Vector3(30, 8, 0.5)]]:
+		var body := StaticBody3D.new()
+		var shape := CollisionShape3D.new()
+		shape.shape = BoxShape3D.new()
+		shape.shape.size = box[1]
+		body.add_child(shape)
+		body.position = box[0]
+		srv.add_child(body)
+	await physics_frame
+	await physics_frame
+	var a := greet(srv, 901, "Ann")
+	var b := greet(srv, 902, "Bob")
+	var mate := greet(srv, 903, "Cat")
+	a.team = 0
+	mate.team = 0
+	b.team = 1
+	var put := func(p: ServerPlayer, x: float, z: float) -> void:
+		PlayerSim.spawn(p.state, Vector3(x, UP, z), 0.0, WeaponDB.primaries[0], WeaponDB.sidearms[0])
+		p.state.on_floor = true
+	# So many ticks of standing there. Whether Ann is told of Bob at the end.
+	var wait := func(ticks: int) -> bool:
+		for i in ticks:
+			srv.tick += 1
+			srv.sight.update()
+		return srv.sight.tells(a, b)
+	var after: int = Sight.KEEP + Sight.EVERY + 1
+	put.call(a, 0.0, 20.0)
+	put.call(b, 0.0, -20.0)
+	put.call(mate, 3.0, -20.0)
+	a.ping_ms = 60
+	check(not wait.call(after), "an enemy standing behind a wall is not sent")
+	check(srv.sight.tells(a, mate) and srv.sight.tells(b, a) == srv.sight.tells(a, b), "a team mate there is")
+	var blobs := {}
+	for p: ServerPlayer in srv.players.values():
+		blobs[p.pid] = srv._blob(p, false)
+	var without := srv._snapshot_for(a, blobs).size()
+	a.told[b.pid] = srv.tick
+	check(srv._snapshot_for(a, blobs).size() - without == blobs[b.pid].size(), "nothing about them is in the snapshot, not even that there is something")
+	wait.call(after)
+	b.state.vel = Vector3(8, 0, 0)
+	b.state.sprinting = true
+	check(wait.call(Sight.EVERY), "running they are heard")
+	b.state.pos.z = -40.0
+	check(not wait.call(after), "though not from everywhere")
+	b.state.pos.z = -10.0
+	b.state.vel = Vector3(2, 0, 0)
+	b.state.sprinting = false
+	b.state.crouched = true
+	check(not wait.call(after), "and not when they crouch")
+	put.call(b, 0.0, -20.0)
+	b.shot_tick = srv.tick
+	check(wait.call(Sight.EVERY), "whoever fires is sent")
+	wait.call(Sight.SHOT_KEEP + after)
+	check(not wait.call(1), "until that is over")
+	srv.spotting._until[b.pid] = srv.tick + 1000
+	check(wait.call(1), "whoever is marked is sent")
+	srv.spotting._until.clear()
+	put.call(b, 0.0, 5.0)
+	check(wait.call(Sight.EVERY), "an enemy in plain view is sent")
+	var smoke := Zone.left_by(WeaponDB.find("Smoke Grenade"), Vector3(0, UP + 0.2, 5), srv.probe, a.pid, 0)
+	smoke.age = 60
+	srv.probe.zones.append(smoke)
+	check(not wait.call(after), "but not in the middle of smoke")
+	srv.probe.zones.clear()
+
+	# Coming round the end of the wall at a run, unheard, they have to be known
+	# before they can be seen, and so must an enemy one comes round it upon.
+	var late := 0
+	for go in 40:
+		put.call(a, 0.0, 60.0)
+		put.call(b, 8.0, -20.0 if go % 2 == 0 else -4.0)
+		a.told.clear()
+		a.lines.clear()
+		wait.call(go % Sight.EVERY)
+		var mover: ServerPlayer = b if go % 4 < 2 else a
+		var told_at := 0
+		for t in 200:
+			mover.state.vel = Vector3(6, 0, 0)
+			mover.state.pos.x += 6.0 * DT
+			b.state.on_floor = false # makes no sound
+			if wait.call(1) and told_at == 0:
+				told_at = t + 1
+			var clear: bool = false
+			for up: float in [0.3, 1.0, 1.6]:
+				clear = clear or srv.probe.view_clear(a.state.eye_pos(), b.state.pos + Vector3(Hitbox.TORSO_R * 0.8, up, 0))
+			if clear:
+				# What is drawn now was sent this long ago.
+				var ago: int = NetConfig.INTERP_TICKS + 4 if mover == a else 0
+				late += int(told_at == 0 or told_at > t + 1 - ago)
+				break
+	check(late <= 2, "somebody coming round a corner is sent in time (%d of 40 times not)" % late)
+
+	put.call(a, 0.0, 20.0)
+	put.call(b, 0.0, -20.0)
+	wait.call(after)
+	a.looked = srv.tick - Sight.TOO_LONG - 1
+	check(wait.call(1), "with too much to do for looking, all are sent")
+	wait.call(after)
+	srv._kill(a, b, WeaponDB.primaries[0], false)
+	check(a.killer == b.pid and wait.call(1), "the dead are told who got them")
+	blobs[b.pid] = srv._blob(b, false)
+	blobs[mate.pid] = srv._blob(mate, false)
+	mate.told[b.pid] = srv.tick
+	check(srv._blob(b, true) != blobs[b.pid] and srv._snapshot_for(a, blobs).hex_encode().contains(srv._blob(b, true).hex_encode()) \
+			and srv._snapshot_for(mate, blobs).hex_encode().contains(blobs[b.pid].hex_encode()), "and how they are, which nobody else hears")
+	srv.free()
+
+	var p := ClientPlayer.new()
+	for t in [10, 13, 16]:
+		p.push(t, Vector3(t, 0, 0), Vector3(60, 0, 0), 0.0, 0.0, PlayerState.F_ALIVE, 0.0, 0.0, 0.0, 1)
+	p.miss(19)
+	p.miss(22)
+	p.sample(15.0)
+	check(p.alive and near(p.pos.x, 15.0, 0.001), "an enemy missing from a snapshot is still drawn up to then")
+	p.sample(19.0)
+	check(not p.alive and not p.has_data, "and not after")
+	p.push(40, Vector3(40, 0, 0), Vector3(60, 0, 0), 0.0, 0.0, PlayerState.F_ALIVE, 0.0, 0.0, 0.0, 1)
+	p.sample(37.0)
+	check(p.alive and near(p.pos.x, 37.0, 0.001), "coming back they are where they came from, not where they were")
+	p.miss(43)
+	p.push(43, Vector3(43, 0, 0), Vector3(60, 0, 0), 0.0, 0.0, PlayerState.F_ALIVE, 0.0, 0.0, 0.0, 1)
+	p.sample(43.0)
+	check(p.has_data, "one packet out of order does not take them away")
+	p.miss(46)
+	p.mark_dead()
+	p.sample(46.0)
+	check(p.has_data and not p.alive, "somebody killed as they go out of sight still falls")
+	p.sample(46.5)
+	check(not p.has_data, "and is gone after that")
 
 
 func _test_kick_and_ban() -> void:

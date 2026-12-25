@@ -135,6 +135,7 @@ var picks := PackedInt32Array()
 var rng := RandomNumberGenerator.new()
 var _dice := RandomNumberGenerator.new() ## where bullets go: for nothing else, so that nothing else gives it away
 var spotting := Spotting.new()
+var sight := Sight.new()
 
 var _peer_pid: Dictionary = {} # ENet peer -> pid
 ## Peers that are not in the match, or no longer: by when, in msec, they have to
@@ -183,6 +184,7 @@ func _ready() -> void:
 	rng.randomize()
 	_dice.randomize()
 	spotting.server = self
+	sight.server = self
 	if door == null:
 		door = Door.new()
 	WeaponDB.load_all()
@@ -270,6 +272,7 @@ func _physics_process(_delta: float) -> void:
 			else:
 				_choose_map()
 
+	sight.update()
 	if _votes_changed and tick % VOTES_INTERVAL == 0:
 		_send_votes()
 	if tick % NetConfig.SNAPSHOT_INTERVAL == 0:
@@ -404,6 +407,7 @@ func _sim(p: ServerPlayer, cmd: InputCmd) -> void:
 		_broadcast(PackedByteArray([Protocol.S_POINT, p.pid]), false, p.peer)
 	if not _shots.is_empty() and _shots[0].throw:
 		_throw(p, _shots[0])
+		p.shot_tick = tick
 		if WeaponDB.get_def(_shots[0].weapon).launches():
 			_alert_bots(p, false)
 	elif not _shots.is_empty():
@@ -423,6 +427,7 @@ func _sim(p: ServerPlayer, cmd: InputCmd) -> void:
 				projectiles.append(b)
 			Protocol.put_dir(w, ev.dir)
 		total_shots += 1
+		p.shot_tick = tick
 		_broadcast(w.data_array, false, p.peer)
 		_alert_bots(p, used.suppressed or used.is_melee())
 	if p.state.alive and not p.state.on_floor and not p.state.climbing and not map.panes.is_empty():
@@ -479,6 +484,8 @@ func _spawn(p: ServerPlayer) -> void:
 		sidearm_mods = WeaponDB.default_mods(sidearm)
 	p.spawn_asked = false
 	p.entered = true
+	p.killer = -1
+	sight.renew(p)
 	var spot := _pick_spawn(p.team)
 	PlayerSim.spawn(p.state, spot[0], spot[1], primary, sidearm, primary_mods, sidearm_mods, melee, nade)
 	p.swing = null
@@ -898,6 +905,8 @@ func _kill(victim: ServerPlayer, killer: ServerPlayer, weapon: int, headshot: bo
 	victim.state.health = 0
 	victim.deaths += 1
 	victim.respawn_tick = tick + RESPAWN_TICKS
+	victim.killer = killer.pid if killer != null and killer != victim else -1
+	victim.looked = tick - Sight.EVERY
 	var cause := 3
 	if killer != null:
 		var used := WeaponDB.get_def(weapon)
@@ -1326,6 +1335,7 @@ func _put_on_team(p: ServerPlayer, team: int) -> void:
 		p.state.alive = false
 		p.respawn_tick = tick + RESPAWN_TICKS
 	p.team = team
+	sight.renew(p)
 	p.hurt_by.clear()
 	for q: ServerPlayer in players.values():
 		q.hurt_by.erase(p.pid)
@@ -1402,6 +1412,9 @@ func _remove_player(p: ServerPlayer, how := Protocol.LEFT) -> void:
 	# Their number may be handed to the next player to join.
 	for q: ServerPlayer in players.values():
 		q.hurt_by.erase(p.pid)
+		if q.killer == p.pid:
+			q.killer = -1
+	sight.forget(p.pid)
 	var w := Protocol.writer(Protocol.S_LEAVE)
 	w.put_u8(p.pid)
 	w.put_u8(how)
@@ -1833,30 +1846,47 @@ func _send_snapshots() -> void:
 		return
 	var blobs := {}
 	for p: ServerPlayer in players.values():
-		var e := StreamPeerBuffer.new()
-		Protocol.put_entity(e, p.pid, p.state)
-		blobs[p.pid] = e.data_array
-	var time_left := maxi(0, (phase_end_tick - tick) / TICK_RATE)
+		blobs[p.pid] = _blob(p, false)
 	for p: ServerPlayer in players.values():
-		if p.is_bot:
+		if not p.is_bot:
+			transport.send(p.peer, _snapshot_for(p, blobs), false)
+
+
+func _blob(p: ServerPlayer, with_health: bool) -> PackedByteArray:
+	var w := StreamPeerBuffer.new()
+	Protocol.put_entity(w, p.pid, p.state, with_health)
+	return w.data_array
+
+
+## The match as `p` gets to see it. `blobs` has every player the way others see them.
+func _snapshot_for(p: ServerPlayer, blobs: Dictionary) -> PackedByteArray:
+	var w := Protocol.writer(Protocol.S_SNAPSHOT)
+	w.put_u32(tick)
+	w.put_32(p.last_seq)
+	w.put_u8(phase)
+	w.put_u16(scores[0])
+	w.put_u16(scores[1])
+	w.put_u16(maxi(0, (phase_end_tick - tick) / TICK_RATE))
+	w.put_u8(objectives.size())
+	for o in objectives:
+		o.write(w)
+	p.state.write(w)
+	var others := PackedByteArray()
+	var many := 0
+	for q: ServerPlayer in players.values():
+		if q == p:
 			continue
-		var w := Protocol.writer(Protocol.S_SNAPSHOT)
-		w.put_u32(tick)
-		w.put_32(p.last_seq)
-		w.put_u8(phase)
-		w.put_u16(scores[0])
-		w.put_u16(scores[1])
-		w.put_u16(time_left)
-		w.put_u8(objectives.size())
-		for o in objectives:
-			o.write(w)
-		p.state.write(w)
-		w.put_u8(players.size() - 1)
-		var data := w.data_array
-		for q: ServerPlayer in players.values():
-			if q != p:
-				data.append_array(blobs[q.pid])
-		transport.send(p.peer, data, false)
+		if q.team != p.team:
+			sight.total += 1
+		if not sight.tells(p, q):
+			sight.hidden += 1
+			continue
+		many += 1
+		others.append_array(_blob(q, true) if q.pid == p.killer else blobs[q.pid])
+	w.put_u8(many)
+	var data := w.data_array
+	data.append_array(others)
+	return data
 
 
 func _send_scores() -> void:
@@ -1882,10 +1912,14 @@ func _print_stats() -> void:
 		if p.state.alive:
 			alive += 1
 	var kbps := (transport.bytes_out - _stats_bytes) / secs / 1024.0
-	print("[t=%ds] players %d (%d human, %d alive)  score %d-%d  kills %d  shots %d  hits %d  deaths by gun %d, knife %d, grenade %d, fall %d  grenades thrown %d  ammo pickups %d  gun swaps %d  windows broken %d  spotted %d  team changes %d  points taken %d  refused %d  tick avg %d us, max %d us  out %.1f KB/s" % [
+	print("[t=%ds] players %d (%d human, %d alive)  score %d-%d  kills %d  shots %d  hits %d  deaths by gun %d, knife %d, grenade %d, fall %d  grenades thrown %d  ammo pickups %d  gun swaps %d  windows broken %d  spotted %d  team changes %d  points taken %d  refused %d  enemies kept back %d%% (%d lines a tick)  tick avg %d us, max %d us  out %.1f KB/s" % [
 		tick / TICK_RATE, players.size(), humans, alive, scores[0], scores[1], total_kills, total_shots, total_hits,
 		total_deaths_by[0], total_deaths_by[1], total_deaths_by[2], total_deaths_by[3], total_thrown, total_looted, total_swapped, total_panes, spotting.total, total_switches, total_taken, total_refused,
+		roundi(100.0 * sight.hidden / maxi(sight.total, 1)), sight.lines / maxi(_tick_count, 1),
 		_tick_usec_sum / maxi(_tick_count, 1), _tick_usec_max, kbps])
+	sight.total = 0
+	sight.hidden = 0
+	sight.lines = 0
 	_tick_usec_sum = 0
 	_tick_usec_max = 0
 	_tick_count = 0

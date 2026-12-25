@@ -55,6 +55,7 @@ var respawn_tick := 0
 ## themselves if they want that. Bots always do.
 var auto_spawn := false
 var spawn_asked := false
+var killer := -1 ## pid of whoever killed them last, for as long as they are dead
 var entered := false ## has been in the field since joining
 var next_switch_tick := 0 ## when they may change sides again
 var map_vote := -1 ## the map they want next, as a place in MapDB.ballot()
@@ -67,6 +68,12 @@ var last_damage_tick := -100000
 var lag := 0.0 ## how many ticks in the past they see everyone else
 var swing: MeleeSwing = null ## of a melee weapon, while it can still hit somebody
 var starved_ticks := 0
+## See Sight: enemy's pid -> until which tick this player is told of them, and ->
+## the line on which they were seen. When it was last looked for this player.
+var told := {}
+var lines := {}
+var looked := 0
+var shot_tick := -1000 ## when they last fired
 ## The point or hill of their team they are being paid for being in, for how
 ## many seconds so far, at how many the next payment is due, and for how long
 ## they have been out of it.

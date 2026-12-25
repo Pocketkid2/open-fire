@@ -72,6 +72,7 @@ const AWARD_DEFEND := 11 ## killed somebody near it from inside, or who was in i
 const MARK_HELD := 255
 
 const NO_PLAYER := 255
+const NOT_SAID := 255 ## the health of anybody but your killer
 const ANY_TEAM := 255
 const NO_VOTE := 255
 const VOTE_MAP := 0
@@ -148,7 +149,8 @@ const TILT_STEPS := 150.0
 
 
 ## One remote player as other clients see it: enough to draw and animate, no more.
-static func put_entity(w: StreamPeerBuffer, pid: int, st: PlayerState) -> void:
+## Their health is only for whom they have killed.
+static func put_entity(w: StreamPeerBuffer, pid: int, st: PlayerState, with_health := false) -> void:
 	w.put_u8(pid)
 	w.put_u16(st.flags())
 	put_v3(w, st.pos)
@@ -157,7 +159,7 @@ static func put_entity(w: StreamPeerBuffer, pid: int, st: PlayerState) -> void:
 	w.put_16(clampi(roundi(st.vel.z * 100.0), -32767, 32767))
 	w.put_u16(roundi(wrapf(st.yaw, 0.0, TAU) / TAU * 65535.0) & 0xFFFF)
 	w.put_8(clampi(roundi(st.pitch / (PI * 0.5) * 127.0), -127, 127))
-	w.put_u8(clampi(st.health, 0, 255))
+	w.put_u8(clampi(st.health, 0, 100) if with_health else NOT_SAID)
 	w.put_u8(st.weapon_id())
 	w.put_u8(roundi(st.crouch_t * CROUCH_STEPS))
 	w.put_8(roundi(st.lie_tilt * TILT_STEPS))

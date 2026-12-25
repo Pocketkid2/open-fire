@@ -577,7 +577,7 @@ func _show_killer(dead: bool) -> void:
 			+ (" · " + distance_text(client.killed_from) if client.killed_from > 0.0 else "") \
 			+ ("\n" + fitted if fitted != "" else "")
 	var health := killer.health if killer.alive else 0
-	_killer_health.text = "%d HP" % health if health > 0 else "down"
+	_killer_health.text = "" if health < 0 else ("%d HP" % health if health > 0 else "down")
 	_killer_health.add_theme_color_override("font_color", UiKit.DANGER if health <= 35 else UiKit.TEXT)
 
 

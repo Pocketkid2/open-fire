@@ -52,9 +52,12 @@ var _flags := PackedInt32Array()
 var _spawn := PackedByteArray()
 
 # Latest values, not interpolated.
-var health := 0
+var health := -1 ## -1 as long as the server does not say
 var weapon := 0
-var has_data := false
+var has_data := false ## there is somebody to show
+## The first snapshot in a row without them, or -1: the server only tells of enemies
+## who could be seen or heard.
+var gone := -1
 
 # Sampled for the current frame.
 var pos := Vector3.ZERO
@@ -78,6 +81,7 @@ var death_mark := -1
 func push(tick: int, p: Vector3, v: Vector3, p_yaw: float, p_pitch: float, p_flags: int, p_crouch: float, p_tilt: float, p_aim: float, p_spawn: int) -> void:
 	if not _tick.is_empty() and tick <= _tick[_tick.size() - 1]:
 		return
+	gone = -1
 	if _tick.size() >= MAX_SNAPS:
 		_tick.remove_at(0)
 		_pos.remove_at(0)
@@ -102,8 +106,34 @@ func push(tick: int, p: Vector3, v: Vector3, p_yaw: float, p_pitch: float, p_fla
 	has_data = true
 
 
+## The snapshot of `tick` does not have them.
+func miss(tick: int) -> void:
+	if gone < 0 and has_data:
+		gone = tick
+
+
+## Nothing is known of them any more: they are not lying there, they are out of sight.
+func _vanish() -> void:
+	gone = -1
+	has_data = false
+	alive = false
+	was_sliding = false
+	_tick.clear()
+	_pos.clear()
+	_vel.clear()
+	_yaw.clear()
+	_pitch.clear()
+	_crouch.clear()
+	_tilt.clear()
+	_aim.clear()
+	_flags.clear()
+	_spawn.clear()
+
+
 ## Work out where this player is at `render_tick` and fill the sampled fields.
 func sample(render_tick: float) -> void:
+	if gone >= 0 and render_tick >= gone and not (alive and spawn_count == death_mark):
+		_vanish() # but whoever has just been killed falls first
 	var n := _tick.size()
 	if n == 0:
 		return
@@ -116,10 +146,10 @@ func sample(render_tick: float) -> void:
 		i -= 1
 	if i == n - 1 or _tick[i] > render_tick:
 		_take(i)
-		if i == n - 1 and alive:
-			# Ran out of snapshots: coast on the last known velocity for a moment.
-			var ahead := clampf(render_tick - _tick[i], 0.0, MAX_EXTRAPOLATE_TICKS)
-			pos += vel * ahead * NetConfig.TICK_DT
+		if alive:
+			# Ran out of snapshots: coast on the last known velocity for a moment. Or
+			# they are only just in sight, and came from somewhere.
+			pos += vel * clampf(render_tick - _tick[i], -MAX_EXTRAPOLATE_TICKS, MAX_EXTRAPOLATE_TICKS) * NetConfig.TICK_DT
 	else:
 		var j := i + 1
 		if _spawn[i] != _spawn[j] or (_flags[i] & PlayerState.F_ALIVE) != (_flags[j] & PlayerState.F_ALIVE):
