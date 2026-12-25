@@ -42,6 +42,9 @@ var address := ""
 var id := "" ## of their copy of the game
 var admin := false
 var tries := 0 ## at the admin's word that were wrong
+var watching := -1 ## pid of whom an admin watches instead of playing
+var aim := AimRecord.new()
+var signs := 0 ## the AimRecord signs the admins know of
 var asked := PackedByteArray() ## what they have to answer with the word: see Door
 ## Loadout for the next spawn. -1 lets the server choose.
 var want_primary := -1

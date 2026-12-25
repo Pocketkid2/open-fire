@@ -95,6 +95,19 @@ func _watch(killer: ClientPlayer, delta: float) -> void:
 	camera.fov = lerpf(camera.fov, Settings.fov, minf(delta * 6.0, 1.0))
 
 
+## See what `p` sees, as an admin.
+func _look_through(p: ClientPlayer, delta: float) -> void:
+	_death_from = camera.global_transform # where the view goes on from when that ends
+	_watching = false
+	if not p.alive:
+		return
+	if p.model != null:
+		p.model.visible = false
+	camera.global_position = p.pos + Vector3(0.0, Hitbox.by_stance(p.crouch_t, PlayerMotor.EYE_STAND, PlayerMotor.EYE_CROUCH, PlayerMotor.EYE_PRONE), 0.0)
+	camera.rotation = Vector3(p.pitch, p.yaw, 0.0)
+	camera.fov = lerpf(camera.fov, fov_at(p.held_def(), p.aim_t), minf(delta * 16.0, 1.0))
+
+
 func on_spawn() -> void:
 	_watching = false
 	_bob_amount = 0.0
@@ -121,6 +134,9 @@ func update(delta: float, frac: float) -> void:
 		_death_t += delta
 		viewmodel.visible = false
 		viewmodel.stow()
+		if client.watched() != null:
+			_look_through(client.watched(), delta)
+			return
 		var killer: ClientPlayer = client.players.get(client.killer_pid)
 		if killer != null and killer.has_data:
 			_watch(killer, delta)

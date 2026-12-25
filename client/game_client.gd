@@ -120,6 +120,7 @@ var _objectives_known := false
 ## Whether we may kick and ban here, what the server last said about that, and
 ## whom it has banned: [key, name, day] of each.
 var admin := false
+var watching := -1 ## pid of whom we watch, as an admin, instead of playing
 var admin_note := ""
 var bans: Array[PackedStringArray] = []
 var _asked := PackedByteArray()
@@ -492,7 +493,7 @@ func waiting_to_spawn() -> bool:
 ## Whether we have watched our killer for as long as a respawn takes and still
 ## not asked for one. Between rounds the result is on, and then everyone goes in.
 func done_watching() -> bool:
-	return entered and not sent_back and waiting_to_spawn() and phase == Protocol.PHASE_PLAYING \
+	return entered and not sent_back and watching < 0 and waiting_to_spawn() and phase == Protocol.PHASE_PLAYING \
 			and dead_for() * TICK_RATE >= GameServer.RESPAWN_TICKS
 
 
@@ -571,7 +572,7 @@ func _physics_process(_delta: float) -> void:
 		_send_spawn()
 	if done_watching():
 		_send_back()
-	if view and not state.alive and (sent_back or not entered):
+	if view and not state.alive and watching < 0 and (sent_back or not entered):
 		_look_on()
 
 	_seq += 1
@@ -683,6 +684,7 @@ func _reconcile() -> void:
 func _on_spawned() -> void:
 	entered = true
 	sent_back = false
+	watching = -1
 	input.face(state.yaw, 0.0)
 	killed_by = ""
 	killer_pid = -1
@@ -836,6 +838,8 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 			_remove_player(gone)
 		Protocol.S_ADMIN:
 			_on_admin(r)
+		Protocol.S_AIM:
+			_on_aim(r)
 		Protocol.S_SHOT:
 			if in_game:
 				_on_shot(r)
@@ -1088,6 +1092,41 @@ func lift_ban(key: String) -> void:
 	w.put_u8(Protocol.ADMIN_LIFT)
 	w.put_utf8_string(key)
 	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
+
+
+## Leave the field and see what player `pid` sees, or stop that with -1.
+func watch(pid: int) -> void:
+	var was := watching
+	watching = pid if players.has(pid) and pid != my_pid else -1
+	var w := Protocol.writer(Protocol.C_ADMIN)
+	w.put_u8(Protocol.ADMIN_WATCH)
+	w.put_u8(watching if watching >= 0 else Protocol.NO_PLAYER)
+	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
+	if watching >= 0:
+		entered = true
+		spawn_asked = false
+		killed_by = ""
+		killer_pid = -1
+		if hud:
+			_set_paused(false)
+	elif was >= 0 and not state.alive:
+		_send_back()
+
+
+## Whose eyes we look through, or null.
+func watched() -> ClientPlayer:
+	return players.get(watching) if watching >= 0 and not state.alive else null
+
+
+func _on_aim(r: StreamPeerBuffer) -> void:
+	for i in r.get_u8():
+		var p: ClientPlayer = players.get(r.get_u8())
+		var now := PackedInt32Array([r.get_u32(), r.get_u8(), r.get_u8(), r.get_u8()])
+		if p == null:
+			continue
+		if hud and now[3] != 0 and (p.shooting.is_empty() or p.shooting[3] == 0) and p.pid != my_pid:
+			hud.note("%s may be cheating: see Players in the menu" % p.name, 6.0)
+		p.shooting = now
 
 
 func _on_admin(r: StreamPeerBuffer) -> void:
@@ -1380,6 +1419,10 @@ func _remove_player(pid: int) -> void:
 	if p.model:
 		p.model.queue_free()
 	players.erase(pid)
+	if pid == watching:
+		watching = -1
+		if not state.alive:
+			_send_back()
 
 
 func _on_snapshot(r: StreamPeerBuffer) -> void:
@@ -1421,7 +1464,7 @@ func _on_snapshot(r: StreamPeerBuffer) -> void:
 		var vy := r.get_16() / 100.0
 		var vz := r.get_16() / 100.0
 		var yaw := r.get_u16() / 65535.0 * TAU
-		var pitch := r.get_8() / 127.0 * PI * 0.5
+		var pitch := r.get_16() / 32767.0 * PI * 0.5
 		var health := r.get_u8()
 		var weapon := r.get_u8()
 		var crouch := r.get_u8() / Protocol.CROUCH_STEPS

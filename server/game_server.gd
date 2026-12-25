@@ -279,6 +279,7 @@ func _physics_process(_delta: float) -> void:
 		_send_snapshots()
 	if tick % TICK_RATE == 0:
 		_send_scores()
+		_tell_aim()
 	transport.flush()
 
 	var used := Time.get_ticks_usec() - t0
@@ -398,6 +399,8 @@ func _sim(p: ServerPlayer, cmd: InputCmd) -> void:
 		# How badly bots aim, and the kick with it, is up to BotBrain.
 		p.state.recoil = Vector2.ZERO
 		p.state.recoil_vel = Vector2.ZERO
+	elif p.state.alive:
+		p.aim.tick(Vector2(cmd.pitch, cmd.yaw), p.state.recoil)
 	if p.state.alive and not drops.is_empty():
 		if pressed & InputCmd.USE != 0:
 			_swap(p)
@@ -420,10 +423,14 @@ func _sim(p: ServerPlayer, cmd: InputCmd) -> void:
 		if used.is_melee():
 			p.swing = MeleeSwing.start(used, p.state.slot != PlayerState.SLOT_MELEE)
 		var felled: Array = []
+		var record: AimRecord.Shot = null
+		if not p.is_bot and not used.is_melee():
+			record = p.aim.shoot(_far_off(p, lag))
 		for ev: ShotEvent in _shots:
 			if not used.is_melee():
 				var b := Projectile.from_shot(ev, p.pid, p.team, lag)
 				b.felled = felled
+				b.record = record
 				projectiles.append(b)
 			Protocol.put_dir(w, ev.dir)
 		total_shots += 1
@@ -436,6 +443,21 @@ func _sim(p: ServerPlayer, cmd: InputCmd) -> void:
 			_shatter(pane, pane.nearest(p.state.pos + Vector3(0.0, 0.6, 0.0)), p.state.vel)
 	if p.state.alive and p.state.pos.y < MapBase.KILL_Y:
 		_kill(p, null, 0, false)
+
+
+## Whether `p` is looking close by an enemy who is some way off, going by where they
+## all were `lag` ticks ago.
+func _far_off(p: ServerPlayer, lag: float) -> bool:
+	var eye := p.state.eye_pos()
+	var ahead := DetRng.cone(p.state.yaw, p.state.pitch, 0.0, 0)
+	for q: ServerPlayer in players.values():
+		if q.team == p.team:
+			continue
+		q.history_at(tick - lag)
+		var to := q.hist_pos + Vector3(0.0, Hitbox.chest_y(q.hist_crouch), 0.0) - eye
+		if q.hist_alive and to.length() > AimRecord.FAR and ahead.angle_to(to) < AimRecord.CLOSE:
+			return true
+	return false
 
 
 func _alert_bots(shooter: ServerPlayer, quiet: bool) -> void:
@@ -456,7 +478,7 @@ func _upkeep() -> void:
 			if regen > 0 and st.health < PlayerState.MAX_HEALTH and tick - p.last_damage_tick > REGEN_DELAY_TICKS:
 				p.healed(regen, st.health)
 				st.health = mini(st.health + regen, PlayerState.MAX_HEALTH)
-		elif tick >= p.respawn_tick and (p.is_bot or p.auto_spawn or p.spawn_asked):
+		elif tick >= p.respawn_tick and (p.is_bot or p.spawn_asked or p.auto_spawn and p.watching < 0):
 			_spawn(p)
 	while not drops.is_empty() and drops[0].expired(tick):
 		drops.remove_at(0)
@@ -485,6 +507,8 @@ func _spawn(p: ServerPlayer) -> void:
 	p.spawn_asked = false
 	p.entered = true
 	p.killer = -1
+	p.watching = -1
+	p.aim.moved()
 	sight.renew(p)
 	var spot := _pick_spawn(p.team)
 	PlayerSim.spawn(p.state, spot[0], spot[1], primary, sidearm, primary_mods, sidearm_mods, melee, nade)
@@ -591,6 +615,8 @@ func _hit_next(b: Projectile) -> bool:
 			dmg *= def.head_mult
 		elif zone == Hitbox.ZONE_LEGS:
 			dmg *= def.legs_mult
+		if b.record != null:
+			b.record.landed(zone == Hitbox.ZONE_HEAD)
 		_damage(victim, players.get(b.owner), dmg, zone, b.weapon, Vector3.INF, b.distance + limit, b.felled)
 		if victim.is_bot and bot_mode != "":
 			# Target dummies stop every bullet, so tests count one hit a shot.
@@ -1047,7 +1073,7 @@ func _start_round() -> void:
 		p.kills = 0
 		p.deaths = 0
 		# Whoever is still in the menu they joined to stays there.
-		if p.is_bot or p.entered or p.auto_spawn or p.spawn_asked:
+		if p.is_bot or p.watching < 0 and (p.entered or p.auto_spawn or p.spawn_asked):
 			_spawn(p)
 	_send_round(Protocol.NO_PLAYER)
 	_send_scores()
@@ -1414,6 +1440,8 @@ func _remove_player(p: ServerPlayer, how := Protocol.LEFT) -> void:
 		q.hurt_by.erase(p.pid)
 		if q.killer == p.pid:
 			q.killer = -1
+		if q.watching == p.pid:
+			q.watching = -1
 	sight.forget(p.pid)
 	var w := Protocol.writer(Protocol.S_LEAVE)
 	w.put_u8(p.pid)
@@ -1744,6 +1772,40 @@ func _on_admin(p: ServerPlayer, r: StreamPeerBuffer) -> void:
 			if r.get_available_bytes() >= 4 and door.lift(r.get_utf8_string()):
 				Console.say("%s lifted a ban" % p.name, Console.YELLOW)
 				_tell_admins("They can come back.")
+		Protocol.ADMIN_WATCH:
+			if r.get_available_bytes() >= 1:
+				_watch(p, r.get_u8())
+
+
+## Take the admin `p` out of the field to look over somebody's shoulder.
+func _watch(p: ServerPlayer, pid: int) -> void:
+	p.watching = pid if players.has(pid) and pid != p.pid else -1
+	p.spawn_asked = false
+	if p.watching >= 0 and p.state.alive:
+		p.state.alive = false
+		p.respawn_tick = tick + RESPAWN_TICKS
+		p.hurt_by.clear()
+
+
+## Tell the admins how everybody shoots, and point out whoever they should watch.
+func _tell_aim() -> void:
+	var admins := players.values().filter(func(p: ServerPlayer) -> bool: return p.admin)
+	var w := Protocol.writer(Protocol.S_AIM)
+	w.put_u8(_human_count())
+	for p: ServerPlayer in players.values():
+		if p.is_bot:
+			continue
+		p.aim.sum_up()
+		if p.aim.signs & ~p.signs != 0:
+			p.signs |= p.aim.signs
+			Console.say("%s %s. Worth watching." % [p.name, AimRecord.words(p.signs)], Console.YELLOW)
+		w.put_u8(p.pid)
+		w.put_u32(p.aim.fired)
+		w.put_u8(roundi(p.aim.share_hit * 100.0))
+		w.put_u8(roundi(p.aim.share_head * 100.0))
+		w.put_u8(p.signs)
+	for p: ServerPlayer in admins:
+		transport.send(p.peer, w.data_array, false)
 
 
 func _on_word(p: ServerPlayer, r: StreamPeerBuffer) -> void:
@@ -1753,7 +1815,7 @@ func _on_word(p: ServerPlayer, r: StreamPeerBuffer) -> void:
 	if door.proves(p.asked, given):
 		p.admin = true
 		Console.say("%s is an admin" % p.name, Console.YELLOW)
-		_tell_admin(p, "You can kick and ban.")
+		_tell_admin(p, "You can watch, kick and ban.")
 		return
 	p.tries += 1
 	Console.say("%s gave a wrong admin word" % p.name, Console.YELLOW)

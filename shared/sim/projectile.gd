@@ -38,6 +38,7 @@ var passed := PackedInt32Array()
 ## Players killed so far by the shot it came from. The pellets of one shell
 ## share this list. Only the server keeps it.
 var felled: Array = []
+var record: RefCounted = null ## the server's AimRecord.Shot it belongs to
 
 ## Segment covered by the last advance().
 var seg_from := Vector3.ZERO

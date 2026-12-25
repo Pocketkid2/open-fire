@@ -47,7 +47,7 @@ var _stuck := {} ## pids of those with a grenade on them, which everybody sees
 
 ## Whether `p` is told about `q`.
 func tells(p: ServerPlayer, q: ServerPlayer) -> bool:
-	if q.team == p.team or server.spotting.has(q.pid) or (q.pid == p.killer and not p.state.alive):
+	if q.team == p.team or (p.watching >= 0 and not p.state.alive) or server.spotting.has(q.pid) or (q.pid == p.killer and not p.state.alive):
 		return true
 	return p.told.get(q.pid, -1) >= server.tick
 

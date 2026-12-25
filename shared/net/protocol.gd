@@ -12,7 +12,7 @@ const C_TEAM := 5 ## u8 team: asks to change sides
 const C_SPAWN := 7 ## u8 flags: SPAWN_AUTO, SPAWN_NOW
 const C_VOTE := 6 ## what they want next: u8 VOTE_MAP and a u8 place in MapDB.ballot(), or VOTE_MODE and a u8 GameMode (NO_VOTE takes the vote back)
 const C_LEAVE := 8 ## leaving on purpose; who goes without this has lost the connection
-const C_ADMIN := 9 ## u8 what (ADMIN_...), then ADMIN_PROVE: Door.answer(), 32 bytes. ADMIN_KICK, ADMIN_BAN: u8 pid, string name. ADMIN_LIFT: string Door.Ban.key()
+const C_ADMIN := 9 ## u8 what (ADMIN_...), then ADMIN_PROVE: Door.answer(), 32 bytes. ADMIN_KICK, ADMIN_BAN: u8 pid, string name. ADMIN_LIFT: string Door.Ban.key(). ADMIN_WATCH: u8 pid, NO_PLAYER for nobody any more
 
 # --- server to client
 const S_WELCOME := 16
@@ -42,6 +42,7 @@ const S_SPOTTED := 39 ## who is spotted right now: u8 whether you are, u8 n, n x
 const S_POINT := 40 ## u8 pid: they pressed the key to spot, so their arm goes up
 const S_STUCK := 41 ## u16 grenade, u8 pid it stuck to (255 = it falls off), v3 where on them, or where it falls from
 const S_DAZZLED := 42 ## to whoever a flash blinded: u8 for how long, in fiftieths of a second
+const S_AIM := 44 ## to admins: how people shoot. u8 n, n x (u8 pid, u32 shots, u8 how many in a hundred of the last ones hit, u8 and of those in the head, u8 AimRecord signs)
 const S_ADMIN := 43 ## the answer to C_ADMIN: u8 whether you are an admin, string what to say about it, u8 n, n x (string key, string name, string day) of the bans, newest first
 
 const LEFT := 0
@@ -52,6 +53,7 @@ const ADMIN_PROVE := 0
 const ADMIN_KICK := KICKED
 const ADMIN_BAN := BANNED
 const ADMIN_LIFT := 3
+const ADMIN_WATCH := 4
 
 ## Why points were given (S_AWARD).
 const AWARD_KILL := 0
@@ -158,7 +160,7 @@ static func put_entity(w: StreamPeerBuffer, pid: int, st: PlayerState, with_heal
 	w.put_16(clampi(roundi(st.vel.y * 100.0), -32767, 32767))
 	w.put_16(clampi(roundi(st.vel.z * 100.0), -32767, 32767))
 	w.put_u16(roundi(wrapf(st.yaw, 0.0, TAU) / TAU * 65535.0) & 0xFFFF)
-	w.put_8(clampi(roundi(st.pitch / (PI * 0.5) * 127.0), -127, 127))
+	w.put_16(clampi(roundi(st.pitch / (PI * 0.5) * 32767.0), -32767, 32767))
 	w.put_u8(clampi(st.health, 0, 100) if with_health else NOT_SAID)
 	w.put_u8(st.weapon_id())
 	w.put_u8(roundi(st.crouch_t * CROUCH_STEPS))

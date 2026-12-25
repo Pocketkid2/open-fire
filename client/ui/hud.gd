@@ -757,7 +757,11 @@ func update(delta: float) -> void:
 			_banner.text = "You play for %s now" % NetConfig.TEAM_NAMES[client.my_team]
 		elif client.sent_back or not client.entered:
 			_banner.text = client.map.display_name
-		if client.waiting_to_spawn():
+		var watched := client.watched()
+		if watched != null:
+			_banner.text = "Watching %s" % watched.name
+			_sub_banner.text = "Space to play  ·  Esc for the menu"
+		elif client.waiting_to_spawn():
 			_sub_banner.text = "Space to spawn%s  ·  Esc for the menu" % (" in %d" % ceili(wait) if wait > 0.0 else "")
 		else:
 			_sub_banner.text = "Respawning in %d" % ceili(wait) if wait > 0.0 else ("Respawning" if client.entered else "Spawning")
@@ -921,6 +925,9 @@ class Overlay:
 				draw_rect(Rect2(inset, 0, step, size.y), col)
 				draw_rect(Rect2(size.x - inset - step, 0, step, size.y), col)
 
+		if client.watched() != null:
+			draw_circle(c, 2.5, Color(0, 0, 0, 0.6), true, -1.0, true)
+			draw_circle(c, 1.5, Color.WHITE, true, -1.0, true)
 		if not st.alive:
 			return
 

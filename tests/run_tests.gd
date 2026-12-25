@@ -80,6 +80,7 @@ func _run() -> void:
 	_test_recoil()
 	await _test_sight()
 	_test_door()
+	_test_aim_record()
 	_test_kick_and_ban()
 	await _test_players_page()
 	_test_spotting()
@@ -3887,6 +3888,56 @@ func _test_sight() -> void:
 	check(not p.has_data, "and is gone after that")
 
 
+## What tells a program from a hand.
+func _test_aim_record() -> void:
+	print("how somebody shoots")
+	var id := WeaponDB.find("Kestrel Carbine")
+	# Ten bursts, with the hand doing something about the kick, or not.
+	var bursts := func(hand: Callable) -> AimRecord:
+		var rec := AimRecord.new()
+		var st := make_state(Vector3(-44, 0, 2))
+		st.wpn_a = id
+		var at := Vector2.ZERO
+		for i in 10 * 90:
+			st.ammo_a = 30
+			var c := InputCmd.new()
+			at = hand.call(st, at)
+			c.pitch = at.x
+			c.yaw = at.y
+			c.buttons = InputCmd.FIRE if i % 90 < 60 else 0
+			PlayerSim.step(st, c, _probe, DT, 1, [])
+			rec.tick(at, st.recoil)
+		rec.sum_up()
+		return rec
+	var rec: AimRecord = bursts.call(func(_st: PlayerState, at: Vector2) -> Vector2: return at)
+	check(rec.signs == 0 and rec._kicks >= AimRecord.KICKS_LEAST, "a hand that lets the gun climb gives no sign (%d kicks)" % rec._kicks)
+	rec = bursts.call(func(st: PlayerState, at: Vector2) -> Vector2: return at.lerp(-st.recoil, 0.12) + Vector2(randf_range(-0.0006, 0.0006), randf_range(-0.0006, 0.0006)))
+	check(rec.signs == 0, "nor one that pulls against it (%d of %d undone)" % [rec._undone, rec._kicks])
+	rec = bursts.call(func(st: PlayerState, _at: Vector2) -> Vector2: return -st.recoil_in(1.0)[0])
+	check(rec.signs == AimRecord.NO_KICK, "one that undoes it to the hair does (%d of %d)" % [rec._undone, rec._kicks])
+
+	# So many shots, of which this share hits, and this share of those the head.
+	var shoots := func(hits: float, heads: float, far: bool, turn: float) -> AimRecord:
+		var r := AimRecord.new()
+		for i in 100:
+			r.moved()
+			for t in AimRecord.TURN_TICKS + 1:
+				r.tick(Vector2(0.0, deg_to_rad(170.0 + turn * t / AimRecord.TURN_TICKS)), Vector2.ZERO)
+			var s := r.shoot(far)
+			if i < hits * 100.0:
+				s.landed(i < hits * heads * 100.0)
+				s.landed(false)
+		r.sum_up()
+		return r
+	rec = shoots.call(0.4, 0.3, true, 5.0)
+	check(rec.signs == 0 and near(rec.share_hit, 0.4, 0.001) and near(rec.share_head, 0.3, 0.001), "a good shot is no sign")
+	check(shoots.call(0.9, 0.3, false, 5.0).signs == 0, "nor is hitting whoever stands in front of one")
+	check(shoots.call(0.9, 0.3, true, 5.0).signs == AimRecord.SURE_SHOT, "hitting nearly always from afar is")
+	check(shoots.call(0.4, 0.9, true, 5.0).signs == AimRecord.ALL_HEADS, "hitting nearly only heads is")
+	check(shoots.call(0.4, 0.3, true, 40.0).signs == 0 and shoots.call(0.9, 0.3, false, 40.0).signs == AimRecord.FLICKS, "turning far in an instant is only with a hit at the end, also from one side of south to the other")
+	check(AimRecord.words(AimRecord.ALL_HEADS | AimRecord.NO_KICK) == "hits hardly anything but heads, holds the gun as if it had no kick", "and there are words for it")
+
+
 func _test_kick_and_ban() -> void:
 	print("kick and ban")
 	var srv := GameServer.new()
@@ -3935,6 +3986,31 @@ func _test_kick_and_ban() -> void:
 	check(srv.door.bans.size() == 1, "a player cannot lift a ban")
 	asks.call(901, Protocol.ADMIN_LIFT, [id])
 	check(srv.door.bans.is_empty() and greet(srv, 906, "Pest", id) != null, "an admin can")
+
+	# --- watching somebody
+	var angel: ServerPlayer = srv.players[srv._peer_pid[905]]
+	for p: ServerPlayer in [boss, angel]:
+		srv._on_packet(p.peer, PackedByteArray([Protocol.C_SPAWN, Protocol.SPAWN_AUTO | Protocol.SPAWN_NOW]))
+	for i in 200:
+		srv._physics_process(DT)
+	check(boss.state.alive and angel.state.alive, "both are in the field")
+	asks.call(905, Protocol.ADMIN_WATCH, [boss.pid])
+	check(angel.watching < 0 and angel.state.alive, "a player cannot watch anybody")
+	var deaths := boss.deaths
+	asks.call(901, Protocol.ADMIN_WATCH, [angel.pid])
+	for i in GameServer.RESPAWN_TICKS + 60:
+		srv._physics_process(DT)
+	check(boss.watching == angel.pid and not boss.state.alive and boss.deaths == deaths, "an admin leaves the field for it, for as long as it takes")
+	check(srv.players.values().all(func(q: ServerPlayer) -> bool: return srv.sight.tells(boss, q)), "and is told where everybody is")
+	srv._on_packet(901, PackedByteArray([Protocol.C_SPAWN, Protocol.SPAWN_AUTO | Protocol.SPAWN_NOW]))
+	srv._physics_process(DT)
+	check(boss.state.alive and boss.watching < 0, "until they want to play again")
+	check(srv.players.values().any(func(q: ServerPlayer) -> bool: return q.team != boss.team) and srv.players.values().all(func(q: ServerPlayer) -> bool:
+		return q.team == boss.team or not srv.sight.tells(boss, q) or boss.told.get(q.pid, -1) >= srv.tick), "and then like anybody else")
+	asks.call(901, Protocol.ADMIN_WATCH, [angel.pid])
+	srv._on_peer_disconnected(905)
+	check(boss.watching < 0, "or whom they watch is gone")
+
 	for i in Door.TRIES:
 		asks.call(906, Protocol.ADMIN_PROVE, [Door.answer(PackedByteArray([i]), "guess")])
 	check(not srv._peer_pid.has(906), "%d wrong words and one is out" % Door.TRIES)
@@ -3976,16 +4052,27 @@ func _test_players_page() -> void:
 	check(buttons.call().is_empty() and page._ask.visible, "a player gets no buttons, but can type the admin word")
 	var w := StreamPeerBuffer.new()
 	w.put_u8(1)
-	w.put_utf8_string("You can kick and ban.")
+	w.put_utf8_string("You can watch, kick and ban.")
 	w.put_u8(1)
 	for part in ["key", "Rude One", "2026-12-24"]:
 		w.put_utf8_string(part)
 	w.seek(0)
 	client._on_admin(w)
 	page.refresh_admin()
-	check(client.admin and buttons.call().size() == 6 and not page._ask.visible, "an admin has two for everybody else")
+	check(client.admin and buttons.call().size() == 9 and not page._ask.visible, "an admin has three for everybody else")
+	w = StreamPeerBuffer.new()
+	w.put_u8(1)
+	w.put_u8(2)
+	w.put_u32(345)
+	for v: int in [81, 66, AimRecord.ALL_HEADS]:
+		w.put_u8(v)
+	check(not page._odd.visible, "nobody stands out")
+	w.seek(0)
+	client._on_aim(w)
+	page.refresh()
+	check(page._shots[2].text == "81% / 66%" and page._odd.visible and page._odd.text.begins_with("Pest hits hardly anything but heads."), "how somebody shoots is there to see, and who stands out")
 	check(page._banned.visible and page._banned.find_children("*", "Button", true, false).size() == 1, "and one for everybody banned")
-	var ban: Button = buttons.call()[5]
+	var ban: Button = buttons.call()[8]
 	ban.pressed.emit()
 	check(ban.text == "Sure?", "the first press asks once more")
 	client.transport = NetTransport.new()
@@ -6092,7 +6179,7 @@ func _test_serialization() -> void:
 	check(back.mispredicted(st), "being wrong about it is put right")
 	w = StreamPeerBuffer.new()
 	Protocol.put_entity(w, 7, st)
-	check(w.data_array.size() == 30, "another player takes %d bytes" % w.data_array.size())
+	check(w.data_array.size() == 31, "another player takes %d bytes" % w.data_array.size())
 	w = StreamPeerBuffer.new()
 	var picked := PackedInt32Array([3, WeaponDB.pack(6, 4, 3, 1, 3), 21, WeaponDB.pack(1, 1, 0, 0, 2), WeaponDB.melees[3], WeaponDB.grenades[4]])
 	Protocol.put_loadout(w, picked)

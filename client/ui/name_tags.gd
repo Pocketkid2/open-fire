@@ -67,9 +67,12 @@ func _draw_tags() -> void:
 	var radius := maxf(screen.y * DOT_SHARE, DOT_MIN)
 	var eye := cam.global_position
 	var zoom := tan(deg_to_rad(cam.fov) * 0.5) / tan(deg_to_rad(Settings.fov) * 0.5)
+	# Watching somebody, an admin sees where everybody is: whoever keeps aiming at
+	# people behind walls sees them there too.
+	var watched := client.watched()
 	for p: ClientPlayer in client.players.values():
-		var mate := p.team == client.my_team
-		if not (mate or client.spotted.has(p.pid)) or p.pid == client.my_pid or not p.alive or p.model == null or not p.model.visible:
+		var mate := p.team == (watched.team if watched != null else client.my_team)
+		if not (mate or watched != null or client.spotted.has(p.pid)) or p == watched or p.pid == client.my_pid or not p.alive or p.model == null or not p.model.visible:
 			continue
 		var head := p.pos + Vector3(0.0, Hitbox.head_y(p.crouch_t) + ABOVE_HEAD, 0.0)
 		if cam.is_position_behind(head):
@@ -91,7 +94,7 @@ func _draw_tags() -> void:
 		if show.y > 0.01:
 			_canvas.draw_circle(at, radius + 1.2, Color(0, 0, 0, 0.5 * show.y), true, -1.0, true)
 			_canvas.draw_circle(at, radius, Color(paint, show.y), true, -1.0, true)
-		if not mate:
+		if not mate and watched == null:
 			var full := Vector2(roundf(LINE.x * maxf(screen.y / 1000.0, 1.0)), maxf(roundf(LINE.y * screen.y / 1000.0), 2.0))
 			var from := (at + Vector2(-full.x * 0.5, lerpf(4.0, radius + 3.0, show.y))).round()
 			_canvas.draw_rect(Rect2(from - Vector2.ONE, full + Vector2(2.0, 2.0)), Color(0, 0, 0, 0.55))

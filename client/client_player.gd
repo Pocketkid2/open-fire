@@ -18,6 +18,9 @@ var score := 0
 var kills := 0
 var deaths := 0
 var ping := 0
+## For admins only, how they shoot: shots, how many in a hundred of the last ones hit,
+## how many of those in the head, and AimRecord signs. Empty for bots.
+var shooting := PackedInt32Array()
 var model: CharacterModel
 ## What they spawned with, announced by the server at each spawn.
 var wpn_a := 0
